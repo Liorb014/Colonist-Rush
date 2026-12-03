@@ -1,0 +1,162 @@
+import { PIPS, hexCorner } from '../game/board';
+import type { Game } from '../game/game';
+import { RESOURCE_INFO, TERRAIN_INFO } from '../game/types';
+
+export type Highlight =
+  | { kind: 'none' }
+  | { kind: 'outposts'; ids: number[] }
+  | { kind: 'strongholds'; ids: number[] }
+  | { kind: 'roads'; ids: number[] }
+  | { kind: 'hexes'; ids: number[] };
+
+const OUTLINE = '#0d1426';
+const f = (v: number) => +v.toFixed(3);
+
+function hexPoints(x: number, y: number, scale = 1): string {
+  return Array.from({ length: 6 }, (_, i) => {
+    const c = hexCorner(0, 0, i);
+    return `${f(x + c.x * scale)},${f(y + c.y * scale)}`;
+  }).join(' ');
+}
+
+function outpostPath(x: number, y: number): string {
+  const s = 0.25;
+  return `M${f(x - s)},${f(y + s * 0.85)} L${f(x - s)},${f(y - s * 0.15)} L${f(x)},${f(y - s * 1.05)} L${f(x + s)},${f(y - s * 0.15)} L${f(x + s)},${f(y + s * 0.85)} Z`;
+}
+
+function strongholdPath(x: number, y: number): string {
+  const s = 0.32;
+  const pts: Array<[number, number]> = [
+    [-1, 0.8], [-1, -0.6], [-0.6, -0.6], [-0.6, -0.95], [-0.2, -0.95], [-0.2, -0.6],
+    [0.2, -0.6], [0.2, -0.95], [0.6, -0.95], [0.6, -0.6], [1, -0.6], [1, 0.8],
+  ];
+  return 'M' + pts.map(([px, py]) => `${f(x + px * s)},${f(y + py * s)}`).join(' L') + ' Z';
+}
+
+export function boardViewBox(game: Game): string {
+  const cells = [...game.board.hexes, ...game.board.sea];
+  const xs = cells.map((c) => c.x);
+  const ys = cells.map((c) => c.y);
+  const minX = Math.min(...xs) - 1;
+  const maxX = Math.max(...xs) + 1;
+  const minY = Math.min(...ys) - 1.1;
+  const maxY = Math.max(...ys) + 1.1;
+  return `${f(minX)} ${f(minY)} ${f(maxX - minX)} ${f(maxY - minY)}`;
+}
+
+export function renderBoard(game: Game, hl: Highlight): string {
+  const { hexes, vertices, edges, harbors, sea } = game.board;
+  const out: string[] = [];
+  const rolled = game.dice && game.hasRolled ? game.dice[0] + game.dice[1] : null;
+
+  out.push(`<svg class="board" viewBox="${boardViewBox(game)}" xmlns="http://www.w3.org/2000/svg">`);
+
+  // Water around the island.
+  out.push('<g class="sea">');
+  for (const s of sea) out.push(`<polygon points="${hexPoints(s.x, s.y, 0.97)}" />`);
+  out.push('</g>');
+
+  // Harbor piers (under the tiles so they look like they reach out from the shore).
+  out.push('<g class="harbors">');
+  for (const h of harbors) {
+    const e = edges[h.edge];
+    for (const v of [e.a, e.b]) {
+      const p = vertices[v];
+      out.push(`<line x1="${f(p.x)}" y1="${f(p.y)}" x2="${f(h.x)}" y2="${f(h.y)}" class="pier" />`);
+    }
+  }
+  out.push('</g>');
+
+  // Land tiles.
+  out.push('<g class="tiles">');
+  for (const h of hexes) {
+    const t = TERRAIN_INFO[h.terrain];
+    const hit = rolled !== null && rolled !== 7 && h.number === rolled && h.id !== game.storm;
+    out.push(`<g class="tile${hit ? ' hit' : ''}">`);
+    out.push(`<polygon points="${hexPoints(h.x, h.y)}" fill="${t.color}" class="tile-base" />`);
+    out.push(`<polygon points="${hexPoints(h.x, h.y, 0.86)}" fill="none" stroke="${t.dark}" class="tile-inner" />`);
+    const iconY = h.number === null ? h.y + 0.15 : h.y - 0.4;
+    out.push(`<text x="${f(h.x)}" y="${f(iconY)}" class="tile-icon" font-size="${h.number === null ? 0.7 : 0.48}">${t.icon}</text>`);
+    if (h.number !== null) {
+      const ty = h.y + 0.2;
+      const hot = h.number === 6 || h.number === 8;
+      out.push(`<circle cx="${f(h.x)}" cy="${f(ty)}" r="0.31" class="token" />`);
+      out.push(`<text x="${f(h.x)}" y="${f(ty + 0.03)}" class="token-num${hot ? ' hot' : ''}">${h.number}</text>`);
+      const pips = PIPS[h.number];
+      for (let i = 0; i < pips; i++) {
+        const px = h.x + (i - (pips - 1) / 2) * 0.075;
+        out.push(`<circle cx="${f(px)}" cy="${f(ty + 0.18)}" r="0.026" class="pip${hot ? ' hot' : ''}" />`);
+      }
+    }
+    out.push('</g>');
+  }
+  out.push('</g>');
+
+  // Harbor badges.
+  out.push('<g class="harbor-badges">');
+  for (const h of harbors) {
+    out.push(`<circle cx="${f(h.x)}" cy="${f(h.y)}" r="0.3" class="harbor" />`);
+    if (h.type === 'any') {
+      out.push(`<text x="${f(h.x)}" y="${f(h.y + 0.01)}" class="harbor-text">3:1</text>`);
+    } else {
+      out.push(`<text x="${f(h.x)}" y="${f(h.y - 0.07)}" class="harbor-icon">${RESOURCE_INFO[h.type].icon}</text>`);
+      out.push(`<text x="${f(h.x)}" y="${f(h.y + 0.17)}" class="harbor-text small">2:1</text>`);
+    }
+  }
+  out.push('</g>');
+
+  // The Storm.
+  const st = hexes[game.storm];
+  out.push(`<g class="storm"><polygon points="${hexPoints(st.x, st.y, 0.98)}" class="storm-shade" />`);
+  out.push(`<text x="${f(st.x)}" y="${f(st.y - 0.38)}" class="storm-icon">⛈️</text></g>`);
+
+  // Roads.
+  out.push('<g class="roads">');
+  edges.forEach((e, id) => {
+    const owner = game.roads[id];
+    if (owner === null) return;
+    const a = vertices[e.a];
+    const b = vertices[e.b];
+    const k = 0.16;
+    const x1 = a.x + (b.x - a.x) * k;
+    const y1 = a.y + (b.y - a.y) * k;
+    const x2 = b.x - (b.x - a.x) * k;
+    const y2 = b.y - (b.y - a.y) * k;
+    const color = game.players[owner].color;
+    out.push(`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${OUTLINE}" class="road-outline" />`);
+    out.push(`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${color}" class="road" />`);
+  });
+  out.push('</g>');
+
+  // Buildings.
+  out.push('<g class="buildings">');
+  game.buildings.forEach((b, v) => {
+    if (!b) return;
+    const p = vertices[v];
+    const d = b.type === 'outpost' ? outpostPath(p.x, p.y) : strongholdPath(p.x, p.y);
+    out.push(`<path d="${d}" fill="${game.players[b.owner].color}" stroke="${OUTLINE}" class="building" />`);
+  });
+  out.push('</g>');
+
+  // Clickable targets for the current action.
+  out.push('<g class="targets">');
+  if (hl.kind === 'hexes') {
+    for (const id of hl.ids) out.push(`<polygon points="${hexPoints(hexes[id].x, hexes[id].y, 0.95)}" class="hex-target" data-hex="${id}" />`);
+  } else if (hl.kind === 'roads') {
+    for (const id of hl.ids) {
+      const a = vertices[edges[id].a];
+      const b = vertices[edges[id].b];
+      out.push(`<g class="edge-target" data-edge="${id}"><line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" class="edge-hit" /><line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" class="edge-mark" /></g>`);
+    }
+  } else if (hl.kind === 'outposts' || hl.kind === 'strongholds') {
+    const r = hl.kind === 'outposts' ? 0.18 : 0.4;
+    for (const id of hl.ids) {
+      const p = vertices[id];
+      out.push(`<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${r}" class="vertex-target ${hl.kind}" data-vertex="${id}" />`);
+    }
+  }
+  out.push('</g>');
+
+  out.push('</svg>');
+  return out.join('');
+}
