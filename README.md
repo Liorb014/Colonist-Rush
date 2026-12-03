@@ -29,7 +29,9 @@ In a game there is chat, and on your turn **Trade** can send an offer to everyon
 
 **Playing with friends on the same Wi-Fi:** run `npm.cmd run dev:lan` (or `npm.cmd run build` then `npm.cmd start`). The lobby then shows a link with your network address for friends to open. Windows may ask to let Node.js through the firewall: allow it on private networks.
 
-**Playing over the internet:** run `npm.cmd run build` and `npm.cmd start` on any host that runs Node (a VPS, Render, Fly.io, Railway…) and share its address. Use HTTPS in front of it: the game connects back over `wss://` automatically.
+**Playing over the internet:** the repository is set up for [Render](https://render.com). Sign in to Render with GitHub, choose **New > Blueprint**, and pick this repository: `render.yaml` creates a free web service that builds the game, serves it and hosts online rooms on one address (`https://<name>.onrender.com`). It redeploys by itself whenever `main` changes and CI passes. A free service sleeps after 15 minutes with nobody connected, so the first visit after that takes about a minute, and rooms that were open are gone.
+
+Any other host that runs Node works too: run `npm ci`, `npm run build` and `npm start` (it listens on `PORT`, default 8787). Put HTTPS in front of it: the game connects back over `wss://` automatically.
 
 ## Game options
 
