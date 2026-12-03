@@ -1,6 +1,6 @@
 # Colonist Rush
 
-A hex-island settlement and trading game for the browser. Every match grows a new island, and you race the AI captains to 10 victory points by founding outposts, raising strongholds, trading, and steering the Storm onto your rivals.
+A hex-island settlement and trading game for the browser. Every match grows a new island, and you race friends or AI captains to 10 victory points by founding outposts, raising strongholds, trading, and steering the Storm onto your rivals.
 
 ## Play
 
@@ -13,9 +13,23 @@ Then open http://localhost:5173. (On Windows PowerShell, `npm.cmd` avoids the "n
 
 | Command | What it does |
 | --- | --- |
-| `npm.cmd run dev` | Dev server with hot reload |
-| `npm.cmd test` | Engine tests, including 40 full bot-vs-bot games |
-| `npm.cmd run build` | Type-check and build a static site into `dist/` |
+| `npm.cmd run dev` | Dev server with hot reload; online rooms work on this machine |
+| `npm.cmd run dev:lan` | Same, reachable by others on your Wi-Fi |
+| `npm.cmd test` | Engine and server tests, including 40 full bot-vs-bot games |
+| `npm.cmd run build` | Type-check and build the site into `dist/` |
+| `npm.cmd start` | Serve `dist/` and the online rooms on port 8787 (set `PORT` to change) |
+
+## Play online
+
+1. Click **Create a room**. You get a 4-letter code and a link to share.
+2. Friends open the link, or type the code and click **Join**.
+3. The host can fill empty seats with bots, pick the VP target and Rush rolls, then **Start game**.
+
+In a game there is chat, and on your turn **Trade** can send an offer to everyone: each player accepts or declines, and you pick who to trade with. If someone's connection drops, their seat is held for them; after 20 seconds a bot plays it until they come back. Refreshing the page puts you back in your seat.
+
+**Playing with friends on the same Wi-Fi:** run `npm.cmd run dev:lan` (or `npm.cmd run build` then `npm.cmd start`). The lobby then shows a link with your network address for friends to open. Windows may ask to let Node.js through the firewall: allow it on private networks.
+
+**Playing over the internet:** run `npm.cmd run build` and `npm.cmd start` on any host that runs Node (a VPS, Render, Fly.io, Railway…) and share its address. Use HTTPS in front of it: the game connects back over `wss://` automatically.
 
 ## Rules in short
 
@@ -46,16 +60,23 @@ src/
     ai.ts      bot players
     rng.ts     seeded random numbers, so any game can be replayed from its seed
     types.ts   shared types, costs, names and icons
+  net/
+    protocol.ts    messages between browser and server
+    client.ts      WebSocket client that reconnects on its own
   ui/
     board-view.ts  SVG board
-    game-view.ts   HUD, dock, modals, bot pacing
+    game-view.ts   HUD, dock, modals, chat, trade offers
+    session.ts     local games (bots run in the browser)
+    online.ts      connecting, lobby, online games
   main.ts      start screen
+server/
+  game-server.ts   rooms: lobby, seats, bots, reconnects; the server runs the rules, so nobody can cheat
+  index.ts         production server: static files plus rooms
 tests/         Vitest suite
 ```
 
 ## Ideas for next steps
 
-- Online multiplayer (rooms over WebSockets)
 - Bots that propose trades to you
 - Turn timer, sound effects and animations
 - Bigger islands for 5–6 players

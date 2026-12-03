@@ -125,6 +125,10 @@ export interface Player {
   outpostsLeft: number;
   strongholdsLeft: number;
   longestRoad: number;
+  /** Set only in online snapshots, where an opponent's hand is hidden: how many resource cards they hold. */
+  handCount?: number;
+  /** Set only in online snapshots, where an opponent's Rush cards are hidden: how many they hold. */
+  cardCount?: number;
 }
 
 export type Phase =
@@ -154,7 +158,76 @@ export interface GameOptions {
 export type LogKind = 'roll' | 'build' | 'trade' | 'storm' | 'card' | 'info' | 'win' | 'rush';
 
 export interface LogEntry {
+  /** Increases by one with every entry, so viewers can tell which entries are new. */
+  id: number;
   text: string;
   kind: LogKind;
   player?: number;
+}
+
+export type CardParams = { resources?: [Resource, Resource]; resource?: Resource };
+
+/** Everything a player can do, as plain data so it can travel over the network. */
+export type Action =
+  | { type: 'placeSetupOutpost'; vertex: number }
+  | { type: 'placeSetupRoad'; edge: number }
+  | { type: 'roll' }
+  | { type: 'discard'; resources: Partial<ResourceMap> }
+  | { type: 'moveStorm'; hex: number }
+  | { type: 'steal'; target: number }
+  | { type: 'buildRoad'; edge: number }
+  | { type: 'buildOutpost'; vertex: number }
+  | { type: 'buildStronghold'; vertex: number }
+  | { type: 'buyCard' }
+  | { type: 'playCard'; card: CardType; params?: CardParams }
+  | { type: 'bankTrade'; give: Resource; get: Resource }
+  | { type: 'offerTrade'; give: Partial<ResourceMap>; get: Partial<ResourceMap> }
+  | { type: 'respondTrade'; accept: boolean }
+  | { type: 'confirmTrade'; with: number }
+  | { type: 'cancelTrade' }
+  | { type: 'endTurn' };
+
+export type TradeResponse = 'accept' | 'decline' | null;
+
+export interface TradeOffer {
+  id: number;
+  from: number;
+  /** What the proposer hands over. */
+  give: ResourceMap;
+  /** What the proposer asks for. */
+  get: ResourceMap;
+  /** One entry per player; the proposer's own entry stays null. */
+  responses: TradeResponse[];
+}
+
+/** The game's changing state as one player is allowed to see it. */
+export interface Snapshot {
+  targetVp: number;
+  rushRolls: boolean;
+  players: Player[];
+  buildings: (Building | null)[];
+  roads: (number | null)[];
+  storm: number;
+  phase: Phase;
+  current: number;
+  turn: number;
+  setupOrder: number[];
+  setupIndex: number;
+  setupStage: 'outpost' | 'road';
+  setupVertex: number | null;
+  dice: [number, number] | null;
+  lastRoller: number | null;
+  hasRolled: boolean;
+  cardPlayed: boolean;
+  pendingDiscard: number[];
+  freeRoads: number;
+  deckCount: number;
+  bank: ResourceMap;
+  longestRoadHolder: number | null;
+  wardenHolder: number | null;
+  winner: number | null;
+  log: LogEntry[];
+  rollCounts: number[];
+  lastGains: ResourceMap[];
+  tradeOffer: TradeOffer | null;
 }

@@ -222,12 +222,35 @@ function mainStep(game: Game, pid: number): void {
   game.endTurn();
 }
 
+/** A bot that still owes an answer to the open trade offer, if any. */
+function pendingTradeResponder(game: Game): number | null {
+  const o = game.tradeOffer;
+  if (!o || game.phase !== 'main') return null;
+  const bot = game.players.find((p) => p.isBot && p.id !== o.from && o.responses[p.id] === null);
+  return bot ? bot.id : null;
+}
+
+/** True when some bot has a move to make right now. */
+export function botNeedsToAct(game: Game): boolean {
+  if (game.phase === 'over') return false;
+  if (pendingTradeResponder(game) !== null) return true;
+  if (game.phase === 'discard') return game.players.some((p) => p.isBot && game.pendingDiscard[p.id] > 0);
+  return game.currentPlayer.isBot;
+}
+
 /**
  * Performs one action for a bot whose move it is. Returns false when no bot
  * needs to act (a human must move, or the game is over).
  */
 export function botStep(game: Game): boolean {
   if (game.phase === 'over') return false;
+
+  const responder = pendingTradeResponder(game);
+  if (responder !== null) {
+    const o = game.tradeOffer!;
+    game.respondTrade(responder, botAcceptsTrade(game, responder, o.get, o.give));
+    return true;
+  }
 
   if (game.phase === 'discard') {
     const bot = game.players.find((p) => p.isBot && game.pendingDiscard[p.id] > 0);
