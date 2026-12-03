@@ -1,0 +1,13 @@
+# Render Blueprint: one web service that serves the game and hosts online rooms.
+# In Render, choose New > Blueprint and pick this repository.
+services:
+  - type: web
+    name: colonist-rush
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    # Deploy only versions of main that passed CI.
+    autoDeployTrigger: checksPass
