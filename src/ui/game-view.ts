@@ -1,22 +1,21 @@
-import { botAcceptsTrade, botStep } from '../game/ai';
-import { Game, GameError, describeRes, resCount } from '../game/game';
+import { GameError, cardTotal, describeRes, handSize, resCount } from '../game/game';
 import {
   CARD_INFO,
   COSTS,
   RESOURCES,
   RESOURCE_INFO,
   emptyRes,
+  type Action,
   type BuildKind,
   type CardType,
   type Resource,
 } from '../game/types';
 import { renderBoard, type Highlight } from './board-view';
+import { esc, showToast } from './html';
+import type { Session } from './session';
 
 type Mode = null | 'road' | 'outpost' | 'stronghold';
 type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules';
-
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const PIP_LAYOUT: Record<number, number[]> = {
   1: [4],
@@ -43,206 +42,237 @@ export class GameView {
   private overDismissed = false;
   private discardSel = emptyRes();
   private windfallPicks: Resource[] = [];
-  private trade = {
+  private draft = {
     give: emptyRes(),
     get: emptyRes(),
     bankGive: null as Resource | null,
     bankGet: null as Resource | null,
-    responses: {} as Record<number, boolean>,
-    message: '',
   };
-  private speed = 1;
-  private botTimer: number | null = null;
-  private seenLog = 0;
-  private readonly unsubscribe: () => void;
-  private readonly screen: HTMLDivElement;
-  private readonly toastBox: HTMLDivElement;
+  private seenLog: number;
+  private knownFresh: number;
+  private readonly unsubs: Array<() => void> = [];
+  private readonly stageEl: HTMLElement;
+  private readonly sideEl: HTMLElement;
+  private readonly modalEl: HTMLElement;
+  private readonly toastBox: HTMLElement;
+  private readonly chatList: HTMLElement | null;
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly game: Game,
-    private readonly human: number,
-    private readonly onNewGame: () => void,
+    private readonly session: Session,
+    private readonly onExit: () => void,
   ) {
-    this.seenLog = game.log.length;
-    this.screen = document.createElement('div');
-    this.toastBox = document.createElement('div');
-    this.toastBox.className = 'toasts';
-    root.replaceChildren(this.screen, this.toastBox);
-    this.unsubscribe = game.subscribe(() => this.onGameChange());
+    const online = !!session.online;
+    root.innerHTML = `
+      <div class="game">
+        <main class="stage"></main>
+        <aside class="sidebar">
+          <div class="side-dynamic"></div>
+          ${
+            online
+              ? `<section class="panel chat"><h3>Chat</h3><ul class="chat-list"></ul>
+                 <form class="chat-form"><input maxlength="200" placeholder="Say something…" aria-label="Chat message" autocomplete="off" /><button type="submit">Send</button></form></section>`
+              : ''
+          }
+        </aside>
+        <div class="modal-root"></div>
+      </div>
+      <div class="toasts"></div>`;
+    this.stageEl = root.querySelector('.stage')!;
+    this.sideEl = root.querySelector('.side-dynamic')!;
+    this.modalEl = root.querySelector('.modal-root')!;
+    this.toastBox = root.querySelector('.toasts')!;
+    this.chatList = root.querySelector('.chat-list');
+
+    const g = session.game;
+    this.seenLog = g.log.at(-1)?.id ?? 0;
+    this.knownFresh = this.me.freshCards.length;
+
+    this.unsubs.push(session.subscribe(() => this.onGameChange()));
+    this.unsubs.push(session.onError((m) => this.toast(m, 'bad')));
+    if (session.online) {
+      this.unsubs.push(
+        session.online.subscribe(() => {
+          this.render();
+          this.renderChat();
+        }),
+      );
+      root.querySelector('.chat-form')!.addEventListener('submit', this.onChatSubmit);
+    }
     root.addEventListener('click', this.onClick);
     window.addEventListener('keydown', this.onKey);
     this.render();
-    this.scheduleBots();
+    this.renderChat();
   }
 
   destroy(): void {
-    this.unsubscribe();
-    if (this.botTimer !== null) clearTimeout(this.botTimer);
+    for (const u of this.unsubs) u();
     this.root.removeEventListener('click', this.onClick);
     window.removeEventListener('keydown', this.onKey);
+    this.session.destroy();
+  }
+
+  private get g() {
+    return this.session.game;
+  }
+
+  private get meId(): number {
+    return this.session.me;
   }
 
   private get me() {
-    return this.game.players[this.human];
+    return this.g.players[this.meId];
   }
 
   private get myTurn(): boolean {
-    return this.game.current === this.human;
-  }
-
-  // ------------------------------------------------------------ bots
-
-  private botNeedsToAct(): boolean {
-    const g = this.game;
-    if (g.phase === 'over') return false;
-    if (g.phase === 'discard') return g.players.some((p) => p.isBot && g.pendingDiscard[p.id] > 0);
-    return g.currentPlayer.isBot;
-  }
-
-  private scheduleBots(): void {
-    if (this.botTimer !== null || !this.botNeedsToAct()) return;
-    const g = this.game;
-    const base = g.phase === 'setup' ? 450 : g.phase === 'roll' ? 750 : g.phase === 'discard' ? 300 : 600;
-    this.botTimer = window.setTimeout(() => {
-      this.botTimer = null;
-      try {
-        botStep(this.game);
-      } catch (err) {
-        console.error('Bot error', err);
-        if (g.phase === 'main' || g.phase === 'trailblazer') g.endTurn();
-      }
-      this.scheduleBots();
-    }, base / this.speed);
+    return this.g.current === this.meId;
   }
 
   // ------------------------------------------------------------ events
 
-  private onGameChange(): void {
-    const g = this.game;
-    const fresh = g.log.slice(this.seenLog);
-    this.seenLog = g.log.length;
-    for (const entry of fresh) {
-      if (entry.kind === 'rush') this.toast(entry.text, 'rush');
-      else if (entry.player === this.human && entry.text.startsWith(`${this.me.name} collects `)) {
-        this.toast(`You collect ${entry.text.slice(this.me.name.length + ' collects '.length)}`, 'good');
-      }
-      else if (entry.text.endsWith(`from ${this.me.name}.`)) this.toast(entry.text, 'bad');
-      else if (entry.text.includes('Longest Road') || entry.text.includes('Warden')) this.toast(entry.text, 'info');
-    }
-    if (!this.myTurn || (g.phase !== 'main' && g.phase !== 'trailblazer')) this.mode = null;
-    if (g.phase !== 'discard') this.discardSel = emptyRes();
-    this.render();
-    this.scheduleBots();
-  }
-
-  private toast(text: string, kind = 'info'): void {
-    const el = document.createElement('div');
-    el.className = `toast ${kind}`;
-    el.textContent = text;
-    this.toastBox.append(el);
-    while (this.toastBox.children.length > 4) this.toastBox.firstElementChild!.remove();
-    window.setTimeout(() => el.remove(), 2800);
-  }
-
-  private onKey = (e: KeyboardEvent): void => {
-    const g = this.game;
+  private act(action: Action): boolean {
     try {
-      if (e.key === 'Escape') {
-        this.mode = null;
-        this.modal = null;
-      } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !this.modal) {
-        e.preventDefault();
-        g.roll();
-      } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal) {
-        g.endTurn();
-      } else return;
+      this.session.send(action);
+      return true;
     } catch (err) {
       this.handleError(err);
+      return false;
     }
-    this.render();
-  };
+  }
 
   private handleError(err: unknown): void {
     if (err instanceof GameError) this.toast(err.message, 'bad');
-    else throw err;
+    else {
+      console.error(err);
+      this.toast('Something went wrong. Check the console for details.', 'bad');
+    }
   }
+
+  private toast(text: string, kind = 'info'): void {
+    showToast(this.toastBox, text, kind);
+  }
+
+  private onGameChange(): void {
+    const g = this.g;
+    const myName = this.me.name;
+    for (const entry of g.log) {
+      if (entry.id <= this.seenLog) continue;
+      const t = entry.text;
+      if (entry.kind === 'rush') this.toast(t, 'rush');
+      else if (entry.player === this.meId && t.startsWith(`${myName} collects `)) {
+        this.toast(`You collect ${t.slice(myName.length + ' collects '.length)}`, 'good');
+      } else if (t.endsWith(`from ${myName}.`)) this.toast(t, 'bad');
+      else if (entry.kind === 'trade' && t.includes(' trades ') && t.includes(' with ') && (entry.player === this.meId || t.includes(` with ${myName} for `))) {
+        this.toast(t, 'good');
+      } else if (t.includes('Longest Road') || t.includes('Warden') || t.includes(' is away') || t.endsWith(' is back.')) {
+        this.toast(t, 'info');
+      }
+    }
+    this.seenLog = Math.max(this.seenLog, g.log.at(-1)?.id ?? 0);
+
+    const fresh = this.me.freshCards;
+    for (const card of fresh.slice(this.knownFresh)) this.toast(`You drew ${CARD_INFO[card].icon} ${CARD_INFO[card].label}`, 'good');
+    this.knownFresh = fresh.length;
+
+    if (!this.myTurn || (g.phase !== 'main' && g.phase !== 'trailblazer')) this.mode = null;
+    if (g.phase !== 'discard') this.discardSel = emptyRes();
+    if (this.modal === 'trade' && !(this.myTurn && g.phase === 'main')) this.modal = null;
+    this.render();
+  }
+
+  private onKey = (e: KeyboardEvent): void => {
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
+    const g = this.g;
+    if (e.key === 'Escape') {
+      this.mode = null;
+      this.modal = null;
+    } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !this.modal) {
+      e.preventDefault();
+      this.act({ type: 'roll' });
+    } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal) {
+      this.act({ type: 'endTurn' });
+    } else return;
+    this.render();
+  };
+
+  private onChatSubmit = (e: Event): void => {
+    e.preventDefault();
+    const input = (e.target as HTMLFormElement).querySelector('input')!;
+    const text = input.value.trim();
+    if (text) this.session.online?.sendChat(text);
+    input.value = '';
+  };
 
   private onClick = (ev: MouseEvent): void => {
     const target = ev.target as Element;
     const attr = (sel: string, name: string) => target.closest(sel)?.getAttribute(name) ?? null;
-    try {
-      const v = attr('[data-vertex]', 'data-vertex');
-      const e = attr('[data-edge]', 'data-edge');
-      const h = attr('[data-hex]', 'data-hex');
-      const action = attr('[data-action]', 'data-action');
-      if (v !== null) this.clickVertex(+v);
-      else if (e !== null) this.clickEdge(+e);
-      else if (h !== null) this.clickHex(+h);
-      else if (action !== null) this.doAction(action, attr('[data-action]', 'data-arg') ?? '');
-      else return;
-    } catch (err) {
-      this.handleError(err);
-    }
+    const v = attr('[data-vertex]', 'data-vertex');
+    const e = attr('[data-edge]', 'data-edge');
+    const h = attr('[data-hex]', 'data-hex');
+    const action = attr('[data-action]', 'data-action');
+    if (v !== null) this.clickVertex(+v);
+    else if (e !== null) this.clickEdge(+e);
+    else if (h !== null) this.clickHex(+h);
+    else if (action !== null) this.doAction(action, attr('[data-action]', 'data-arg') ?? '');
+    else return;
     this.render();
   };
 
   private clickVertex(v: number): void {
-    const g = this.game;
+    const g = this.g;
     if (!this.myTurn) return;
-    if (g.phase === 'setup' && g.setupStage === 'outpost') g.placeSetupOutpost(v);
+    if (g.phase === 'setup' && g.setupStage === 'outpost') this.act({ type: 'placeSetupOutpost', vertex: v });
     else if (this.mode === 'outpost') {
       this.mode = null;
-      g.buildOutpost(v);
+      this.act({ type: 'buildOutpost', vertex: v });
     } else if (this.mode === 'stronghold') {
       this.mode = null;
-      g.buildStronghold(v);
+      this.act({ type: 'buildStronghold', vertex: v });
     }
   }
 
   private clickEdge(e: number): void {
-    const g = this.game;
+    const g = this.g;
     if (!this.myTurn) return;
-    if (g.phase === 'setup' && g.setupStage === 'road') g.placeSetupRoad(e);
-    else if (g.phase === 'trailblazer') g.buildRoad(e);
+    if (g.phase === 'setup' && g.setupStage === 'road') this.act({ type: 'placeSetupRoad', edge: e });
+    else if (g.phase === 'trailblazer') this.act({ type: 'buildRoad', edge: e });
     else if (this.mode === 'road') {
       this.mode = null;
-      g.buildRoad(e);
+      this.act({ type: 'buildRoad', edge: e });
     }
   }
 
   private clickHex(h: number): void {
-    if (this.myTurn && this.game.phase === 'storm') this.game.moveStorm(h);
+    if (this.myTurn && this.g.phase === 'storm') this.act({ type: 'moveStorm', hex: h });
   }
 
   private doAction(action: string, arg: string): void {
-    const g = this.game;
+    const g = this.g;
     const res = arg as Resource;
+    const online = this.session.online;
     switch (action) {
       case 'roll':
-        g.roll();
+        this.act({ type: 'roll' });
         break;
       case 'end':
         this.mode = null;
-        g.endTurn();
+        this.act({ type: 'endTurn' });
         break;
       case 'mode': {
         const m = arg as Exclude<Mode, null>;
         this.mode = this.mode === m ? null : m;
         break;
       }
-      case 'buy': {
-        const card = g.buyCard();
-        this.toast(`You drew ${CARD_INFO[card].icon} ${CARD_INFO[card].label}`, 'good');
+      case 'buy':
+        this.act({ type: 'buyCard' });
         break;
-      }
       case 'play': {
         const card = arg as CardType;
         if (card === 'windfall') {
           this.windfallPicks = [];
           this.modal = 'windfall';
         } else if (card === 'embargo') this.modal = 'embargo';
-        else g.playCard(card);
+        else this.act({ type: 'playCard', card });
         break;
       }
       case 'close':
@@ -252,10 +282,16 @@ export class GameView {
         this.modal = 'rules';
         break;
       case 'speed':
-        this.speed = this.speed >= 4 ? 1 : this.speed * 2;
+        this.session.speed?.cycle();
         break;
       case 'new-game':
-        if (g.phase === 'over' || confirm('Abandon this game and start a new one?')) this.onNewGame();
+        if (g.phase === 'over' || confirm('Abandon this game and start a new one?')) this.onExit();
+        break;
+      case 'leave':
+        if (g.phase === 'over' || confirm('Leave this game? A bot will play your seat.')) online?.leave();
+        break;
+      case 'lobby':
+        online?.backToLobby();
         break;
       case 'view-board':
         this.overDismissed = true;
@@ -264,25 +300,26 @@ export class GameView {
         this.overDismissed = false;
         break;
       case 'discard-inc':
-        if (this.discardSel[res] < this.me.hand[res] && resCount(this.discardSel) < g.pendingDiscard[this.human]) this.discardSel[res]++;
+        if (this.discardSel[res] < this.me.hand[res] && resCount(this.discardSel) < g.pendingDiscard[this.meId]) this.discardSel[res]++;
         break;
       case 'discard-dec':
         if (this.discardSel[res] > 0) this.discardSel[res]--;
         break;
       case 'discard-confirm':
-        g.discard(this.human, this.discardSel);
+        this.act({ type: 'discard', resources: this.discardSel });
         break;
       case 'steal':
-        g.steal(+arg);
+        this.act({ type: 'steal', target: +arg });
         break;
       case 'trade-open':
-        this.trade = { give: emptyRes(), get: emptyRes(), bankGive: null, bankGet: null, responses: {}, message: '' };
+        this.draft.bankGive = null;
+        this.draft.bankGet = null;
         this.modal = 'trade';
         break;
       case 'trade-step': {
         const [side, dir, r] = arg.split(':') as ['give' | 'get', '+' | '-', Resource];
-        const map = this.trade[side];
-        const other = this.trade[side === 'give' ? 'get' : 'give'];
+        const map = this.draft[side];
+        const other = this.draft[side === 'give' ? 'get' : 'give'];
         if (dir === '+') {
           const cap = side === 'give' ? this.me.hand[r] : 9;
           if (map[r] < cap) {
@@ -290,23 +327,35 @@ export class GameView {
             other[r] = 0;
           }
         } else if (map[r] > 0) map[r]--;
-        this.trade.responses = {};
-        this.trade.message = '';
         break;
       }
       case 'bank-give':
-        this.trade.bankGive = res;
-        if (this.trade.bankGet === res) this.trade.bankGet = null;
+        this.draft.bankGive = res;
+        if (this.draft.bankGet === res) this.draft.bankGet = null;
         break;
       case 'bank-get':
-        this.trade.bankGet = res;
+        this.draft.bankGet = res;
         break;
-      case 'bank-confirm':
-        if (this.trade.bankGive && this.trade.bankGet) g.bankTrade(this.trade.bankGive, this.trade.bankGet);
-        if (this.trade.bankGive && this.me.hand[this.trade.bankGive] < g.tradeRatio(this.human, this.trade.bankGive)) this.trade.bankGive = null;
+      case 'bank-confirm': {
+        const { bankGive, bankGet } = this.draft;
+        if (bankGive && bankGet) this.act({ type: 'bankTrade', give: bankGive, get: bankGet });
         break;
+      }
       case 'offer':
-        this.offerTrade();
+        if (resCount(this.draft.give) === 0 || resCount(this.draft.get) === 0) this.toast('Pick what you give and what you want.', 'bad');
+        else this.act({ type: 'offerTrade', give: { ...this.draft.give }, get: { ...this.draft.get } });
+        break;
+      case 'confirm-trade':
+        if (this.act({ type: 'confirmTrade', with: +arg })) {
+          this.draft.give = emptyRes();
+          this.draft.get = emptyRes();
+        }
+        break;
+      case 'cancel-offer':
+        this.act({ type: 'cancelTrade' });
+        break;
+      case 'respond':
+        this.act({ type: 'respondTrade', accept: arg === 'yes' });
         break;
       case 'windfall-pick':
         if (this.windfallPicks.length < 2) this.windfallPicks.push(res);
@@ -315,45 +364,19 @@ export class GameView {
         this.windfallPicks = [];
         break;
       case 'windfall-confirm':
-        g.playCard('windfall', { resources: [this.windfallPicks[0], this.windfallPicks[1]] });
-        this.modal = null;
+        if (this.act({ type: 'playCard', card: 'windfall', params: { resources: [this.windfallPicks[0], this.windfallPicks[1]] } })) this.modal = null;
         break;
       case 'embargo':
-        g.playCard('embargo', { resource: res });
-        this.modal = null;
+        if (this.act({ type: 'playCard', card: 'embargo', params: { resource: res } })) this.modal = null;
         break;
     }
-  }
-
-  private offerTrade(): void {
-    const g = this.game;
-    const { give, get } = this.trade;
-    if (resCount(give) === 0 || resCount(get) === 0) {
-      this.trade.message = 'Pick what you give and what you want.';
-      return;
-    }
-    this.trade.responses = {};
-    const n = g.players.length;
-    for (let i = 1; i < n; i++) {
-      const pid = (this.human + i) % n;
-      const yes = botAcceptsTrade(g, pid, get, give);
-      this.trade.responses[pid] = yes;
-      if (yes) {
-        g.playerTrade(pid, give, get);
-        this.trade.message = `${g.players[pid].name} accepts! You gave ${describeRes(give)} for ${describeRes(get)}.`;
-        this.trade.give = emptyRes();
-        this.trade.get = emptyRes();
-        return;
-      }
-    }
-    this.trade.message = 'Nobody takes that deal. Try offering more.';
   }
 
   // ------------------------------------------------------------ render
 
   private highlight(): Highlight {
-    const g = this.game;
-    const me = this.human;
+    const g = this.g;
+    const me = this.meId;
     if (!this.myTurn) return { kind: 'none' };
     switch (g.phase) {
       case 'setup':
@@ -375,13 +398,13 @@ export class GameView {
   }
 
   private prompt(): string {
-    const g = this.game;
+    const g = this.g;
     const who = esc(g.currentPlayer.name);
     if (g.phase === 'over') return `${esc(g.players[g.winner!].name)} wins the island!`;
     if (g.phase === 'discard') {
-      return g.pendingDiscard[this.human] > 0
-        ? `The Storm hits! Discard ${g.pendingDiscard[this.human]} cards.`
-        : 'Waiting for others to discard…';
+      if (g.pendingDiscard[this.meId] > 0) return `The Storm hits! Discard ${g.pendingDiscard[this.meId]} cards.`;
+      const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => esc(p.name));
+      return `Waiting for ${waiting.join(', ')} to discard…`;
     }
     if (!this.myTurn) {
       const doing: Record<string, string> = {
@@ -419,28 +442,32 @@ export class GameView {
   }
 
   private render(): void {
-    const g = this.game;
-    this.screen.innerHTML = `
-      <div class="game">
-        <main class="stage">
-          ${this.renderTopBar()}
-          <div class="board-wrap">${renderBoard(g, this.highlight())}</div>
-          <div class="prompt">${this.prompt()}</div>
-          ${this.renderDock()}
-        </main>
-        <aside class="sidebar">
-          ${this.renderPlayers()}
-          ${this.renderBank()}
-          ${this.renderLog()}
-        </aside>
-        ${this.renderModal()}
-      </div>`;
-    const log = this.screen.querySelector('.log-list');
+    const g = this.g;
+    this.stageEl.innerHTML = `
+      ${this.renderTopBar()}
+      ${this.renderIncomingOffer()}
+      <div class="board-wrap">${renderBoard(g, this.highlight())}</div>
+      <div class="prompt">${this.prompt()}</div>
+      ${this.renderDock()}`;
+    this.sideEl.innerHTML = `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`;
+    this.modalEl.innerHTML = this.renderModal();
+    const log = this.sideEl.querySelector('.log-list');
     if (log) log.scrollTop = log.scrollHeight;
   }
 
+  private renderChat(): void {
+    const online = this.session.online;
+    if (!online || !this.chatList) return;
+    this.chatList.innerHTML = online
+      .chat()
+      .map((c) => `<li><span class="dot" style="background:${esc(c.color)}"></span><b>${esc(c.name)}</b> ${esc(c.text)}</li>`)
+      .join('');
+    this.chatList.scrollTop = this.chatList.scrollHeight;
+  }
+
   private renderTopBar(): string {
-    const g = this.game;
+    const g = this.g;
+    const online = this.session.online;
     let dice = '<div class="dice empty">No roll yet</div>';
     if (g.dice && g.lastRoller !== null) {
       const [a, b] = g.dice;
@@ -449,21 +476,45 @@ export class GameView {
       dice = `<div class="dice ${g.hasRolled ? '' : 'stale'}" title="${esc(roller.name)} rolled ${a + b}">
         <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b)}<span class="sum">${a + b}</span>${rush ? '<span class="rush-badge">RUSH ×2</span>' : ''}</div>`;
     }
+    const actions = online
+      ? `${online.connected() ? '' : '<span class="net-pill">Reconnecting…</span>'}
+         <span class="room-chip" title="Room code">Room ${esc(online.room().code)}</span>
+         <button class="ghost" data-action="rules">Rules</button>
+         <button class="ghost" data-action="leave">Leave</button>`
+      : `<button class="ghost" data-action="speed" title="Bot speed">Bots ${this.session.speed?.value() ?? 1}×</button>
+         <button class="ghost" data-action="rules">Rules</button>
+         <button class="ghost" data-action="new-game">New game</button>`;
     return `
       <header class="topbar">
         <div class="logo">COLONIST <span>RUSH</span></div>
         <div class="turn">${g.phase === 'setup' ? 'Settling the island' : `Turn ${g.turn}`} · First to ${g.targetVp} VP</div>
         ${dice}
-        <div class="top-actions">
-          <button class="ghost" data-action="speed" title="Bot speed">Bots ${this.speed}×</button>
-          <button class="ghost" data-action="rules">Rules</button>
-          <button class="ghost" data-action="new-game">New game</button>
-        </div>
+        <div class="top-actions">${actions}</div>
       </header>`;
   }
 
+  private renderIncomingOffer(): string {
+    const g = this.g;
+    const o = g.tradeOffer;
+    if (!o || g.phase !== 'main' || o.from === this.meId) return '';
+    const from = g.players[o.from];
+    const reply = o.responses[this.meId];
+    if (reply !== null) {
+      return `<div class="offer-banner quiet" style="--pc:${from.color}">You ${reply === 'accept' ? 'accepted' : 'declined'} ${esc(from.name)}'s offer.</div>`;
+    }
+    const canAccept = RESOURCES.every((r) => o.get[r] <= this.me.hand[r]);
+    return `
+      <div class="offer-banner" style="--pc:${from.color}">
+        <div><b>${esc(from.name)}</b> offers you <b>${describeRes(o.give)}</b> for <b>${describeRes(o.get)}</b></div>
+        <div class="offer-actions">
+          <button class="primary" data-action="respond" data-arg="yes" ${canAccept ? '' : 'disabled title="You do not have the cards they want"'}>Accept</button>
+          <button data-action="respond" data-arg="no">Decline</button>
+        </div>
+      </div>`;
+  }
+
   private renderDock(): string {
-    const g = this.game;
+    const g = this.g;
     const me = this.me;
     const main = this.myTurn && g.phase === 'main';
     const hand = RESOURCES.map(
@@ -475,7 +526,7 @@ export class GameView {
         </div>`,
     ).join('');
 
-    const playable = g.playableCards(this.human);
+    const playable = g.playableCards(this.meId);
     const counts = new Map<CardType, { ready: number; fresh: number }>();
     for (const c of me.cards) counts.set(c, { ready: (counts.get(c)?.ready ?? 0) + 1, fresh: counts.get(c)?.fresh ?? 0 });
     for (const c of me.freshCards) counts.set(c, { ready: counts.get(c)?.ready ?? 0, fresh: (counts.get(c)?.fresh ?? 0) + 1 });
@@ -483,45 +534,53 @@ export class GameView {
       .map(([c, n]) => {
         const info = CARD_INFO[c];
         const can = playable.includes(c) && n.ready > 0;
-        const total = n.ready + n.fresh;
         return `<button class="rush-card ${c === 'landmark' ? 'passive' : ''}" ${can ? '' : 'disabled'} data-action="play" data-arg="${c}" title="${esc(info.text)}${n.fresh ? ' (new cards can be played next turn)' : ''}">
-          <span class="icon">${info.icon}</span><span>${info.label}</span><span class="n">×${total}</span>${n.fresh ? '<span class="new">new</span>' : ''}
+          <span class="icon">${info.icon}</span><span>${info.label}</span><span class="n">×${n.ready + n.fresh}</span>${n.fresh ? '<span class="new">new</span>' : ''}
         </button>`;
       })
       .join('');
 
     const btn = (kind: Exclude<Mode, null>, label: string, spots: number) => {
-      const ok = main && g.canAfford(this.human, kind) && spots > 0;
+      const ok = main && g.canAfford(this.meId, kind) && spots > 0;
       return `<button class="build ${this.mode === kind ? 'active' : ''}" data-action="mode" data-arg="${kind}" ${ok ? '' : 'disabled'}>
         <span>${label}</span><span class="costs">${costChips(kind)}</span></button>`;
     };
-    const canBuy = main && g.canAfford(this.human, 'card') && g.deck.length > 0;
+    const canBuy = main && g.canAfford(this.meId, 'card') && g.deckSize > 0;
     const rollBtn =
       this.myTurn && g.phase === 'roll'
         ? '<button class="primary big" data-action="roll">🎲 Roll</button>'
         : `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>End turn</button>`;
+    const offerOpen = g.tradeOffer && g.tradeOffer.from === this.meId;
 
     return `
       <section class="dock">
         <div class="hand">${hand}</div>
         <div class="cards">${cards || '<span class="muted">No Rush cards yet</span>'}</div>
         <div class="actions">
-          ${btn('road', 'Road', main ? g.validRoadSpots(this.human).length : 0)}
-          ${btn('outpost', 'Outpost', main ? g.validOutpostSpots(this.human).length : 0)}
-          ${btn('stronghold', 'Stronghold', main ? g.validStrongholdSpots(this.human).length : 0)}
+          ${btn('road', 'Road', main ? g.validRoadSpots(this.meId).length : 0)}
+          ${btn('outpost', 'Outpost', main ? g.validOutpostSpots(this.meId).length : 0)}
+          ${btn('stronghold', 'Stronghold', main ? g.validStrongholdSpots(this.meId).length : 0)}
           <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'}><span>Rush card</span><span class="costs">${costChips('card')}</span></button>
-          <button class="build trade" data-action="trade-open" ${main ? '' : 'disabled'}><span>Trade</span><span class="costs">⇄</span></button>
+          <button class="build trade ${offerOpen ? 'active' : ''}" data-action="trade-open" ${main ? '' : 'disabled'}><span>Trade</span><span class="costs">${offerOpen ? 'offer open' : '⇄'}</span></button>
           ${rollBtn}
         </div>
       </section>`;
   }
 
   private renderPlayers(): string {
-    const g = this.game;
+    const g = this.g;
+    const seats = this.session.online?.room().seats;
     const rows = g.players
       .map((p) => {
-        const isMe = p.id === this.human;
+        const isMe = p.id === this.meId;
         const vp = isMe ? g.vp(p.id) : g.publicVp(p.id);
+        const seat = seats?.[p.id];
+        const tags = [
+          isMe ? '<em>(you)</em>' : '',
+          seat?.kind === 'bot' ? '<span class="tag">bot</span>' : '',
+          seat?.kind === 'human' && !seat.connected ? '<span class="tag warn">offline</span>' : '',
+          seat?.kind === 'human' && p.isBot ? '<span class="tag">autopilot</span>' : '',
+        ].join(' ');
         const badges = [
           g.longestRoadHolder === p.id ? '<span class="badge">🛤️ Longest Road</span>' : '',
           g.wardenHolder === p.id ? '<span class="badge">🧭 Warden</span>' : '',
@@ -530,12 +589,12 @@ export class GameView {
           <div class="player ${g.current === p.id && g.phase !== 'over' ? 'active' : ''}" style="--pc:${p.color}">
             <div class="player-head">
               <span class="swatch"></span>
-              <span class="name">${esc(p.name)}${isMe ? ' <em>(you)</em>' : ''}</span>
+              <span class="name">${esc(p.name)} ${tags}</span>
               <span class="vp" title="Victory points${isMe ? '' : ' (hidden Landmarks not shown)'}">${vp}<small>VP</small></span>
             </div>
             <div class="stats">
-              <span title="Resource cards">🂠 ${resCount(p.hand)}</span>
-              <span title="Rush cards">🎴 ${p.cards.length + p.freshCards.length}</span>
+              <span title="Resource cards">🂠 ${handSize(p)}</span>
+              <span title="Rush cards">🎴 ${cardTotal(p)}</span>
               <span title="Longest road">🛤️ ${p.longestRoad}</span>
               <span title="Scouts played">🧭 ${p.scoutsPlayed}</span>
             </div>
@@ -547,14 +606,14 @@ export class GameView {
   }
 
   private renderBank(): string {
-    const g = this.game;
+    const g = this.g;
     return `<section class="panel bank"><h3>Bank</h3><div class="bank-row">
       ${RESOURCES.map((r) => `<span title="${RESOURCE_INFO[r].label}">${RESOURCE_INFO[r].icon} ${g.bank[r]}</span>`).join('')}
-      <span title="Rush cards left">🎴 ${g.deck.length}</span></div></section>`;
+      <span title="Rush cards left">🎴 ${g.deckSize}</span></div></section>`;
   }
 
   private renderLog(): string {
-    const g = this.game;
+    const g = this.g;
     const items = g.log
       .slice(-80)
       .map((e) => {
@@ -568,13 +627,11 @@ export class GameView {
   // ------------------------------------------------------------ modals
 
   private renderModal(): string {
-    const g = this.game;
+    const g = this.g;
     if (g.phase === 'over') {
-      return this.overDismissed
-        ? '<button class="primary floating" data-action="show-result">Show results</button>'
-        : this.modalOver();
+      return this.overDismissed ? '<button class="primary floating" data-action="show-result">Show results</button>' : this.modalOver();
     }
-    if (g.phase === 'discard' && g.pendingDiscard[this.human] > 0) return this.modalDiscard();
+    if (g.phase === 'discard' && g.pendingDiscard[this.meId] > 0) return this.modalDiscard();
     if (g.phase === 'steal' && this.myTurn) return this.modalSteal();
     switch (this.modal) {
       case 'trade':
@@ -595,7 +652,7 @@ export class GameView {
   }
 
   private modalDiscard(): string {
-    const need = this.game.pendingDiscard[this.human];
+    const need = this.g.pendingDiscard[this.meId];
     const picked = resCount(this.discardSel);
     const rows = RESOURCES.filter((r) => this.me.hand[r] > 0)
       .map(
@@ -611,39 +668,64 @@ export class GameView {
   }
 
   private modalSteal(): string {
-    const g = this.game;
+    const g = this.g;
     const buttons = g
       .stealTargets()
       .map(
         (pid) => `<button class="choice" data-action="steal" data-arg="${pid}" style="--pc:${g.players[pid].color}">
-          <span class="swatch"></span>${esc(g.players[pid].name)} <small>${resCount(g.players[pid].hand)} cards</small></button>`,
+          <span class="swatch"></span>${esc(g.players[pid].name)} <small>${handSize(g.players[pid])} cards</small></button>`,
       )
       .join('');
     return this.wrapModal(`<h2>Rob a neighbor</h2><p>Take 1 random card from:</p><div class="choices">${buttons}</div>`);
   }
 
   private modalTrade(): string {
-    const g = this.game;
-    const t = this.trade;
+    const g = this.g;
+    const d = this.draft;
     const giveChips = RESOURCES.map((r) => {
-      const ratio = g.tradeRatio(this.human, r);
+      const ratio = g.tradeRatio(this.meId, r);
       const ok = this.me.hand[r] >= ratio;
-      return `<button class="chip ${t.bankGive === r ? 'sel' : ''}" data-action="bank-give" data-arg="${r}" ${ok ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}<small>${ratio}:1</small></button>`;
+      return `<button class="chip ${d.bankGive === r ? 'sel' : ''}" data-action="bank-give" data-arg="${r}" ${ok ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}<small>${ratio}:1</small></button>`;
     }).join('');
     const getChips = RESOURCES.map((r) => {
-      const ok = g.bank[r] > 0 && t.bankGive !== r;
-      return `<button class="chip ${t.bankGet === r ? 'sel' : ''}" data-action="bank-get" data-arg="${r}" ${ok ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}</button>`;
+      const ok = g.bank[r] > 0 && d.bankGive !== r;
+      return `<button class="chip ${d.bankGet === r ? 'sel' : ''}" data-action="bank-get" data-arg="${r}" ${ok ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}</button>`;
     }).join('');
+    const bankReady = !!d.bankGive && !!d.bankGet && this.me.hand[d.bankGive] >= g.tradeRatio(this.meId, d.bankGive);
 
-    const stepper = (side: 'give' | 'get') =>
-      RESOURCES.map(
-        (r) => `<div class="mini-stepper"><span>${RESOURCE_INFO[r].icon}</span>
-          <button data-action="trade-step" data-arg="${side}:-:${r}">−</button><b>${t[side][r]}</b><button data-action="trade-step" data-arg="${side}:+:${r}">+</button></div>`,
-      ).join('');
-
-    const responses = Object.entries(t.responses)
-      .map(([pid, yes]) => `<span class="resp ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✖'} ${esc(g.players[+pid].name)}</span>`)
-      .join('');
+    const o = g.tradeOffer && g.tradeOffer.from === this.meId ? g.tradeOffer : null;
+    let players: string;
+    if (o) {
+      const rows = g.players
+        .filter((p) => p.id !== this.meId)
+        .map((p) => {
+          const r = o.responses[p.id];
+          const status =
+            r === 'accept'
+              ? `<button class="primary small" data-action="confirm-trade" data-arg="${p.id}">Trade</button>`
+              : r === 'decline'
+                ? '<span class="resp no">✖ declined</span>'
+                : '<span class="resp wait">… thinking</span>';
+          return `<li style="--pc:${p.color}"><span class="swatch"></span><span class="seat-name">${esc(p.name)}</span>${status}</li>`;
+        })
+        .join('');
+      players = `
+        <h3>Your offer</h3>
+        <p>You give <b>${describeRes(o.give)}</b> and get <b>${describeRes(o.get)}</b>.</p>
+        <ul class="offer-responses">${rows}</ul>
+        <button data-action="cancel-offer">Withdraw offer</button>`;
+    } else {
+      const stepper = (side: 'give' | 'get') =>
+        RESOURCES.map(
+          (r) => `<div class="mini-stepper"><span>${RESOURCE_INFO[r].icon}</span>
+            <button data-action="trade-step" data-arg="${side}:-:${r}">−</button><b>${d[side][r]}</b><button data-action="trade-step" data-arg="${side}:+:${r}">+</button></div>`,
+        ).join('');
+      players = `
+        <h3>Offer to players</h3>
+        <p class="muted">You give</p><div class="steppers">${stepper('give')}</div>
+        <p class="muted">You want</p><div class="steppers">${stepper('get')}</div>
+        <button class="primary" data-action="offer">Send offer to everyone</button>`;
+    }
 
     return this.wrapModal(
       `
@@ -653,16 +735,9 @@ export class GameView {
           <h3>Bank &amp; harbors</h3>
           <p class="muted">Give</p><div class="chips">${giveChips}</div>
           <p class="muted">Get 1</p><div class="chips">${getChips}</div>
-          <button class="primary" data-action="bank-confirm" ${t.bankGive && t.bankGet ? '' : 'disabled'}>Trade with bank</button>
+          <button class="primary" data-action="bank-confirm" ${bankReady ? '' : 'disabled'}>Trade with bank</button>
         </section>
-        <section>
-          <h3>Offer to players</h3>
-          <p class="muted">You give</p><div class="steppers">${stepper('give')}</div>
-          <p class="muted">You want</p><div class="steppers">${stepper('get')}</div>
-          <button class="primary" data-action="offer">Send offer</button>
-          <div class="responses">${responses}</div>
-          ${t.message ? `<p class="trade-msg">${esc(t.message)}</p>` : ''}
-        </section>
+        <section>${players}</section>
       </div>
       <div class="modal-actions"><button data-action="close">Done</button></div>`,
       'wide',
@@ -672,7 +747,7 @@ export class GameView {
   private modalWindfall(): string {
     const picks = this.windfallPicks;
     const chips = RESOURCES.map(
-      (r) => `<button class="chip" data-action="windfall-pick" data-arg="${r}" ${picks.length < 2 && this.game.bank[r] > picks.filter((p) => p === r).length ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}<small>${RESOURCE_INFO[r].label}</small></button>`,
+      (r) => `<button class="chip" data-action="windfall-pick" data-arg="${r}" ${picks.length < 2 && this.g.bank[r] > picks.filter((p) => p === r).length ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}<small>${RESOURCE_INFO[r].label}</small></button>`,
     ).join('');
     return this.wrapModal(`
       <h2>🎁 Windfall</h2><p>Pick any 2 resources from the bank.</p>
@@ -696,7 +771,7 @@ export class GameView {
   }
 
   private modalRules(): string {
-    const g = this.game;
+    const g = this.g;
     const cards = (Object.keys(CARD_INFO) as CardType[])
       .map((c) => `<li>${CARD_INFO[c].icon} <b>${CARD_INFO[c].label}</b>: ${CARD_INFO[c].text}</li>`)
       .join('');
@@ -710,7 +785,7 @@ export class GameView {
         <li><b>Rush rolls${g.rushRolls ? '' : ' (off this game)'}:</b> roll doubles and every producing tile pays out twice.</li>
         <li><b>A 7 brings the Storm:</b> anyone holding more than 7 cards discards half; the roller moves the Storm (that tile stops producing) and robs a neighbor.</li>
         <li><b>Building:</b> outposts need a free corner on your road, at least two steps from any other building.</li>
-        <li><b>Trading:</b> 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or make offers to other players.</li>
+        <li><b>Trading:</b> 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer a deal to everyone and pick who to trade with.</li>
         <li><b>Bonuses:</b> Longest Road (5+ roads in a chain) and Warden (3+ Scouts played) are worth 2 VP each.</li>
       </ul>
       <h3>Costs</h3>
@@ -727,31 +802,32 @@ export class GameView {
   }
 
   private modalOver(): string {
-    const g = this.game;
+    const g = this.g;
     const winner = g.players[g.winner!];
+    const online = this.session.online;
     const standings = [...g.players]
       .sort((a, b) => g.vp(b.id) - g.vp(a.id))
-      .map(
-        (p) => `<li style="--pc:${p.color}"><span class="swatch"></span>${esc(p.name)}<b>${g.vp(p.id)} VP</b></li>`,
-      )
+      .map((p) => `<li style="--pc:${p.color}"><span class="swatch"></span>${esc(p.name)}<b>${g.vp(p.id)} VP</b></li>`)
       .join('');
     const max = Math.max(1, ...g.rollCounts);
     const bars = g.rollCounts
       .slice(2)
       .map(
-        (n, i) => `<div class="bar"><div class="col"><div class="fill" style="height:${(n / max) * 100}%"></div></div><span>${i + 2}</span><small>${n}</small></div>`,
+        (n, i) =>
+          `<div class="bar"><div class="col"><div class="fill" style="height:${(n / max) * 100}%"></div></div><span>${i + 2}</span><small>${n}</small></div>`,
       )
       .join('');
-    const title = winner.id === this.human ? 'Victory! 🏆' : `${esc(winner.name)} wins`;
+    const title = winner.id === this.meId ? 'Victory! 🏆' : `${esc(winner.name)} wins`;
+    let buttons = '<button data-action="view-board">View board</button>';
+    if (!online) buttons += '<button class="primary" data-action="new-game">New game</button>';
+    else if (online.room().host === online.room().you) buttons += '<button class="primary" data-action="lobby">Back to lobby</button>';
+    else buttons += '<span class="muted">Waiting for the host to start another round…</span><button data-action="leave">Leave</button>';
     return this.wrapModal(`
       <h2>${title}</h2>
       <p>The island is claimed after ${g.turn} turns.</p>
       <ol class="standings">${standings}</ol>
       <h3>Dice rolls</h3>
       <div class="histogram">${bars}</div>
-      <div class="modal-actions">
-        <button data-action="view-board">View board</button>
-        <button class="primary" data-action="new-game">New game</button>
-      </div>`);
+      <div class="modal-actions">${buttons}</div>`);
   }
 }

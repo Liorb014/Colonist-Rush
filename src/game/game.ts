@@ -6,9 +6,11 @@ import {
   RESOURCES,
   RESOURCE_INFO,
   emptyRes,
+  type Action,
   type Board,
   type BuildKind,
   type Building,
+  type CardParams,
   type CardType,
   type GameOptions,
   type LogEntry,
@@ -17,6 +19,8 @@ import {
   type Player,
   type Resource,
   type ResourceMap,
+  type Snapshot,
+  type TradeOffer,
 } from './types';
 
 export const HAND_LIMIT = 7;
@@ -24,6 +28,8 @@ export const BANK_START = 19;
 export const LONGEST_ROAD_MIN = 5;
 export const WARDEN_MIN = 3;
 export const PIECES = { roads: 15, outposts: 5, strongholds: 4 };
+/** How many recent log entries a snapshot carries. */
+const LOG_SYNC = 120;
 
 function buildDeck(): CardType[] {
   return [
@@ -43,18 +49,65 @@ function check(cond: unknown, msg: string): asserts cond {
 
 export const resCount = (m: Partial<ResourceMap>) => RESOURCES.reduce((s, r) => s + (m[r] ?? 0), 0);
 
+/** Resource cards a player holds, even when the hand itself is hidden from this viewer. */
+export const handSize = (p: Player) => p.handCount ?? resCount(p.hand);
+
+/** Rush cards a player holds, even when the cards themselves are hidden from this viewer. */
+export const cardTotal = (p: Player) => p.cardCount ?? p.cards.length + p.freshCards.length;
+
 export function describeRes(m: Partial<ResourceMap>): string {
   const parts = RESOURCES.filter((r) => (m[r] ?? 0) > 0).map((r) => `${m[r]} ${RESOURCE_INFO[r].icon}`);
   return parts.length ? parts.join(' ') : 'nothing';
 }
 
-export type CardParams = { resources?: [Resource, Resource]; resource?: Resource };
+// ------------------------------------------------- validating untrusted input
+
+const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n);
+
+function indexArg(n: unknown, length: number, what: string): number {
+  check(isInt(n) && n >= 0 && n < length, `Unknown ${what}`);
+  return n;
+}
+
+function resArg(r: unknown): Resource {
+  check(typeof r === 'string' && (RESOURCES as readonly string[]).includes(r), 'Unknown resource');
+  return r as Resource;
+}
+
+function cardArg(c: unknown): CardType {
+  check(typeof c === 'string' && Object.hasOwn(CARD_INFO, c), 'Unknown card');
+  return c as CardType;
+}
+
+function resMapArg(m: unknown): ResourceMap {
+  const out = emptyRes();
+  if (!m || typeof m !== 'object') return out;
+  for (const r of RESOURCES) {
+    const v = (m as Record<string, unknown>)[r];
+    if (v === undefined) continue;
+    check(isInt(v) && v >= 0 && v <= 99, 'Bad resource amount');
+    out[r] = v;
+  }
+  return out;
+}
+
+function paramsArg(p: unknown): CardParams {
+  if (!p || typeof p !== 'object') return {};
+  const o = p as { resources?: unknown; resource?: unknown };
+  const out: CardParams = {};
+  if (o.resources !== undefined) {
+    check(Array.isArray(o.resources) && o.resources.length === 2, 'Choose two resources');
+    out.resources = [resArg(o.resources[0]), resArg(o.resources[1])];
+  }
+  if (o.resource !== undefined) out.resource = resArg(o.resource);
+  return out;
+}
 
 export class Game {
   readonly board: Board;
   readonly players: Player[];
-  readonly targetVp: number;
-  readonly rushRolls: boolean;
+  targetVp: number;
+  rushRolls: boolean;
   readonly seed: number;
 
   buildings: (Building | null)[];
@@ -84,17 +137,24 @@ export class Game {
   rollCounts: number[] = Array(13).fill(0);
   /** Resources each player received from the most recent roll. */
   lastGains: ResourceMap[];
+  /** An open offer from the current player to everyone else. */
+  tradeOffer: TradeOffer | null = null;
 
   private rng: Rng;
   private listeners = new Set<() => void>();
+  private logSeq = 0;
+  private tradeSeq = 0;
+  /** On a client copy of an online game the deck is hidden; only its size is known. */
+  private hiddenDeckCount: number | null = null;
 
-  constructor(opts: GameOptions) {
+  /** Pass `board` to reuse an existing island instead of growing a new one. */
+  constructor(opts: GameOptions, board?: Board) {
     check(opts.players.length >= 2 && opts.players.length <= 4, 'A game needs 2 to 4 players');
     this.seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
     this.rng = makeRng(this.seed);
     this.targetVp = opts.targetVp ?? 10;
     this.rushRolls = opts.rushRolls ?? true;
-    this.board = generateBoard(this.rng);
+    this.board = board ?? generateBoard(this.rng);
     this.players = opts.players.map((p, id) => ({
       id,
       name: p.name,
@@ -137,14 +197,162 @@ export class Game {
   }
 
   private addLog(text: string, kind: LogKind, player?: number): void {
-    this.log.push({ text, kind, player });
+    this.log.push({ id: ++this.logSeq, text, kind, player });
     if (this.log.length > 300) this.log.shift();
+  }
+
+  /** Adds a line to the game log from outside the rules (for example, a player disconnecting). */
+  announce(text: string, player?: number): void {
+    this.addLog(text, 'info', player);
+    this.emit();
+  }
+
+  // --------------------------------------------------------- sync & replay
+
+  /**
+   * The state as `viewer` may see it: other players' hands and Rush cards are
+   * replaced by counts, and the deck by its size. `null` reveals everything,
+   * as does a finished game.
+   */
+  snapshot(viewer: number | null): Snapshot {
+    const reveal = viewer === null || this.phase === 'over';
+    return {
+      targetVp: this.targetVp,
+      rushRolls: this.rushRolls,
+      players: this.players.map((p) =>
+        reveal || p.id === viewer
+          ? p
+          : { ...p, hand: emptyRes(), cards: [], freshCards: [], handCount: resCount(p.hand), cardCount: p.cards.length + p.freshCards.length },
+      ),
+      buildings: this.buildings,
+      roads: this.roads,
+      storm: this.storm,
+      phase: this.phase,
+      current: this.current,
+      turn: this.turn,
+      setupOrder: this.setupOrder,
+      setupIndex: this.setupIndex,
+      setupStage: this.setupStage,
+      setupVertex: this.setupVertex,
+      dice: this.dice,
+      lastRoller: this.lastRoller,
+      hasRolled: this.hasRolled,
+      cardPlayed: this.cardPlayed,
+      pendingDiscard: this.pendingDiscard,
+      freeRoads: this.freeRoads,
+      deckCount: this.deckSize,
+      bank: this.bank,
+      longestRoadHolder: this.longestRoadHolder,
+      wardenHolder: this.wardenHolder,
+      winner: this.winner,
+      log: this.log.slice(-LOG_SYNC),
+      rollCounts: this.rollCounts,
+      lastGains: this.lastGains,
+      tradeOffer: this.tradeOffer,
+    };
+  }
+
+  /** Overwrites this game's state with a snapshot (used by online clients). */
+  applySnapshot(s: Snapshot): void {
+    this.targetVp = s.targetVp;
+    this.rushRolls = s.rushRolls;
+    this.players.splice(0, this.players.length, ...s.players);
+    this.buildings = s.buildings;
+    this.roads = s.roads;
+    this.storm = s.storm;
+    this.phase = s.phase;
+    this.current = s.current;
+    this.turn = s.turn;
+    this.setupOrder = s.setupOrder;
+    this.setupIndex = s.setupIndex;
+    this.setupStage = s.setupStage;
+    this.setupVertex = s.setupVertex;
+    this.dice = s.dice;
+    this.lastRoller = s.lastRoller;
+    this.hasRolled = s.hasRolled;
+    this.cardPlayed = s.cardPlayed;
+    this.pendingDiscard = s.pendingDiscard;
+    this.freeRoads = s.freeRoads;
+    this.deck = [];
+    this.hiddenDeckCount = s.deckCount;
+    this.bank = s.bank;
+    this.longestRoadHolder = s.longestRoadHolder;
+    this.wardenHolder = s.wardenHolder;
+    this.winner = s.winner;
+    this.log = s.log;
+    this.rollCounts = s.rollCounts;
+    this.lastGains = s.lastGains;
+    this.tradeOffer = s.tradeOffer;
+    this.emit();
+  }
+
+  /** Builds a read-only copy of a game from its island and a snapshot. */
+  static fromSnapshot(board: Board, s: Snapshot): Game {
+    const g = new Game({ players: s.players.map((p) => ({ name: p.name, color: p.color, isBot: p.isBot })), seed: 1 }, board);
+    g.applySnapshot(s);
+    return g;
+  }
+
+  /**
+   * Runs one action for player `pid`, checking it is theirs to make. All
+   * input is validated, so this is safe to call with data from the network.
+   */
+  apply(pid: number, a: Action): void {
+    indexArg(pid, this.players.length, 'player');
+    check(a && typeof a === 'object' && typeof a.type === 'string', 'Bad action');
+    if (a.type !== 'discard' && a.type !== 'respondTrade') check(pid === this.current, 'Wait for your turn');
+    const { vertices, edges, hexes } = this.board;
+    const n = this.players.length;
+    switch (a.type) {
+      case 'placeSetupOutpost':
+        return this.placeSetupOutpost(indexArg(a.vertex, vertices.length, 'corner'));
+      case 'placeSetupRoad':
+        return this.placeSetupRoad(indexArg(a.edge, edges.length, 'edge'));
+      case 'roll':
+        this.roll();
+        return;
+      case 'discard':
+        return this.discard(pid, resMapArg(a.resources));
+      case 'moveStorm':
+        return this.moveStorm(indexArg(a.hex, hexes.length, 'tile'));
+      case 'steal':
+        return this.steal(indexArg(a.target, n, 'player'));
+      case 'buildRoad':
+        return this.buildRoad(indexArg(a.edge, edges.length, 'edge'));
+      case 'buildOutpost':
+        return this.buildOutpost(indexArg(a.vertex, vertices.length, 'corner'));
+      case 'buildStronghold':
+        return this.buildStronghold(indexArg(a.vertex, vertices.length, 'corner'));
+      case 'buyCard':
+        this.buyCard();
+        return;
+      case 'playCard':
+        return this.playCard(cardArg(a.card), paramsArg(a.params));
+      case 'bankTrade':
+        return this.bankTrade(resArg(a.give), resArg(a.get));
+      case 'offerTrade':
+        return this.offerTrade(resMapArg(a.give), resMapArg(a.get));
+      case 'respondTrade':
+        return this.respondTrade(pid, a.accept === true);
+      case 'confirmTrade':
+        return this.confirmTrade(indexArg(a.with, n, 'player'));
+      case 'cancelTrade':
+        return this.cancelTrade();
+      case 'endTurn':
+        return this.endTurn();
+      default:
+        throw new GameError('Unknown action');
+    }
   }
 
   // --------------------------------------------------------------- queries
 
   get currentPlayer(): Player {
     return this.players[this.current];
+  }
+
+  get deckSize(): number {
+    return this.hiddenDeckCount ?? this.deck.length;
   }
 
   publicVp(pid: number): number {
@@ -222,7 +430,7 @@ export class Game {
     const owners = new Set<number>();
     for (const v of hex.vertices) {
       const b = this.buildings[v];
-      if (b && b.owner !== this.current && resCount(this.players[b.owner].hand) > 0) owners.add(b.owner);
+      if (b && b.owner !== this.current && handSize(this.players[b.owner]) > 0) owners.add(b.owner);
     }
     return [...owners];
   }
@@ -484,6 +692,16 @@ export class Game {
   playCard(type: CardType, params: CardParams = {}): void {
     const p = this.currentPlayer;
     check(this.playableCards(p.id).includes(type), `You cannot play ${CARD_INFO[type].label} now`);
+    // Check the card's choices before spending it.
+    if (type === 'windfall') {
+      const picks = params.resources;
+      check(picks && picks.length === 2, 'Choose two resources');
+      const want = emptyRes();
+      for (const r of picks) want[r]++;
+      check(RESOURCES.every((r) => this.bank[r] >= want[r]), 'The bank does not have those');
+    }
+    if (type === 'embargo') check(params.resource, 'Choose a resource');
+
     p.cards.splice(p.cards.indexOf(type), 1);
     this.cardPlayed = true;
     const name = CARD_INFO[type].label;
@@ -497,11 +715,8 @@ export class Game {
         break;
       }
       case 'windfall': {
-        const picks = params.resources;
-        check(picks && picks.length === 2, 'Choose two resources');
         const want = emptyRes();
-        for (const r of picks) want[r]++;
-        check(RESOURCES.every((r) => this.bank[r] >= want[r]), 'The bank does not have those');
+        for (const r of params.resources!) want[r]++;
         for (const r of RESOURCES) {
           this.bank[r] -= want[r];
           p.hand[r] += want[r];
@@ -516,8 +731,7 @@ export class Game {
         break;
       }
       case 'embargo': {
-        const r = params.resource;
-        check(r, 'Choose a resource');
+        const r = params.resource!;
         let taken = 0;
         for (const o of this.players) {
           if (o.id === p.id) continue;
@@ -551,22 +765,64 @@ export class Game {
     this.emit();
   }
 
-  /** Swap cards between the current player and another player. Agreement is decided by the caller. */
-  playerTrade(to: number, give: Partial<ResourceMap>, get: Partial<ResourceMap>): void {
+  // ---------------------------------------------------- trading with players
+
+  /** The current player offers a deal to everyone; others accept or decline, then the proposer picks a partner. */
+  offerTrade(give: Partial<ResourceMap>, get: Partial<ResourceMap>): void {
     check(this.phase === 'main', 'You can only trade after rolling');
-    check(to !== this.current && to >= 0 && to < this.players.length, 'Pick another player');
+    const p = this.currentPlayer;
     check(resCount(give) > 0 && resCount(get) > 0, 'Both sides must offer something');
+    check(RESOURCES.every((r) => (give[r] ?? 0) <= p.hand[r]), 'You do not have those cards');
+    check(RESOURCES.every((r) => !((give[r] ?? 0) > 0 && (get[r] ?? 0) > 0)), 'Do not trade a resource for itself');
+    const full = (m: Partial<ResourceMap>) => ({ ...emptyRes(), ...Object.fromEntries(RESOURCES.map((r) => [r, m[r] ?? 0])) });
+    this.tradeOffer = {
+      id: ++this.tradeSeq,
+      from: p.id,
+      give: full(give),
+      get: full(get),
+      responses: this.players.map(() => null),
+    };
+    this.addLog(`${p.name} offers ${describeRes(give)} for ${describeRes(get)}.`, 'trade', p.id);
+    this.emit();
+  }
+
+  respondTrade(pid: number, accept: boolean): void {
+    const o = this.tradeOffer;
+    check(o && this.phase === 'main', 'There is no open offer');
+    check(pid !== o.from, 'That is your own offer');
+    if (accept) {
+      check(RESOURCES.every((r) => o.get[r] <= this.players[pid].hand[r]), 'You do not have the cards they want');
+    }
+    o.responses[pid] = accept ? 'accept' : 'decline';
+    this.emit();
+  }
+
+  confirmTrade(partner: number): void {
+    const o = this.tradeOffer;
+    check(o && this.phase === 'main', 'There is no open offer');
+    check(o.responses[partner] === 'accept', `${this.players[partner].name} has not accepted`);
+    this.executeTrade(partner, o.give, o.get);
+    this.tradeOffer = null;
+    this.emit();
+  }
+
+  cancelTrade(): void {
+    check(this.tradeOffer, 'There is no open offer');
+    this.tradeOffer = null;
+    this.emit();
+  }
+
+  private executeTrade(to: number, give: ResourceMap, get: ResourceMap): void {
+    check(to !== this.current, 'Pick another player');
     const a = this.currentPlayer;
     const b = this.players[to];
-    check(RESOURCES.every((r) => (give[r] ?? 0) <= a.hand[r]), 'You do not have those cards');
-    check(RESOURCES.every((r) => (get[r] ?? 0) <= b.hand[r]), `${b.name} does not have those cards`);
-    check(RESOURCES.every((r) => !((give[r] ?? 0) > 0 && (get[r] ?? 0) > 0)), 'Do not trade a resource for itself');
+    check(RESOURCES.every((r) => give[r] <= a.hand[r]), 'You no longer have those cards');
+    check(RESOURCES.every((r) => get[r] <= b.hand[r]), `${b.name} no longer has those cards`);
     for (const r of RESOURCES) {
-      a.hand[r] += (get[r] ?? 0) - (give[r] ?? 0);
-      b.hand[r] += (give[r] ?? 0) - (get[r] ?? 0);
+      a.hand[r] += get[r] - give[r];
+      b.hand[r] += give[r] - get[r];
     }
     this.addLog(`${a.name} trades ${describeRes(give)} with ${b.name} for ${describeRes(get)}.`, 'trade', a.id);
-    this.emit();
   }
 
   endTurn(): void {
@@ -575,6 +831,7 @@ export class Game {
     p.cards.push(...p.freshCards);
     p.freshCards = [];
     this.freeRoads = 0;
+    this.tradeOffer = null;
     this.current = (this.current + 1) % this.players.length;
     this.turn++;
     this.phase = 'roll';
@@ -638,6 +895,7 @@ export class Game {
     if (this.vp(this.current) >= this.targetVp) {
       this.winner = this.current;
       this.phase = 'over';
+      this.tradeOffer = null;
       this.addLog(`${this.currentPlayer.name} wins with ${this.vp(this.current)} VP!`, 'win', this.current);
     }
   }
