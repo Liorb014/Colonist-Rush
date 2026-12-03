@@ -1,4 +1,7 @@
+import { TURN_TIMERS } from '../game/clock';
 import { DEFAULT_RULES, cleanRules, type Action, type Board, type GameRules, type Snapshot } from '../game/types';
+
+export { TURN_TIMERS };
 
 export const MAX_SEATS = 6;
 
@@ -12,9 +15,6 @@ export const PALETTE = [
 ] as const;
 
 export const BOT_NAMES = ['Admiral Hale', 'Mira Quill', 'Tobin Rook', 'Juno Marsh', 'Pell Garrow', 'Odile Fenn'];
-
-/** Seconds a player gets per turn online; 0 means no limit. */
-export const TURN_TIMERS = [0, 60, 90, 120, 180] as const;
 
 export interface RoomOptions extends GameRules {
   turnTimer: number;

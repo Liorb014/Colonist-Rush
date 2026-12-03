@@ -37,21 +37,27 @@ Set them on the start screen for games against bots, or in the lobby as host.
 
 | Option | Choices |
 | --- | --- |
-| Map | **Heartland**: one big island. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. |
-| Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. |
-| Victory points | 8 to 25. Longer games get more pieces, a bigger bank and a bigger Rush deck. |
+| Map | **Heartland**: one big island. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. **Custom**: a map you draw yourself in the map editor. |
+| Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. Custom maps are as big as you draw them. |
+| ⚡ Rush mode | Off by default. Everyone may build, buy development cards and trade with the bank or their harbors at any time, without waiting for their turn. A turn is just the roll, the Storm, playing development cards and deals with other players. The first to reach the target wins on the spot. |
+| Victory points | 8 to 25. Longer games get more pieces, a bigger bank and a bigger development deck. |
 | Discard limit | 7 to 20: a 7 costs half your hand only if you hold more cards than this. |
 | Dice | **Random**, or **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds. |
 | Gentle Storm | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
-| Rush rolls | Doubles make every producing tile pay out twice. |
-| Turn timer (online) | Off, 1 min, 90 s, 2 min or 3 min. When time runs out the game makes the plainest moves for you and ends your turn. Discards get their own shorter clock. |
+| Lucky doubles | Doubles make every producing tile pay out twice. |
+| Time per turn | Off, 30 s, 45 s, 1 min, 90 s, 2 min, 3 min or 5 min, in games against bots and online. When time runs out the game makes the plainest moves for you and ends your turn. Discards get their own shorter clock. Bots are never timed. |
+
+### Map editor
+
+Pick **Custom** and draw a map tile by tile: the five resources, 🪙 Gold Vein, Dunes, sea, and cloud (each cloud hides a random tile: land, gold or open sea). Mark 🚩 starting tiles to choose where players settle; with no marks they may start anywhere on land. Start from a blank sea or from one of the built-in maps, click or drag to paint, and save. Number tokens and harbors are placed when the game starts, so every game on the same map plays differently. Maps are kept in your browser; as host, your map goes to everyone in the room.
 
 ## Rules in short
 
 - **Setup:** everyone places an outpost and a road, then again in reverse order. Your second outpost pays out immediately.
 - **Rolling:** every tile showing the dice total pays its resource to each outpost (1) and stronghold (2) touching it.
-- **Rush rolls:** doubles make every producing tile pay out twice (can be turned off).
+- **Lucky doubles:** doubles make every producing tile pay out twice (can be turned off).
 - **A 7 brings the Storm:** anyone over the discard limit (7 by default) discards half; the roller moves the Storm to a land tile (it stops producing) and robs a neighbor.
+- **🪙 Gold Vein:** pays out like any other tile, but you choose which resource each card is. Gold never gets a 6 or an 8.
 - **Building:** outposts need a free corner on your road or ship, two steps from any building.
 - **Trading:** 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer deals to other players.
 - **Bonuses:** Longest Road (5+ in a chain) and Warden (3+ Scouts played) are worth 2 VP each.
@@ -60,7 +66,9 @@ On every map except Heartland:
 
 - **Ships** sail on open water from your coastal buildings or your other ships. Roads and ships count together for Longest Road, but a chain switches between them only at your own building.
 - **Landfall:** your first outpost on each island you didn't start on is worth +1 VP.
-- **Cloud** (Cloudbank): build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource. What's under the cloud stays on the server until then, so nobody can peek.
+- **🌀 The Maelstrom:** on a 7 the roller may stir up the Maelstrom on a sea tile instead of moving the Storm. No ship can sail its waters, and the roller robs a player with a ship beside it.
+- **Gold:** the outer islands of Outer Isles and the small islands of Shattered Isles hold Gold Veins.
+- **Cloud** (Cloudbank and custom maps): build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick). Some clouds hide gold. What's under the cloud stays on the server until then, so nobody can peek.
 
 | Build | Cost | Gives |
 | --- | --- | --- |
@@ -68,7 +76,7 @@ On every map except Heartland:
 | Ship | 🌲 🐑 | Extends your network over water |
 | Outpost | 🌲 🧱 🐑 🌾 | 1 VP |
 | Stronghold | 🌾🌾 ⛏️⛏️⛏️ | Upgrades an outpost: 2 VP, double yield |
-| Rush card | 🐑 🌾 ⛏️ | Scout, Windfall, Trailblazer, Embargo or Landmark |
+| Development card | 🐑 🌾 ⛏️ | Scout, Windfall, Trailblazer, Embargo or Landmark |
 
 Keyboard: `Space` roll, `E` end turn, `Esc` cancel.
 
@@ -78,7 +86,8 @@ Keyboard: `Space` roll, `E` end turn, `Esc` cancel.
 src/
   game/        rules engine, no DOM: runs in tests and in the browser
     board.ts   board builder: tiles, number tokens, harbors, corners and edges
-    maps.ts    the four maps in three sizes
+    maps.ts    the four built-in maps in three sizes, and custom maps
+    clock.ts   turn timer, shared by local and online games
     game.ts    game state and every rule (setup, rolls, Storm, building, ships, cloud, cards, trades, bonuses, win)
     ai.ts      bot players
     rng.ts     seeded random numbers, so any game can be replayed from its seed
@@ -92,6 +101,8 @@ src/
     session.ts     local games (bots run in the browser)
     online.ts      connecting, lobby, online games
     rules-form.ts  game options form, shared by the start screen and the lobby
+    map-editor.ts  the map editor
+    map-library.ts maps saved in this browser
   main.ts      start screen
 server/
   game-server.ts   rooms: lobby, seats, bots, reconnects, turn timer; the server runs the rules, so nobody can cheat
@@ -103,4 +114,4 @@ tests/         Vitest suite
 
 - Bots that propose trades to you
 - Sound effects and animations
-- More maps, and a map editor
+- Sharing custom maps as a link or file

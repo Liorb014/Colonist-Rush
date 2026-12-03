@@ -1,4 +1,5 @@
-import { botNeedsToAct, botStep } from '../game/ai';
+import { botNeedsToAct, botStep, timeOut } from '../game/ai';
+import { TurnClock } from '../game/clock';
 import type { Game } from '../game/game';
 import type { Action } from '../game/types';
 import type { ChatEntry, RoomView } from '../net/protocol';
@@ -30,6 +31,10 @@ export interface Session {
   /** Bot speed control (local games only). */
   speed?: { value(): number; cycle(): void };
   online?: OnlineHooks;
+  /** Seconds per turn in a local game (online games keep it in the room). */
+  readonly turnTimer?: number;
+  /** When the turn timer runs out (Date.now() clock), or null when no timer is running. */
+  deadline(): number | null;
 }
 
 /** A game against bots that runs entirely in the browser. */
@@ -44,12 +49,25 @@ export class LocalSession implements Session {
   private botTimer: number | null = null;
   private destroyed = false;
   private readonly unsubscribe: () => void;
+  private readonly clock = new TurnClock((late) => timeOut(this.game, late));
 
+  /** @param turnTimer seconds per turn for the human player; 0 for no limit */
   constructor(
     readonly game: Game,
     readonly me: number,
+    readonly turnTimer = 0,
   ) {
-    this.unsubscribe = game.subscribe(() => this.scheduleBots());
+    this.unsubscribe = game.subscribe(() => this.onChange());
+    this.onChange();
+  }
+
+  deadline(): number | null {
+    return this.clock.deadline;
+  }
+
+  private onChange(): void {
+    if (this.destroyed) return;
+    this.clock.update(this.game, this.turnTimer);
     this.scheduleBots();
   }
 
@@ -67,6 +85,7 @@ export class LocalSession implements Session {
 
   destroy(): void {
     this.destroyed = true;
+    this.clock.stop();
     if (this.botTimer !== null) clearTimeout(this.botTimer);
     this.unsubscribe();
   }
@@ -91,7 +110,7 @@ export class LocalSession implements Session {
       } catch (err) {
         console.error('Bot error', err);
         try {
-          if (g.phase === 'main' || g.phase === 'trailblazer') g.endTurn();
+          if ((g.phase === 'main' || g.phase === 'trailblazer') && g.currentPlayer.isBot) g.endTurn();
         } catch {
           // leave it for the next tick
         }

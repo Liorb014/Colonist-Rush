@@ -1,9 +1,10 @@
 import './style.css';
-import { Game } from './game/game';
+import { Game, GameError } from './game/game';
 import type { PlayerSetup } from './game/types';
 import { BOT_NAMES, DEFAULT_ROOM_OPTIONS, MAX_SEATS, PALETTE, cleanRoomOptions, type RoomOptions } from './net/protocol';
 import { GameView } from './ui/game-view';
 import { esc } from './ui/html';
+import { openMapEditor } from './ui/map-editor';
 import { JOINED_KEY, runOnline } from './ui/online';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './ui/rules-form';
 import { LocalSession } from './ui/session';
@@ -27,7 +28,7 @@ function loadSettings(): Settings {
       name: typeof saved.name === 'string' ? saved.name : defaults.name,
       color: PALETTE.some((c) => c.value === saved.color) ? (saved.color as string) : defaults.color,
       bots,
-      // Older saves kept targetVp and rushRolls at the top level.
+      // Older saves kept targetVp and rushRolls (now luckyDoubles) at the top level.
       options: cleanRoomOptions({ ...saved, ...(saved.options ?? {}) }, DEFAULT_ROOM_OPTIONS),
     };
   } catch {
@@ -94,16 +95,27 @@ function showStart(error?: string): void {
     </div>`;
 
   const rulesBox = app.querySelector<HTMLElement>('#rules')!;
-  const renderRules = () => (rulesBox.innerHTML = rulesFormHtml(s.options, { players: s.bots + 1, editable: true, timer: false }));
+  const renderRules = () => (rulesBox.innerHTML = rulesFormHtml(s.options, { players: s.bots + 1, editable: true, timer: true }));
   renderRules();
+  const editMap = (fresh: boolean) =>
+    openMapEditor(fresh ? null : s.options.customMap, s.bots + 1, (map) => {
+      s.options = { ...s.options, map: 'custom', customMap: map };
+      saveSettings(s);
+      renderRules();
+    });
   const onRule = (e: Event) => {
     const next = readRuleChange(e.target, s.options);
     if (!next) return;
     s.options = next;
     saveSettings(s);
     renderRules();
+    if (next.map === 'custom' && !next.customMap) editMap(true);
   };
-  rulesBox.addEventListener('click', (e) => (e.target as Element).closest('button') && onRule(e));
+  rulesBox.addEventListener('click', (e) => {
+    const action = (e.target as Element).closest<HTMLElement>('[data-action]')?.dataset.action;
+    if (action === 'edit-map' || action === 'new-map') editMap(action === 'new-map');
+    else if ((e.target as Element).closest('button')) onRule(e);
+  });
   rulesBox.addEventListener('change', onRule);
   rulesBox.addEventListener('input', (e) => syncSliderLabel(e.target));
 
@@ -157,8 +169,14 @@ function startLocal(s: Settings): void {
     { name: s.name, color: s.color, isBot: false },
     ...Array.from({ length: s.bots }, (_, i) => ({ name: BOT_NAMES[i], color: botColors[i], isBot: true })),
   ];
-  const game = new Game({ ...s.options, players });
-  view = new GameView(app, new LocalSession(game, 0), () => showStart());
+  let game: Game;
+  try {
+    game = new Game({ ...s.options, players });
+  } catch (err) {
+    if (err instanceof GameError) return showStart(err.message);
+    throw err;
+  }
+  view = new GameView(app, new LocalSession(game, 0, s.options.turnTimer), () => showStart());
   if (import.meta.env.DEV) Object.assign(window, { game });
 }
 

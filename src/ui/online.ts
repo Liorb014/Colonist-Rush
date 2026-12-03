@@ -4,6 +4,7 @@ import { NetClient } from '../net/client';
 import { MAX_SEATS, PALETTE, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
 import { GameView } from './game-view';
 import { esc, showToast } from './html';
+import { openMapEditor } from './map-editor';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './rules-form';
 import type { OnlineHooks, Session } from './session';
 
@@ -47,6 +48,10 @@ class RemoteSession implements Session {
 
   send(action: Action): void {
     this.net.send({ t: 'action', action });
+  }
+
+  deadline(): number | null {
+    return this.online.deadline();
   }
 
   subscribe(fn: () => void): () => void {
@@ -225,6 +230,15 @@ class LobbyView {
     if (this.room) this.sendOptions(readRuleChange(ev.target, this.room.options));
   };
 
+  /** The host draws a map; the room switches to it when saved. */
+  private editMap(fresh: boolean): void {
+    const room = this.room;
+    if (!room) return;
+    openMapEditor(fresh ? null : room.options.customMap, room.seats.length, (map) =>
+      this.sendOptions({ ...(this.room ?? room).options, map: 'custom', customMap: map }),
+    );
+  }
+
   private onInput = (ev: Event): void => syncSliderLabel(ev.target);
 
   toast(text: string): void {
@@ -242,7 +256,11 @@ class LobbyView {
 
   private onClick = (ev: MouseEvent): void => {
     if (!this.room) return;
-    if ((ev.target as Element).closest('button[data-rule]')) return this.sendOptions(readRuleChange(ev.target, this.room.options));
+    if ((ev.target as Element).closest('button[data-rule]')) {
+      const next = readRuleChange(ev.target, this.room.options);
+      if (next?.map === 'custom' && !next.customMap) return this.editMap(true);
+      return this.sendOptions(next);
+    }
     const el = (ev.target as Element).closest<HTMLElement>('[data-action]');
     if (!el) return;
     const arg = el.dataset.arg ?? '';
@@ -256,6 +274,10 @@ class LobbyView {
         ) ?? input?.select();
         break;
       }
+      case 'edit-map':
+      case 'new-map':
+        this.editMap(el.dataset.action === 'new-map');
+        break;
       case 'add-bot':
         this.net.send({ t: 'addBot' });
         break;

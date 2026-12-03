@@ -251,10 +251,10 @@ describe('online rooms', () => {
     gil.send({ t: 'addBot' });
     expect((await gil.waitFor('error', (m) => /full/i.test(m.message))).message).toBeTruthy();
 
-    const bad = { map: 'atlantis', size: 'huge', targetVp: 40, discardLimit: 15, dice: 'balanced', gentleStorm: true, rushRolls: false, turnTimer: 7 };
+    const bad = { map: 'atlantis', size: 'huge', targetVp: 40, discardLimit: 15, dice: 'balanced', gentleStorm: true, luckyDoubles: false, rushMode: true, turnTimer: 7 };
     gil.send({ t: 'setOptions', options: bad as unknown as RoomOptions });
     const { room } = await gil.waitFor('room', (m) => m.room.options.size === 'huge');
-    expect(room.options).toMatchObject({ map: 'heartland', size: 'huge', targetVp: 10, discardLimit: 15, dice: 'balanced', gentleStorm: true, rushRolls: false, turnTimer: 0 });
+    expect(room.options).toMatchObject({ map: 'heartland', size: 'huge', targetVp: 10, discardLimit: 15, dice: 'balanced', gentleStorm: true, luckyDoubles: false, rushMode: true, turnTimer: 0 });
 
     // A cloud map: hidden tiles stay hidden in what the server sends.
     gil.send({ t: 'setOptions', options: { ...room.options, map: 'cloudbank', size: 'large' } });
@@ -284,7 +284,8 @@ describe('online rooms', () => {
       idle.send({ t: 'addBot' });
       await idle.waitFor('room', (m) => m.room.seats.length === 2);
       idle.send({ t: 'start' });
-      const first = await idle.waitFor('state');
+      // The bot may place first; Hal's clock starts on Hal's first placement.
+      const first = await idle.waitFor('state', (m) => m.timerMs !== undefined);
       expect(first.timerMs).toBeGreaterThan(0);
       expect(first.timerMs).toBeLessThanOrEqual(60);
       // Hal never moves, yet setup ends and turns go by.

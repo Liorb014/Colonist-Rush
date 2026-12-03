@@ -133,7 +133,7 @@ export function growBlob(start: readonly [number, number], count: number, allowe
 
 /**
  * Puts a number on every producing tile (fog included), keeping 6s and 8s
- * apart and avoiding equal numbers side by side.
+ * apart, off gold, and avoiding equal numbers side by side.
  */
 function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
   const terrainOf = (c: CellSpec) => (c.kind === 'fog' ? c.hidden ?? null : c.terrain);
@@ -142,6 +142,7 @@ function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
   const near = cells.map((c) => HEX_DIRS.flatMap(([dq, dr]) => at.get(cellKey(c.q + dq, c.r + dr)) ?? []));
   const tokens = numberTokens(producing.length);
   const isHot = (n: number | null) => n === 6 || n === 8;
+  const isGold = (i: number) => terrainOf(cells[i]) === 'gold';
 
   let best: (number | null)[] = cells.map(() => null);
   let bestBad = Infinity;
@@ -149,9 +150,12 @@ function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
     const nums: (number | null)[] = cells.map(() => null);
     const order = shuffle([...producing], rng);
     const free = new Set(order);
-    // Hot numbers first, each on a tile with no hot neighbour if one is left.
+    // Hot numbers first, each on a non-gold tile with no hot neighbour if one is left.
     for (const t of tokens.filter(isHot)) {
-      const pick = order.find((i) => free.has(i) && !near[i].some((j) => isHot(nums[j]))) ?? order.find((i) => free.has(i))!;
+      const pick =
+        order.find((i) => free.has(i) && !isGold(i) && !near[i].some((j) => isHot(nums[j]))) ??
+        order.find((i) => free.has(i) && !isGold(i)) ??
+        order.find((i) => free.has(i))!;
       nums[pick] = t;
       free.delete(pick);
     }

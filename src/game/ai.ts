@@ -18,16 +18,29 @@ type EdgeKind = 'road' | 'ship';
 
 const actionBudget = new WeakMap<Game, { turn: number; count: number }>();
 
-function vertexYield(game: Game, v: number, ignoreStorm = false): ResourceMap {
+/** Expected production of a corner. Gold counts as a fifth of each resource unless `withGold` is false. */
+function vertexYield(game: Game, v: number, ignoreStorm = false, withGold = true): ResourceMap {
   const out = emptyRes();
   for (const hid of game.board.vertices[v].hexes) {
     const h = game.board.hexes[hid];
     if (!h.terrain || h.terrain === 'wasteland' || h.number === null) continue;
     if (!ignoreStorm && hid === game.storm) continue;
-    out[h.terrain] += PIPS[h.number];
+    if (h.terrain !== 'gold') out[h.terrain] += PIPS[h.number];
+    else if (withGold) for (const r of RESOURCES) out[r] += PIPS[h.number] / RESOURCES.length;
   }
   return out;
 }
+
+/** Dice outcomes (of 36) on which a corner's gold pays. */
+function goldPips(game: Game, v: number): number {
+  return game.board.vertices[v].hexes.reduce((s, hid) => {
+    const h = game.board.hexes[hid];
+    return s + (h.terrain === 'gold' && h.number !== null ? PIPS[h.number] : 0);
+  }, 0);
+}
+
+/** Gold pays whatever is needed, so it is worth more than any one resource. */
+const GOLD_WEIGHT = 1.4;
 
 export function playerYield(game: Game, pid: number): ResourceMap {
   const out = emptyRes();
@@ -63,9 +76,9 @@ function context(game: Game, pid: number): Context {
 
 /** How attractive a corner is for this player's next outpost. */
 export function spotValue(game: Game, pid: number, v: number, ctx: Context = context(game, pid)): number {
-  const y = vertexYield(game, v, true);
+  const y = vertexYield(game, v, true, false);
   const have = ctx.have;
-  let score = 0;
+  let score = goldPips(game, v) * GOLD_WEIGHT;
   for (const r of RESOURCES) {
     score += y[r] * RES_WEIGHT[r];
     if (y[r] > 0 && have[r] === 0) score += 2.5;
@@ -167,9 +180,19 @@ function stormHurts(game: Game, pid: number): boolean {
   return h.number !== null && h.vertices.some((v) => game.buildings[v]?.owner === pid);
 }
 
+/** Where to send the Storm (a land tile) or the Maelstrom (a sea tile, to hit rivals' ships). */
 function chooseStormHex(game: Game, pid: number): number {
-  const hexes = game.stormSpots().map((id) => game.board.hexes[id]);
+  const hexes = [...game.stormSpots(), ...game.maelstromSpots()].map((id) => game.board.hexes[id]);
+  const rival = (o: number) => 1 + game.publicVp(o) / 5 + (resCount(game.players[o].hand) > 0 ? 1 : 0);
   return argmax(hexes, (h) => {
+    if (h.kind === 'sea') {
+      let score = -0.5;
+      for (const e of h.edges) {
+        const o = game.ships[e];
+        if (o !== null) score += o === pid ? -2 : rival(o);
+      }
+      return score;
+    }
     if (h.number === null) return -0.5;
     let score = 0;
     for (const v of h.vertices) {
@@ -182,6 +205,62 @@ function chooseStormHex(game: Game, pid: number): number {
     return score;
   })!.id;
 }
+
+/** What a bot takes from gold: first what its next goal lacks, then what it holds least of. */
+function chooseGold(game: Game, pid: number): ResourceMap {
+  const p = game.players[pid];
+  const hand = { ...p.hand };
+  const bank = { ...game.bank };
+  const cost = COSTS[chooseGoal(game, pid)];
+  const out = emptyRes();
+  for (let i = 0; i < p.goldOwed; i++) {
+    const r = argmax(
+      RESOURCES.filter((x) => bank[x] > 0),
+      (x) => (hand[x] < (cost[x] ?? 0) ? 10 : 0) - hand[x],
+    );
+    if (!r) break;
+    out[r]++;
+    hand[r]++;
+    bank[r]--;
+  }
+  return out;
+}
+
+/**
+ * Rush mode: something a bot builds right now outside its own turn. Only what
+ * it can pay for outright; trading waits for its turn.
+ */
+function rushMove(game: Game, pid: number): (() => void) | null {
+  if (!game.rules.rushMode || pid === game.current || !game.mayBuild(pid)) return null;
+  if (game.canAfford(pid, 'stronghold')) {
+    const v = argmax(game.validStrongholdSpots(pid), (s) => resCount(vertexYield(game, s, true)));
+    if (v !== null) return () => game.buildStronghold(v, pid);
+  }
+  if (game.canAfford(pid, 'outpost')) {
+    const ctx = context(game, pid);
+    const v = argmax(game.validOutpostSpots(pid), (s) => spotValue(game, pid, s, ctx));
+    if (v !== null) return () => game.buildOutpost(v, pid);
+  }
+  const goal = chooseGoal(game, pid);
+  if ((goal === 'road' || goal === 'ship') && game.canAfford(pid, goal)) {
+    const next = bestExpansion(game, pid, [goal]);
+    if (next) return () => buildEdge(game, next, pid);
+  }
+  if (goal === 'card' && game.canAfford(pid, 'card') && game.deckSize) return () => game.buyCard(pid);
+  return null;
+}
+
+function rushBuilder(game: Game): (() => void) | null {
+  if (!game.rules.rushMode) return null;
+  for (const p of game.players) {
+    if (!p.isBot) continue;
+    const move = rushMove(game, p.id);
+    if (move) return move;
+  }
+  return null;
+}
+
+const goldBot = (game: Game) => game.players.find((p) => p.isBot && p.goldOwed > 0) ?? null;
 
 function chooseVictim(game: Game): number {
   return argmax(game.stealTargets(), (t) => game.publicVp(t) * 10 + resCount(game.players[t].hand))!;
@@ -258,9 +337,9 @@ function tryPlayCard(game: Game, pid: number): boolean {
   return false;
 }
 
-function buildEdge(game: Game, next: { kind: EdgeKind; edge: number }): void {
-  if (next.kind === 'road') game.buildRoad(next.edge);
-  else game.buildShip(next.edge);
+function buildEdge(game: Game, next: { kind: EdgeKind; edge: number }, pid = game.current): void {
+  if (next.kind === 'road') game.buildRoad(next.edge, pid);
+  else game.buildShip(next.edge, pid);
 }
 
 function mainStep(game: Game, pid: number): void {
@@ -324,9 +403,9 @@ function pendingTradeResponder(game: Game): number | null {
 /** True when some bot has a move to make right now. */
 export function botNeedsToAct(game: Game): boolean {
   if (game.phase === 'over') return false;
-  if (pendingTradeResponder(game) !== null) return true;
+  if (pendingTradeResponder(game) !== null || goldBot(game)) return true;
   if (game.phase === 'discard') return game.players.some((p) => p.isBot && game.pendingDiscard[p.id] > 0);
-  return game.currentPlayer.isBot;
+  return game.currentPlayer.isBot || rushBuilder(game) !== null;
 }
 
 /**
@@ -343,10 +422,22 @@ export function botStep(game: Game): boolean {
     return true;
   }
 
+  const miner = goldBot(game);
+  if (miner) {
+    game.takeGold(miner.id, chooseGold(game, miner.id));
+    return true;
+  }
+
   if (game.phase === 'discard') {
     const bot = game.players.find((p) => p.isBot && game.pendingDiscard[p.id] > 0);
     if (!bot) return false;
     game.discard(bot.id, chooseDiscard(game, bot.id));
+    return true;
+  }
+
+  const rush = rushBuilder(game);
+  if (rush) {
+    rush();
     return true;
   }
 
@@ -417,6 +508,19 @@ export function forceMove(game: Game, pid: number): void {
       default:
         if (game.tradeOffer) game.cancelTrade();
         game.endTurn();
+    }
+  }
+}
+
+/** A turn timer ran out: says so in the log and makes the owed moves for everyone who was late. */
+export function timeOut(game: Game, late: number[]): void {
+  if (!late.length) return;
+  game.announce(`Time's up for ${late.map((i) => game.players[i].name).join(', ')}.`);
+  for (const pid of late) {
+    try {
+      forceMove(game, pid);
+    } catch (err) {
+      console.error('Forced move failed', err);
     }
   }
 }
