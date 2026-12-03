@@ -24,14 +24,21 @@ export const TERRAIN_INFO: Record<Terrain, { label: string; icon: string; color:
 
 export type HarborType = 'any' | Resource;
 
+/** Land produces; sea carries ships; fog hides land or sea until someone builds next to it. */
+export type HexKind = 'land' | 'sea' | 'fog';
+
 export interface Hex {
   id: number;
   q: number;
   r: number;
   x: number;
   y: number;
-  terrain: Terrain;
+  kind: HexKind;
+  /** Land only: null for sea, and for fog until it is explored. */
+  terrain: Terrain | null;
   number: number | null;
+  /** Setup outposts go on home tiles. */
+  home: boolean;
   vertices: number[];
   edges: number[];
 }
@@ -69,12 +76,83 @@ export interface SeaCell {
 }
 
 export interface Board {
+  /** Tells one island from another, so a reconnecting client knows whether its copy is current. */
+  id: string;
+  map: MapId;
+  size: MapSize;
+  /** Ships, open sea and landfall bonuses are in play. */
+  seafaring: boolean;
   hexes: Hex[];
   vertices: Vertex[];
   edges: Edge[];
   harbors: Harbor[];
+  /** Decorative water drawn around the playing area. */
   sea: SeaCell[];
 }
+
+/** A fog tile someone has explored, and what it turned out to be (terrain null means open sea). */
+export interface FogReveal {
+  hex: number;
+  terrain: Terrain | null;
+  number: number | null;
+}
+
+// ------------------------------------------------------------------ rules
+
+export const MAP_IDS = ['heartland', 'outer-isles', 'cloudbank', 'shattered'] as const;
+export type MapId = (typeof MAP_IDS)[number];
+
+export const MAP_SIZES = ['standard', 'large', 'huge'] as const;
+export type MapSize = (typeof MAP_SIZES)[number];
+
+export type DiceMode = 'random' | 'balanced';
+
+export const VP_RANGE = { min: 8, max: 25 } as const;
+export const DISCARD_RANGE = { min: 7, max: 20 } as const;
+
+/** Everything chosen before a game starts. */
+export interface GameRules {
+  map: MapId;
+  size: MapSize;
+  targetVp: number;
+  /** Holding more cards than this when a 7 is rolled costs you half of them. */
+  discardLimit: number;
+  /** The Storm cannot be sent next to players with 2 VP or less. */
+  gentleStorm: boolean;
+  /** Balanced dice draw from a shuffled deck of all 36 outcomes, so numbers land close to their odds. */
+  dice: DiceMode;
+  /** Doubles ("Rush rolls") make every producing tile pay out twice. */
+  rushRolls: boolean;
+}
+
+export const DEFAULT_RULES: GameRules = {
+  map: 'heartland',
+  size: 'standard',
+  targetVp: 10,
+  discardLimit: 7,
+  gentleStorm: false,
+  dice: 'random',
+  rushRolls: true,
+};
+
+const intIn = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const oneOf = <T extends string>(v: unknown, list: readonly T[]): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
+
+/** Reads rules from untrusted input, keeping `fallback` for anything missing or invalid. */
+export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES): GameRules {
+  const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  return {
+    map: oneOf(o.map, MAP_IDS) ? o.map : fallback.map,
+    size: oneOf(o.size, MAP_SIZES) ? o.size : fallback.size,
+    targetVp: intIn(o.targetVp, VP_RANGE.min, VP_RANGE.max) ? o.targetVp : fallback.targetVp,
+    discardLimit: intIn(o.discardLimit, DISCARD_RANGE.min, DISCARD_RANGE.max) ? o.discardLimit : fallback.discardLimit,
+    gentleStorm: typeof o.gentleStorm === 'boolean' ? o.gentleStorm : fallback.gentleStorm,
+    dice: oneOf(o.dice, ['random', 'balanced'] as const) ? o.dice : fallback.dice,
+    rushRolls: typeof o.rushRolls === 'boolean' ? o.rushRolls : fallback.rushRolls,
+  };
+}
+
+// ------------------------------------------------------------- cards & costs
 
 export type CardType = 'scout' | 'windfall' | 'trailblazer' | 'embargo' | 'landmark';
 
@@ -85,7 +163,7 @@ export const CARD_INFO: Record<CardType, { label: string; icon: string; text: st
     text: 'Move the Storm and steal 1 resource. Most Scouts played (3+) earns the Warden title (+2 VP).',
   },
   windfall: { label: 'Windfall', icon: '🎁', text: 'Take any 2 resources from the bank.' },
-  trailblazer: { label: 'Trailblazer', icon: '🛤️', text: 'Build 2 roads for free.' },
+  trailblazer: { label: 'Trailblazer', icon: '🛤️', text: 'Build 2 roads (or ships, on sea maps) for free.' },
   embargo: {
     label: 'Embargo',
     icon: '⚓',
@@ -101,10 +179,11 @@ export interface Building {
   type: BuildingType;
 }
 
-export type BuildKind = 'road' | 'outpost' | 'stronghold' | 'card';
+export type BuildKind = 'road' | 'ship' | 'outpost' | 'stronghold' | 'card';
 
 export const COSTS: Record<BuildKind, Partial<ResourceMap>> = {
   road: { timber: 1, clay: 1 },
+  ship: { timber: 1, fiber: 1 },
   outpost: { timber: 1, clay: 1, fiber: 1, grain: 1 },
   stronghold: { grain: 2, iron: 3 },
   card: { fiber: 1, grain: 1, iron: 1 },
@@ -122,9 +201,15 @@ export interface Player {
   freshCards: CardType[];
   scoutsPlayed: number;
   roadsLeft: number;
+  shipsLeft: number;
   outpostsLeft: number;
   strongholdsLeft: number;
+  /** Longest chain of roads and ships. */
   longestRoad: number;
+  /** One land tile from each island this player started on. */
+  homeHexes: number[];
+  /** One land tile from each new island this player has settled: each is worth 1 VP. */
+  landfalls: number[];
   /** Set only in online snapshots, where an opponent's hand is hidden: how many resource cards they hold. */
   handCount?: number;
   /** Set only in online snapshots, where an opponent's Rush cards are hidden: how many they hold. */
@@ -147,15 +232,12 @@ export interface PlayerSetup {
   isBot: boolean;
 }
 
-export interface GameOptions {
+export interface GameOptions extends Partial<GameRules> {
   players: PlayerSetup[];
   seed?: number;
-  targetVp?: number;
-  /** Doubles ("Rush rolls") make every producing tile pay out twice. */
-  rushRolls?: boolean;
 }
 
-export type LogKind = 'roll' | 'build' | 'trade' | 'storm' | 'card' | 'info' | 'win' | 'rush';
+export type LogKind = 'roll' | 'build' | 'trade' | 'storm' | 'card' | 'info' | 'win' | 'rush' | 'explore';
 
 export interface LogEntry {
   /** Increases by one with every entry, so viewers can tell which entries are new. */
@@ -176,6 +258,7 @@ export type Action =
   | { type: 'moveStorm'; hex: number }
   | { type: 'steal'; target: number }
   | { type: 'buildRoad'; edge: number }
+  | { type: 'buildShip'; edge: number }
   | { type: 'buildOutpost'; vertex: number }
   | { type: 'buildStronghold'; vertex: number }
   | { type: 'buyCard' }
@@ -202,11 +285,13 @@ export interface TradeOffer {
 
 /** The game's changing state as one player is allowed to see it. */
 export interface Snapshot {
-  targetVp: number;
-  rushRolls: boolean;
+  rules: GameRules;
   players: Player[];
   buildings: (Building | null)[];
   roads: (number | null)[];
+  ships: (number | null)[];
+  /** Fog tiles explored so far, in order. */
+  revealed: FogReveal[];
   storm: number;
   phase: Phase;
   current: number;

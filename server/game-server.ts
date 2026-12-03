@@ -2,13 +2,15 @@ import { randomInt } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { WebSocket, WebSocketServer } from 'ws';
-import { botNeedsToAct, botStep } from '../src/game/ai';
+import { botNeedsToAct, botStep, forceMove } from '../src/game/ai';
 import { Game, GameError } from '../src/game/game';
 import type { Action } from '../src/game/types';
 import {
   BOT_NAMES,
+  DEFAULT_ROOM_OPTIONS,
   MAX_SEATS,
   PALETTE,
+  cleanRoomOptions,
   type ChatEntry,
   type ClientMsg,
   type RoomOptions,
@@ -23,6 +25,8 @@ export interface ServerOptions {
   botDelayMs?: number;
   /** How long a room with nobody connected is kept before it is deleted. */
   emptyRoomMs?: number;
+  /** Length of one turn-timer second in ms (tests shorten it). */
+  timerUnitMs?: number;
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -58,15 +62,6 @@ const cleanName = (v: unknown) =>
 
 const cleanToken = (v: unknown) => (typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : null);
 
-function cleanOptions(o: unknown, fallback: RoomOptions): RoomOptions {
-  if (!o || typeof o !== 'object') return fallback;
-  const { targetVp, rushRolls } = o as Record<string, unknown>;
-  return {
-    targetVp: Number.isInteger(targetVp) && (targetVp as number) >= 5 && (targetVp as number) <= 15 ? (targetVp as number) : fallback.targetVp,
-    rushRolls: typeof rushRolls === 'boolean' ? rushRolls : fallback.rushRolls,
-  };
-}
-
 const VIRTUAL_ADAPTER = /vethernet|virtualbox|vmware|docker|wsl|hyper-v|loopback|bluetooth/i;
 
 /** Addresses friends on the same network could reach: IPv4, not loopback, link-local or a virtual adapter. */
@@ -90,12 +85,20 @@ function isLocalRequest(req: IncomingMessage): boolean {
 class Room {
   seats: Seat[] = [];
   host: Seat | null = null;
-  options: RoomOptions = { targetVp: 10, rushRolls: true };
+  options: RoomOptions = { ...DEFAULT_ROOM_OPTIONS };
   game: Game | null = null;
   chat: ChatEntry[] = [];
   emptySince: number | null = null;
   private botTimer: Timer | null = null;
   private botErrors = 0;
+  // Turn timer: one deadline per turn (or setup placement), with discards timed separately and not counted against the turn.
+  private timerHandle: Timer | null = null;
+  private timerKey = '';
+  private turnDeadline = 0;
+  private discardDeadline = 0;
+  private discardSince: number | null = null;
+  /** When the player(s) the game is waiting on run out of time; null when no timer is running. */
+  private deadline: number | null = null;
 
   constructor(
     readonly code: string,
@@ -183,13 +186,18 @@ class Room {
     if (!this.game) return;
     const i = this.seats.indexOf(seat);
     this.send(seat, { t: 'game', board: this.game.board, seat: i });
-    this.send(seat, { t: 'state', state: this.game.snapshot(i) });
+    this.send(seat, { t: 'state', state: this.game.snapshot(i), timerMs: this.timerMs() });
+  }
+
+  private timerMs(): number | undefined {
+    return this.deadline === null ? undefined : Math.max(0, this.deadline - Date.now());
   }
 
   broadcastState(): void {
     const g = this.game;
     if (!g) return;
-    this.seats.forEach((s, i) => this.send(s, { t: 'state', state: g.snapshot(i) }));
+    const timerMs = this.timerMs();
+    this.seats.forEach((s, i) => this.send(s, { t: 'state', state: g.snapshot(i), timerMs }));
   }
 
   sendChat(seat: Seat): void {
@@ -205,11 +213,12 @@ class Room {
 
   start(): void {
     this.game = new Game({
+      ...this.options,
       players: this.seats.map((s) => ({ name: s.name, color: s.color, isBot: s.kind === 'bot' })),
-      targetVp: this.options.targetVp,
-      rushRolls: this.options.rushRolls,
     });
     this.botErrors = 0;
+    this.timerKey = '';
+    this.updateTimer();
     this.broadcastRoom();
     for (const s of this.seats) this.sendGame(s);
     this.scheduleBots();
@@ -218,6 +227,7 @@ class Room {
   /** Back to the lobby after a finished game; players who left are dropped. */
   reset(): void {
     this.stopBots();
+    this.stopTurnTimer();
     this.game = null;
     for (const s of [...this.seats]) if (s.kind === 'human' && !s.socket) this.removeSeat(s);
     this.broadcastRoom();
@@ -230,8 +240,61 @@ class Room {
   }
 
   private afterChange(): void {
+    this.updateTimer();
     this.broadcastState();
     this.scheduleBots();
+  }
+
+  private stopTurnTimer(): void {
+    if (this.timerHandle) clearTimeout(this.timerHandle);
+    this.timerHandle = null;
+    this.deadline = null;
+  }
+
+  /** Starts, continues or stops the turn timer to match what the game is waiting for. */
+  private updateTimer(): void {
+    this.stopTurnTimer();
+    const g = this.game;
+    const secs = this.options.turnTimer;
+    if (!g || !secs || g.phase === 'over') return;
+    const now = Date.now();
+    const unit = this.cfg.timerUnitMs;
+    const key = g.phase === 'setup' ? `setup ${g.setupIndex}` : `turn ${g.turn}`;
+    if (key !== this.timerKey) {
+      this.timerKey = key;
+      this.turnDeadline = now + secs * unit;
+      this.discardSince = null;
+    }
+    if (g.phase === 'discard') {
+      if (this.discardSince === null) {
+        this.discardSince = now;
+        this.discardDeadline = now + Math.max(20, Math.round(secs / 3)) * unit;
+      }
+    } else if (this.discardSince !== null) {
+      this.turnDeadline += now - this.discardSince; // waiting on other players' discards does not use up the turn
+      this.discardSince = null;
+    }
+    if (!g.waitingOn().some((i) => !g.players[i].isBot)) return; // bots need no clock
+    const deadline = g.phase === 'discard' ? this.discardDeadline : this.turnDeadline;
+    this.deadline = deadline;
+    this.timerHandle = setTimeout(() => this.timeUp(), Math.max(0, deadline - now));
+  }
+
+  private timeUp(): void {
+    this.timerHandle = null;
+    const g = this.game;
+    if (!g) return;
+    const late = g.waitingOn().filter((i) => !g.players[i].isBot);
+    if (!late.length) return;
+    g.announce(`Time's up for ${late.map((i) => g.players[i].name).join(', ')}.`);
+    for (const pid of late) {
+      try {
+        forceMove(g, pid);
+      } catch (err) {
+        console.error(`[room ${this.code}] forced move failed`, err);
+      }
+    }
+    this.afterChange();
   }
 
   scheduleBots(): void {
@@ -271,6 +334,7 @@ class Room {
 
   stopTimers(): void {
     this.stopBots();
+    this.stopTurnTimer();
     for (const s of this.seats) if (s.awayTimer) clearTimeout(s.awayTimer);
   }
 
@@ -333,6 +397,7 @@ export class GameServer {
       awayMs: opts.awayMs ?? 20_000,
       botDelayMs: opts.botDelayMs ?? -1,
       emptyRoomMs: opts.emptyRoomMs ?? 10 * 60_000,
+      timerUnitMs: opts.timerUnitMs ?? 1000,
     };
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
@@ -411,7 +476,7 @@ export class GameServer {
         this.leave(ws, conn, true);
         check(this.rooms.size < 1000, 'The server is full. Try again later.');
         const room = new Room(this.newCode(), this.cfg, () => this.lanHosts());
-        room.options = cleanOptions(msg.options, room.options);
+        room.options = cleanRoomOptions(msg.options, room.options);
         this.rooms.set(room.code, room);
         const seat = room.addHuman(cleanName(msg.name) || 'Player', msg.color, cleanToken(msg.token), ws, conn.local);
         room.host = seat;
@@ -483,7 +548,7 @@ export class GameServer {
       case 'setOptions':
         hostOnly();
         lobbyOnly();
-        room.options = cleanOptions(msg.options, room.options);
+        room.options = cleanRoomOptions(msg.options, room.options);
         room.broadcastRoom();
         return;
       case 'setColor':

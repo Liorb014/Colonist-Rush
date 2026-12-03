@@ -1,21 +1,34 @@
-import type { Action, Board, Snapshot } from '../game/types';
+import { DEFAULT_RULES, cleanRules, type Action, type Board, type GameRules, type Snapshot } from '../game/types';
 
-export const MAX_SEATS = 4;
+export const MAX_SEATS = 6;
 
 export const PALETTE = [
   { name: 'Ruby', value: '#e5484d' },
   { name: 'Cobalt', value: '#3e7bfa' },
   { name: 'Ivory', value: '#f2efe6' },
   { name: 'Plum', value: '#a368f0' },
+  { name: 'Ember', value: '#f2802b' },
+  { name: 'Jade', value: '#1fb89a' },
 ] as const;
 
-export const BOT_NAMES = ['Admiral Hale', 'Mira Quill', 'Tobin Rook', 'Juno Marsh'];
+export const BOT_NAMES = ['Admiral Hale', 'Mira Quill', 'Tobin Rook', 'Juno Marsh', 'Pell Garrow', 'Odile Fenn'];
 
-export const VP_CHOICES = [8, 10, 12] as const;
+/** Seconds a player gets per turn online; 0 means no limit. */
+export const TURN_TIMERS = [0, 60, 90, 120, 180] as const;
 
-export interface RoomOptions {
-  targetVp: number;
-  rushRolls: boolean;
+export interface RoomOptions extends GameRules {
+  turnTimer: number;
+}
+
+export const DEFAULT_ROOM_OPTIONS: RoomOptions = { ...DEFAULT_RULES, turnTimer: 0 };
+
+/** Reads room options from untrusted input, keeping `fallback` for anything missing or invalid. */
+export function cleanRoomOptions(input: unknown, fallback: RoomOptions = DEFAULT_ROOM_OPTIONS): RoomOptions {
+  const t = (input as { turnTimer?: unknown } | null)?.turnTimer;
+  return {
+    ...cleanRules(input, fallback),
+    turnTimer: (TURN_TIMERS as readonly unknown[]).includes(t) ? (t as number) : fallback.turnTimer,
+  };
 }
 
 export interface SeatView {
@@ -61,7 +74,8 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: 'room'; room: RoomView }
   | { t: 'game'; board: Board; seat: number }
-  | { t: 'state'; state: Snapshot }
+  /** `timerMs`: time left for whoever the game is waiting on, when a turn timer is running. */
+  | { t: 'state'; state: Snapshot; timerMs?: number }
   | { t: 'chat'; entries: ChatEntry[]; replace?: boolean }
   | { t: 'error'; message: string; fatal?: boolean }
   | { t: 'left' };

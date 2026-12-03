@@ -4,6 +4,17 @@ import { COSTS, RESOURCES, emptyRes, type BuildKind, type Resource, type Resourc
 
 const RES_WEIGHT: Record<Resource, number> = { timber: 1, clay: 1, fiber: 0.9, grain: 1, iron: 0.95 };
 const MAX_ACTIONS_PER_TURN = 40;
+/** What settling a new island (+1 VP) is worth when scoring a corner. */
+const LANDFALL_VALUE = 4;
+/** What building toward unexplored fog is worth. */
+const FOG_VALUE = 9;
+/** A spare-card road or ship must lead somewhere at least this good. */
+const SPARE_BUILD_MIN = 3;
+/** How far ahead (in edges) bots look past a new road or ship, and how fast the value of distant spots fades. */
+const LOOKAHEAD = { road: 3, ship: 5 } as const;
+const DECAY = { road: 0.55, ship: 0.8 } as const;
+
+type EdgeKind = 'road' | 'ship';
 
 const actionBudget = new WeakMap<Game, { turn: number; count: number }>();
 
@@ -11,7 +22,7 @@ function vertexYield(game: Game, v: number, ignoreStorm = false): ResourceMap {
   const out = emptyRes();
   for (const hid of game.board.vertices[v].hexes) {
     const h = game.board.hexes[hid];
-    if (h.terrain === 'wasteland' || h.number === null) continue;
+    if (!h.terrain || h.terrain === 'wasteland' || h.number === null) continue;
     if (!ignoreStorm && hid === game.storm) continue;
     out[h.terrain] += PIPS[h.number];
   }
@@ -28,10 +39,32 @@ export function playerYield(game: Game, pid: number): ResourceMap {
   return out;
 }
 
+/** What a bot needs to score corners, worked out once per decision. */
+interface Context {
+  have: ResourceMap;
+  /** Land tiles on islands where an outpost would be a landfall. */
+  newLand: Set<number>;
+}
+
+function context(game: Game, pid: number): Context {
+  const newLand = new Set<number>();
+  if (game.board.seafaring && game.phase !== 'setup') {
+    const p = game.players[pid];
+    const seen = new Set<number>();
+    for (const h of game.board.hexes) {
+      if (h.kind !== 'land' || seen.has(h.id)) continue;
+      const isle = game.islandOf(h.id);
+      for (const x of isle) seen.add(x);
+      if (![...p.homeHexes, ...p.landfalls].some((x) => isle.has(x))) for (const x of isle) newLand.add(x);
+    }
+  }
+  return { have: playerYield(game, pid), newLand };
+}
+
 /** How attractive a corner is for this player's next outpost. */
-export function spotValue(game: Game, pid: number, v: number): number {
+export function spotValue(game: Game, pid: number, v: number, ctx: Context = context(game, pid)): number {
   const y = vertexYield(game, v, true);
-  const have = playerYield(game, pid);
+  const have = ctx.have;
   let score = 0;
   for (const r of RESOURCES) {
     score += y[r] * RES_WEIGHT[r];
@@ -41,11 +74,16 @@ export function spotValue(game: Game, pid: number, v: number): number {
   const harbor = game.board.vertices[v].harbor;
   if (harbor === 'any') score += 1;
   else if (harbor) score += have[harbor] + y[harbor] >= 5 ? 2 : 0.4;
+  if (game.board.vertices[v].hexes.some((h) => ctx.newLand.has(h))) score += LANDFALL_VALUE;
   return score;
 }
 
 const deficit = (hand: ResourceMap, cost: Partial<ResourceMap>) =>
   RESOURCES.reduce((s, r) => s + Math.max(0, (cost[r] ?? 0) - hand[r]), 0);
+
+/** Can `spend` be paid without touching cards that `keep` (the next goal) needs? */
+const spare = (hand: ResourceMap, spend: Partial<ResourceMap>, keep: Partial<ResourceMap>) =>
+  RESOURCES.every((r) => hand[r] - (spend[r] ?? 0) >= Math.min(hand[r], keep[r] ?? 0));
 
 function argmax<T>(items: T[], score: (t: T) => number): T | null {
   let best: T | null = null;
@@ -60,22 +98,50 @@ function argmax<T>(items: T[], score: (t: T) => number): T | null {
   return best;
 }
 
-/** Best road to extend toward a future outpost site; null if no road leads anywhere useful. */
-export function bestRoad(game: Game, pid: number): number | null {
-  let best: number | null = null;
-  let bestScore = 0;
-  for (const e of game.validRoadSpots(pid)) {
-    const edge = game.board.edges[e];
-    let score = 0;
-    for (const v of [edge.a, edge.b]) {
-      if (game.canPlaceOutpost(pid, v, true)) score = Math.max(score, spotValue(game, pid, v));
-      for (const n of game.board.vertices[v].neighbors) {
-        if (game.canPlaceOutpost(pid, n, true)) score = Math.max(score, spotValue(game, pid, n) * 0.55);
+const usable = (game: Game, e: number, kind: EdgeKind) => !game.edgeTaken(e) && (kind === 'road' ? game.edgeOnLand(e) : game.edgeOnSea(e));
+
+/**
+ * What lies beyond a new road or ship on edge `e`: the best open corner (or
+ * unexplored fog) the network could reach from its far end, discounted by
+ * distance.
+ */
+function prospect(game: Game, pid: number, e: number, kind: EdgeKind, ctx: Context): number {
+  const { vertices, edges, hexes } = game.board;
+  const joined = (v: number) =>
+    game.buildings[v]?.owner === pid || vertices[v].edges.some((o) => o !== e && (game.roads[o] === pid || game.ships[o] === pid));
+  const depth = new Map<number, number>();
+  const queue = [edges[e].a, edges[e].b].filter((v) => !joined(v));
+  for (const v of queue) depth.set(v, 0);
+  let best = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const v = queue[i];
+    const d = depth.get(v)!;
+    const fade = DECAY[kind] ** d;
+    if (game.isOpenCorner(v)) best = Math.max(best, spotValue(game, pid, v, ctx) * fade);
+    if (vertices[v].hexes.some((h) => hexes[h].kind === 'fog')) best = Math.max(best, FOG_VALUE * fade);
+    const b = game.buildings[v];
+    if (d >= LOOKAHEAD[kind] || (b && b.owner !== pid)) continue;
+    for (const o of vertices[v].edges) {
+      if (o === e || !usable(game, o, kind)) continue;
+      const w = edges[o].a === v ? edges[o].b : edges[o].a;
+      if (!depth.has(w)) {
+        depth.set(w, d + 1);
+        queue.push(w);
       }
     }
-    if (score > bestScore) {
-      bestScore = score;
-      best = e;
+  }
+  return best;
+}
+
+/** The most promising road or ship to build next; null if none leads anywhere useful. */
+export function bestExpansion(game: Game, pid: number, kinds: EdgeKind[] = ['road', 'ship']): { kind: EdgeKind; edge: number; score: number } | null {
+  const ctx = context(game, pid);
+  let best: { kind: EdgeKind; edge: number; score: number } | null = null;
+  for (const kind of kinds) {
+    const spots = kind === 'road' ? game.validRoadSpots(pid) : game.validShipSpots(pid);
+    for (const edge of spots) {
+      const score = prospect(game, pid, edge, kind, ctx);
+      if (score > (best?.score ?? 0)) best = { kind, edge, score };
     }
   }
   return best;
@@ -88,10 +154,11 @@ export function chooseGoal(game: Game, pid: number): BuildKind {
   if (game.validStrongholdSpots(pid).length) options.push({ kind: 'stronghold', cost: deficit(hand, COSTS.stronghold) });
   if (p.outpostsLeft > 0 && game.validOutpostSpots(pid).length) {
     options.push({ kind: 'outpost', cost: deficit(hand, COSTS.outpost) });
-  } else if (p.outpostsLeft > 0 && p.roadsLeft > 0 && bestRoad(game, pid) !== null) {
-    options.push({ kind: 'road', cost: deficit(hand, COSTS.road) + 0.5 });
+  } else if (p.outpostsLeft > 0) {
+    const next = bestExpansion(game, pid);
+    if (next) options.push({ kind: next.kind, cost: deficit(hand, COSTS[next.kind]) + 0.5 });
   }
-  if (game.deck.length) options.push({ kind: 'card', cost: deficit(hand, COSTS.card) + 1.5 });
+  if (game.deckSize) options.push({ kind: 'card', cost: deficit(hand, COSTS.card) + 1.5 });
   return argmax(options, (o) => -o.cost)?.kind ?? 'card';
 }
 
@@ -101,7 +168,7 @@ function stormHurts(game: Game, pid: number): boolean {
 }
 
 function chooseStormHex(game: Game, pid: number): number {
-  const hexes = game.board.hexes.filter((h) => h.id !== game.storm);
+  const hexes = game.stormSpots().map((id) => game.board.hexes[id]);
   return argmax(hexes, (h) => {
     if (h.number === null) return -0.5;
     let score = 0;
@@ -114,6 +181,10 @@ function chooseStormHex(game: Game, pid: number): number {
     }
     return score;
   })!.id;
+}
+
+function chooseVictim(game: Game): number {
+  return argmax(game.stealTargets(), (t) => game.publicVp(t) * 10 + resCount(game.players[t].hand))!;
 }
 
 function chooseDiscard(game: Game, pid: number): ResourceMap {
@@ -175,7 +246,7 @@ function tryPlayCard(game: Game, pid: number): boolean {
       return true;
     }
   }
-  if (playable.includes('trailblazer') && game.validOutpostSpots(pid).length === 0 && bestRoad(game, pid) !== null) {
+  if (playable.includes('trailblazer') && game.validOutpostSpots(pid).length === 0 && bestExpansion(game, pid) !== null) {
     game.playCard('trailblazer');
     return true;
   }
@@ -187,6 +258,11 @@ function tryPlayCard(game: Game, pid: number): boolean {
   return false;
 }
 
+function buildEdge(game: Game, next: { kind: EdgeKind; edge: number }): void {
+  if (next.kind === 'road') game.buildRoad(next.edge);
+  else game.buildShip(next.edge);
+}
+
 function mainStep(game: Game, pid: number): void {
   const p = game.players[pid];
   if (tryPlayCard(game, pid)) return;
@@ -196,30 +272,45 @@ function mainStep(game: Game, pid: number): void {
     if (v !== null) return game.buildStronghold(v);
   }
   if (game.canAfford(pid, 'outpost')) {
-    const v = argmax(game.validOutpostSpots(pid), (s) => spotValue(game, pid, s));
+    const ctx = context(game, pid);
+    const v = argmax(game.validOutpostSpots(pid), (s) => spotValue(game, pid, s, ctx));
     if (v !== null) return game.buildOutpost(v);
   }
   const goal = chooseGoal(game, pid);
-  if (goal === 'road' && game.canAfford(pid, 'road')) {
-    const e = bestRoad(game, pid);
-    if (e !== null) return game.buildRoad(e);
+  if ((goal === 'road' || goal === 'ship') && game.canAfford(pid, goal)) {
+    const next = bestExpansion(game, pid, [goal]);
+    if (next) return buildEdge(game, next);
   }
-  if (goal === 'card' && game.canAfford(pid, 'card') && game.deck.length) {
+  if (goal === 'card' && game.canAfford(pid, 'card') && game.deckSize) {
     game.buyCard();
     return;
   }
+  // Spare cards go into a road or ship that leads somewhere good (or into the fog).
+  const spareKinds = (['road', 'ship'] as const).filter((k) => game.canAfford(pid, k) && spare(p.hand, COSTS[k], COSTS[goal]));
+  const extra = spareKinds.length ? bestExpansion(game, pid, spareKinds) : null;
+  if (extra && extra.score >= SPARE_BUILD_MIN) return buildEdge(game, extra);
   if (tryBankTrade(game, pid, goal)) return;
 
   // Spend down a big hand rather than lose half of it to the Storm.
-  if (resCount(p.hand) > 7) {
-    if (game.canAfford(pid, 'card') && game.deck.length) {
+  if (resCount(p.hand) > game.rules.discardLimit) {
+    if (game.canAfford(pid, 'card') && game.deckSize) {
       game.buyCard();
       return;
     }
-    const e = game.canAfford(pid, 'road') ? bestRoad(game, pid) : null;
-    if (e !== null) return game.buildRoad(e);
+    const kinds = (['road', 'ship'] as const).filter((k) => game.canAfford(pid, k));
+    const next = kinds.length ? bestExpansion(game, pid, kinds) : null;
+    if (next) return buildEdge(game, next);
   }
   game.endTurn();
+}
+
+function setupStep(game: Game, pid: number): void {
+  const ctx = context(game, pid);
+  if (game.setupStage === 'outpost') {
+    game.placeSetupOutpost(argmax(game.setupSpots(), (v) => spotValue(game, pid, v, ctx))!);
+  } else {
+    game.placeSetupRoad(argmax(game.validRoadSpots(pid), (e) => prospect(game, pid, e, 'road', ctx))!);
+  }
 }
 
 /** A bot that still owes an answer to the open trade offer, if any. */
@@ -269,24 +360,9 @@ export function botStep(game: Game): boolean {
   spent.count++;
 
   switch (game.phase) {
-    case 'setup': {
-      if (game.setupStage === 'outpost') {
-        const spots = game.board.vertices.filter((v) => game.canPlaceOutpost(pid, v.id, true)).map((v) => v.id);
-        game.placeSetupOutpost(argmax(spots, (v) => spotValue(game, pid, v))!);
-      } else {
-        const from = game.setupVertex!;
-        const edges = game.board.vertices[from].edges.filter((e) => game.canPlaceRoad(pid, e));
-        game.placeSetupRoad(
-          argmax(edges, (e) => {
-            const edge = game.board.edges[e];
-            const far = edge.a === from ? edge.b : edge.a;
-            const near = [far, ...game.board.vertices[far].neighbors].filter((v) => game.canPlaceOutpost(pid, v, true));
-            return Math.max(0, ...near.map((v) => spotValue(game, pid, v)));
-          })!,
-        );
-      }
+    case 'setup':
+      setupStep(game, pid);
       return true;
-    }
     case 'roll':
       if (game.playableCards(pid).includes('scout') && stormHurts(game, pid)) game.playCard('scout');
       else game.roll();
@@ -294,15 +370,13 @@ export function botStep(game: Game): boolean {
     case 'storm':
       game.moveStorm(chooseStormHex(game, pid));
       return true;
-    case 'steal': {
-      const target = argmax(game.stealTargets(), (t) => game.publicVp(t) * 10 + resCount(game.players[t].hand))!;
-      game.steal(target);
+    case 'steal':
+      game.steal(chooseVictim(game));
       return true;
-    }
     case 'trailblazer': {
-      const e = bestRoad(game, pid) ?? game.validRoadSpots(pid)[0];
-      if (e === undefined || spent.count > MAX_ACTIONS_PER_TURN) game.endTurn();
-      else game.buildRoad(e);
+      const next = bestExpansion(game, pid);
+      if (!next || spent.count > MAX_ACTIONS_PER_TURN) game.endTurn();
+      else buildEdge(game, next);
       return true;
     }
     case 'main':
@@ -311,6 +385,39 @@ export function botStep(game: Game): boolean {
       return true;
     default:
       return false;
+  }
+}
+
+/**
+ * Makes the moves a player owes when their turn timer runs out: the plainest
+ * legal ones (roll, place, discard, move the Storm), never building or trading
+ * with their cards, then ends the turn.
+ */
+export function forceMove(game: Game, pid: number): void {
+  // In setup one placement (outpost and road) is all that is owed, even when the snake order gives this player the next one too.
+  const setupAt = game.phase === 'setup' ? game.setupIndex : null;
+  for (let i = 0; i < 12 && game.phase !== 'over' && game.waitingOn().includes(pid); i++) {
+    if (setupAt !== null && (game.phase !== 'setup' || game.setupIndex !== setupAt)) break;
+    switch (game.phase) {
+      case 'discard':
+        game.discard(pid, chooseDiscard(game, pid));
+        break;
+      case 'setup':
+        setupStep(game, pid);
+        break;
+      case 'roll':
+        game.roll();
+        break;
+      case 'storm':
+        game.moveStorm(chooseStormHex(game, pid));
+        break;
+      case 'steal':
+        game.steal(chooseVictim(game));
+        break;
+      default:
+        if (game.tradeOffer) game.cancelTrade();
+        game.endTurn();
+    }
   }
 }
 

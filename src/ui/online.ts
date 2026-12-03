@@ -1,9 +1,10 @@
 import { Game } from '../game/game';
 import type { Action, Board, Snapshot } from '../game/types';
 import { NetClient } from '../net/client';
-import { MAX_SEATS, PALETTE, VP_CHOICES, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
+import { MAX_SEATS, PALETTE, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
 import { GameView } from './game-view';
 import { esc, showToast } from './html';
+import { readRuleChange, rulesFormHtml, syncSliderLabel } from './rules-form';
 import type { OnlineHooks, Session } from './session';
 
 export interface OnlineStart {
@@ -32,10 +33,6 @@ function setRoomInUrl(code: string | null): void {
   if (code) url.searchParams.set('room', code);
   else url.searchParams.delete('room');
   history.replaceState(null, '', url);
-}
-
-function sameBoard(a: Board, b: Board): boolean {
-  return a.hexes.length === b.hexes.length && a.hexes.every((h, i) => h.q === b.hexes[i].q && h.r === b.hexes[i].r && h.terrain === b.hexes[i].terrain && h.number === b.hexes[i].number);
 }
 
 class RemoteSession implements Session {
@@ -77,6 +74,8 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   let board: Board | null = null;
   let seat = -1;
   let session: RemoteSession | null = null;
+  /** When the player(s) the game waits on run out of time, in this browser's clock. */
+  let deadline: number | null = null;
   let view: GameView | null = null;
   let lobby: LobbyView | null = null;
   let finished = false;
@@ -98,6 +97,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
     room: () => room!,
     chat: () => chat,
     connected: () => net.status === 'open',
+    deadline: () => deadline,
     sendChat: (text) => net.send({ t: 'chat', text }),
     backToLobby: () => net.send({ t: 'reset' }),
     leave: () => (net.status === 'open' ? net.send({ t: 'leave' }) : finish()),
@@ -144,7 +144,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         notify();
         break;
       case 'game':
-        if (!board || !sameBoard(board, msg.board) || seat !== msg.seat) {
+        if (!board || board.id !== msg.board.id || seat !== msg.seat) {
           view?.destroy();
           view = null;
           session = null;
@@ -153,6 +153,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         seat = msg.seat;
         break;
       case 'state':
+        deadline = msg.timerMs === undefined ? null : Date.now() + msg.timerMs;
         handleState(msg.state);
         break;
       case 'chat':
@@ -206,11 +207,25 @@ class LobbyView {
     this.toastBox.className = 'toasts centered';
     root.replaceChildren(this.screen, this.toastBox);
     root.addEventListener('click', this.onClick);
+    root.addEventListener('change', this.onChange);
+    root.addEventListener('input', this.onInput);
   }
 
   destroy(): void {
     this.root.removeEventListener('click', this.onClick);
+    this.root.removeEventListener('change', this.onChange);
+    this.root.removeEventListener('input', this.onInput);
   }
+
+  private sendOptions(options: RoomOptions | null): void {
+    if (options) this.net.send({ t: 'setOptions', options });
+  }
+
+  private onChange = (ev: Event): void => {
+    if (this.room) this.sendOptions(readRuleChange(ev.target, this.room.options));
+  };
+
+  private onInput = (ev: Event): void => syncSliderLabel(ev.target);
 
   toast(text: string): void {
     showToast(this.toastBox, text, 'bad');
@@ -226,10 +241,11 @@ class LobbyView {
   }
 
   private onClick = (ev: MouseEvent): void => {
+    if (!this.room) return;
+    if ((ev.target as Element).closest('button[data-rule]')) return this.sendOptions(readRuleChange(ev.target, this.room.options));
     const el = (ev.target as Element).closest<HTMLElement>('[data-action]');
-    if (!el || !this.room) return;
+    if (!el) return;
     const arg = el.dataset.arg ?? '';
-    const room = this.room;
     switch (el.dataset.action) {
       case 'copy': {
         const input = this.screen.querySelector<HTMLInputElement>(`input[data-link="${arg}"]`);
@@ -248,12 +264,6 @@ class LobbyView {
         break;
       case 'color':
         this.net.send({ t: 'setColor', color: arg });
-        break;
-      case 'vp':
-        this.net.send({ t: 'setOptions', options: { ...room.options, targetVp: +arg } });
-        break;
-      case 'rush':
-        this.net.send({ t: 'setOptions', options: { ...room.options, rushRolls: !room.options.rushRolls } });
         break;
       case 'start':
         this.net.send({ t: 'start' });
@@ -287,11 +297,14 @@ class LobbyView {
       .map((url, i) => `<div class="share"><input readonly data-link="lan${i}" value="${esc(url)}" /><button data-action="copy" data-arg="lan${i}">Copy</button></div>`)
       .join('');
 
+    // Every update redraws the lobby: keep the scroll position.
+    const scroll = this.screen.querySelector('.start')?.scrollTop ?? 0;
     this.screen.innerHTML = `
       <div class="start">
-        <div class="start-card lobby-card">
+        <div class="start-card wide lobby-card">
           <div class="start-logo small">COLONIST <span>RUSH</span></div>
           ${this.connected ? '' : '<div class="net-banner">Connection lost. Reconnecting…</div>'}
+          <div class="start-cols"><div class="start-col">
           <div class="room-code">Room <b>${esc(room.code)}</b></div>
           <div class="share"><input readonly data-link="main" value="${esc(this.link)}" /><button data-action="copy" data-arg="main">Copy link</button></div>
           ${lan ? `<p class="muted">Friends on your Wi-Fi can use:</p>${lan}` : ''}
@@ -301,23 +314,19 @@ class LobbyView {
           <div class="field"><span>Your color</span><div class="swatches">${PALETTE.map(
             (c) => `<button type="button" class="swatch-btn ${c.value === me?.color ? 'sel' : ''}" data-action="color" data-arg="${c.value}" title="${c.name}" style="--pc:${c.value}" ${used.has(c.value) ? 'disabled' : ''}></button>`,
           ).join('')}</div></div>
-          <div class="field"><span>Victory points</span>${
-            isHost
-              ? `<div class="seg">${VP_CHOICES.map((n) => `<button type="button" data-action="vp" data-arg="${n}" class="${n === room.options.targetVp ? 'sel' : ''}">${n}</button>`).join('')}</div>`
-              : `<b>${room.options.targetVp}</b>`
-          }</div>
-          <div class="field"><span>Rush rolls (doubles pay twice)</span>${
-            isHost
-              ? `<button type="button" data-action="rush" class="${room.options.rushRolls ? 'sel-toggle' : ''}">${room.options.rushRolls ? 'On' : 'Off'}</button>`
-              : `<b>${room.options.rushRolls ? 'On' : 'Off'}</b>`
-          }</div>
+          </div><div class="start-col">
+          <h3>Game options</h3>
+          ${rulesFormHtml(room.options, { players: room.seats.length, editable: isHost, timer: true })}
           ${
             isHost
               ? `<button class="primary big" data-action="start" ${room.seats.length >= 2 ? '' : 'disabled'}>Start game</button>`
               : '<p class="waiting">Waiting for the host to start…</p>'
           }
           <button class="ghost" data-action="leave">Leave room</button>
+          </div></div>
         </div>
       </div>`;
+    const start = this.screen.querySelector('.start');
+    if (start) start.scrollTop = scroll;
   }
 }

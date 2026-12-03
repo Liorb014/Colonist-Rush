@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botStep } from '../src/game/ai';
-import { BANK_START, Game, resCount } from '../src/game/game';
+import { Game, resCount } from '../src/game/game';
 import { HEX_DIRS } from '../src/game/board';
 import { RESOURCES, type PlayerSetup } from '../src/game/types';
 
@@ -127,7 +127,7 @@ describe('full games', () => {
   it.each(Array.from({ length: 40 }, (_, i) => i + 1))('four bots finish a game (seed %i)', (seed) => {
     const players = bots(seed % 3 === 0 ? 3 : 4);
     const game = new Game({ players, seed });
-    const total = RESOURCES.length * BANK_START;
+    const total = RESOURCES.length * game.bankStart;
     let steps = 0;
     while (game.phase !== 'over' && steps < 20000) {
       expect(botStep(game)).toBe(true);

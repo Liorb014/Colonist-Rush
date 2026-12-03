@@ -8,6 +8,8 @@ export interface OnlineHooks {
   room(): RoomView;
   chat(): ChatEntry[];
   connected(): boolean;
+  /** When the turn timer runs out (Date.now() clock), or null when no timer is running. */
+  deadline(): number | null;
   sendChat(text: string): void;
   backToLobby(): void;
   leave(): void;
