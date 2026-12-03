@@ -2,7 +2,8 @@ import { randomInt } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { WebSocket, WebSocketServer } from 'ws';
-import { botNeedsToAct, botStep, forceMove } from '../src/game/ai';
+import { botNeedsToAct, botStep, timeOut } from '../src/game/ai';
+import { TurnClock } from '../src/game/clock';
 import { Game, GameError } from '../src/game/game';
 import type { Action } from '../src/game/types';
 import {
@@ -91,20 +92,15 @@ class Room {
   emptySince: number | null = null;
   private botTimer: Timer | null = null;
   private botErrors = 0;
-  // Turn timer: one deadline per turn (or setup placement), with discards timed separately and not counted against the turn.
-  private timerHandle: Timer | null = null;
-  private timerKey = '';
-  private turnDeadline = 0;
-  private discardDeadline = 0;
-  private discardSince: number | null = null;
-  /** When the player(s) the game is waiting on run out of time; null when no timer is running. */
-  private deadline: number | null = null;
+  private readonly clock: TurnClock;
 
   constructor(
     readonly code: string,
     private readonly cfg: Required<ServerOptions>,
     private readonly lanHosts: () => string[],
-  ) {}
+  ) {
+    this.clock = new TurnClock((late) => this.timeUp(late), cfg.timerUnitMs);
+  }
 
   get humansConnected(): boolean {
     return this.seats.some((s) => s.kind === 'human' && s.socket);
@@ -190,7 +186,7 @@ class Room {
   }
 
   private timerMs(): number | undefined {
-    return this.deadline === null ? undefined : Math.max(0, this.deadline - Date.now());
+    return this.clock.remaining();
   }
 
   broadcastState(): void {
@@ -217,7 +213,7 @@ class Room {
       players: this.seats.map((s) => ({ name: s.name, color: s.color, isBot: s.kind === 'bot' })),
     });
     this.botErrors = 0;
-    this.timerKey = '';
+    this.clock.reset();
     this.updateTimer();
     this.broadcastRoom();
     for (const s of this.seats) this.sendGame(s);
@@ -246,54 +242,18 @@ class Room {
   }
 
   private stopTurnTimer(): void {
-    if (this.timerHandle) clearTimeout(this.timerHandle);
-    this.timerHandle = null;
-    this.deadline = null;
+    this.clock.stop();
   }
 
   /** Starts, continues or stops the turn timer to match what the game is waiting for. */
   private updateTimer(): void {
-    this.stopTurnTimer();
-    const g = this.game;
-    const secs = this.options.turnTimer;
-    if (!g || !secs || g.phase === 'over') return;
-    const now = Date.now();
-    const unit = this.cfg.timerUnitMs;
-    const key = g.phase === 'setup' ? `setup ${g.setupIndex}` : `turn ${g.turn}`;
-    if (key !== this.timerKey) {
-      this.timerKey = key;
-      this.turnDeadline = now + secs * unit;
-      this.discardSince = null;
-    }
-    if (g.phase === 'discard') {
-      if (this.discardSince === null) {
-        this.discardSince = now;
-        this.discardDeadline = now + Math.max(20, Math.round(secs / 3)) * unit;
-      }
-    } else if (this.discardSince !== null) {
-      this.turnDeadline += now - this.discardSince; // waiting on other players' discards does not use up the turn
-      this.discardSince = null;
-    }
-    if (!g.waitingOn().some((i) => !g.players[i].isBot)) return; // bots need no clock
-    const deadline = g.phase === 'discard' ? this.discardDeadline : this.turnDeadline;
-    this.deadline = deadline;
-    this.timerHandle = setTimeout(() => this.timeUp(), Math.max(0, deadline - now));
+    if (this.game) this.clock.update(this.game, this.options.turnTimer);
+    else this.clock.stop();
   }
 
-  private timeUp(): void {
-    this.timerHandle = null;
-    const g = this.game;
-    if (!g) return;
-    const late = g.waitingOn().filter((i) => !g.players[i].isBot);
-    if (!late.length) return;
-    g.announce(`Time's up for ${late.map((i) => g.players[i].name).join(', ')}.`);
-    for (const pid of late) {
-      try {
-        forceMove(g, pid);
-      } catch (err) {
-        console.error(`[room ${this.code}] forced move failed`, err);
-      }
-    }
+  private timeUp(late: number[]): void {
+    if (!this.game) return;
+    timeOut(this.game, late);
     this.afterChange();
   }
 
@@ -311,7 +271,7 @@ class Room {
         console.error(`[room ${this.code}] bot error`, err);
         if (++this.botErrors > 5) return; // stop retrying a stuck bot
         try {
-          if (g.phase === 'main' || g.phase === 'trailblazer') g.endTurn();
+          if ((g.phase === 'main' || g.phase === 'trailblazer') && g.currentPlayer.isBot) g.endTurn();
         } catch {
           // nothing more to do
         }
@@ -399,7 +359,8 @@ export class GameServer {
       emptyRoomMs: opts.emptyRoomMs ?? 10 * 60_000,
       timerUnitMs: opts.timerUnitMs ?? 1000,
     };
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+    // Room options can carry a hand-drawn map of up to 400 tiles.
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     this.sweeper = setInterval(() => this.sweep(), 30_000);
     this.sweeper.unref();

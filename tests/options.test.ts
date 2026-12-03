@@ -25,13 +25,27 @@ const internals = (g: Game) => g as unknown as { fogHidden: Map<number, unknown>
 
 describe('rules', () => {
   it('reads options from untrusted input', () => {
-    const r = cleanRules({ map: 'atlantis', size: 'huge', targetVp: 26, discardLimit: 12, dice: 'loaded', gentleStorm: 'yes', rushRolls: false });
-    expect(r).toEqual({ map: 'heartland', size: 'huge', targetVp: 10, discardLimit: 12, gentleStorm: false, dice: 'random', rushRolls: false });
+    const r = cleanRules({ map: 'atlantis', size: 'huge', targetVp: 26, discardLimit: 12, dice: 'loaded', gentleStorm: 'yes', luckyDoubles: false, rushMode: 1 });
+    expect(r).toEqual({
+      map: 'heartland',
+      size: 'huge',
+      targetVp: 10,
+      discardLimit: 12,
+      gentleStorm: false,
+      dice: 'random',
+      luckyDoubles: false,
+      rushMode: false,
+      customMap: null,
+    });
+    // Saves from before the rename.
+    expect(cleanRules({ rushRolls: false }).luckyDoubles).toBe(false);
+    expect(cleanRules({ rushMode: true }).rushMode).toBe(true);
     expect(cleanRules({ targetVp: 8, discardLimit: 20 })).toMatchObject({ targetVp: 8, discardLimit: 20 });
     expect(cleanRules({ targetVp: 25, discardLimit: 6 })).toMatchObject({ targetVp: 25, discardLimit: 7 });
     expect(cleanRules({ targetVp: 12.5 }).targetVp).toBe(10);
     expect(cleanRoomOptions({ turnTimer: 90 }).turnTimer).toBe(90);
-    expect(cleanRoomOptions({ turnTimer: 45 }).turnTimer).toBe(0);
+    expect(cleanRoomOptions({ turnTimer: 45 }).turnTimer).toBe(45);
+    expect(cleanRoomOptions({ turnTimer: 50 }).turnTimer).toBe(0);
   });
 
   it('gives longer games more pieces and a bigger bank', () => {
@@ -126,9 +140,12 @@ describe('timeouts', () => {
   });
 });
 
+/** The maps the game grows by itself (custom maps are drawn by players). */
+const GROWN = MAP_IDS.filter((m): m is Exclude<MapId, 'custom'> => m !== 'custom');
+
 describe('maps', () => {
   const players = [2, 4, 6];
-  const cases = MAP_IDS.flatMap((map) => MAP_SIZES.flatMap((size) => players.map((n) => [map, size, n] as const)));
+  const cases = GROWN.flatMap((map) => MAP_SIZES.flatMap((size) => players.map((n) => [map, size, n] as const)));
 
   it.each(cases)('%s / %s / %i players builds a sound board', (map, size, n) => {
     for (const seed of [1, 2, 3]) {
@@ -293,7 +310,7 @@ describe('the cloud', () => {
 });
 
 describe('full games on every map', () => {
-  const cases = MAP_IDS.flatMap((map) => [2, 3, 4, 5, 6].map((n) => [map, n] as const));
+  const cases = GROWN.flatMap((map) => [2, 3, 4, 5, 6].map((n) => [map, n] as const));
 
   it.each(cases)('%s with %i bots finishes', (map, n) => {
     const opts: GameOptions = {

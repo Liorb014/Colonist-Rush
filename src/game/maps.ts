@@ -1,6 +1,6 @@
 import { HEX_DIRS, assembleBoard, axialDist, cellKey, growBlob, harborTypes, terrainMix, type BoardSpec, type CellSpec, type MapBuild } from './board';
 import { shuffle, type Rng } from './rng';
-import type { MapId, MapSize, Terrain } from './types';
+import type { CustomMap, CustomTile, MapId, MapSize, Terrain } from './types';
 
 export const MAP_INFO: Record<MapId, { name: string; icon: string; blurb: string; seafaring: boolean }> = {
   heartland: { name: 'Heartland', icon: '🏝️', blurb: 'One big island. The classic race.', seafaring: false },
@@ -22,6 +22,12 @@ export const MAP_INFO: Record<MapId, { name: string; icon: string; blurb: string
     blurb: 'No mainland. Start on any of several islands and link them by sea.',
     seafaring: true,
   },
+  custom: {
+    name: 'Custom',
+    icon: '✏️',
+    blurb: 'Your own map, drawn tile by tile in the map editor.',
+    seafaring: true,
+  },
 };
 
 export const SIZE_INFO: Record<MapSize, { name: string; note: string }> = {
@@ -35,12 +41,61 @@ export function effectiveSize(size: MapSize, players: number): MapSize {
   return players > 4 && size === 'standard' ? 'large' : size;
 }
 
-export function buildMap(map: MapId, size: MapSize, rng: Rng): MapBuild {
+/** The cells of a generated map, before numbers and harbors (the map editor starts from these too). */
+export function mapSpec(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng): BoardSpec {
   const make = { heartland, 'outer-isles': outerIsles, cloudbank, shattered }[map];
-  return assembleBoard(make(size, rng), rng);
+  return make(size, rng);
+}
+
+export function buildMap(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng): MapBuild {
+  return assembleBoard(mapSpec(map, size, rng), rng);
 }
 
 const wastes = (n: number) => Array<Terrain>(n).fill('wasteland');
+
+/** Swaps `n` of the terrains for gold. */
+function withGold(terrains: Terrain[], n: number, rng: Rng): Terrain[] {
+  const out = [...terrains];
+  for (const i of shuffle(out.map((_, i) => i), rng).slice(0, n)) out[i] = 'gold';
+  return out;
+}
+
+// ------------------------------------------------------------ custom maps
+
+export const isLandTile = (t: CustomTile) => t !== 'sea' && t !== 'fog';
+
+/** Why a hand-drawn map cannot host this many players; empty when it can. */
+export function customProblems(map: CustomMap | null, players: number): string[] {
+  if (!map) return ['Draw a map in the map editor first.'];
+  const land = map.cells.filter((c) => isLandTile(c.t));
+  const homes = land.filter((c) => c.home);
+  const start = homes.length ? homes : land;
+  const need = players * 3;
+  if (start.length < need) {
+    return [`${players} players need at least ${need} ${homes.length ? 'starting' : 'land'} tiles to settle on (this map has ${start.length}).`];
+  }
+  return [];
+}
+
+/** Turns a hand-drawn map into cells. About half of each cloud hides land, some of it gold. */
+export function customSpec(map: CustomMap, rng: Rng): BoardSpec {
+  const anyHome = map.cells.some((c) => c.home && isLandTile(c.t));
+  const fog = map.cells.filter((c) => c.t === 'fog').length;
+  const hiddenLand = Math.round(fog * 0.5);
+  const hidden: Array<Terrain | null> = shuffle(
+    [...withGold(terrainMix(hiddenLand, rng), Math.ceil(hiddenLand / 8), rng), ...Array<null>(fog - hiddenLand).fill(null)],
+    rng,
+  );
+  let k = 0;
+  const cells: CellSpec[] = map.cells.map(({ q, r, t, home }) => {
+    if (t === 'sea') return { q, r, kind: 'sea', terrain: null, home: false };
+    if (t === 'fog') return { q, r, kind: 'fog', terrain: null, home: false, hidden: hidden[k++] };
+    return { q, r, kind: 'land', terrain: t, home: anyHome ? !!home : true };
+  });
+  const land = cells.filter((c) => c.kind === 'land').length;
+  const size: MapSize = land <= 22 ? 'standard' : land <= 34 ? 'large' : 'huge';
+  return { map: 'custom', size, seafaring: cells.some((c) => c.kind !== 'land'), harbors: harborTypes(size), cells };
+}
 
 // ------------------------------------------------------------- Heartland
 
@@ -137,9 +192,9 @@ function seaSpec(map: MapId, size: MapSize, f: Frame, islands: Island[], terrain
 
 function outerIsles(size: MapSize, rng: Rng): BoardSpec {
   const p = {
-    standard: { w: 13, h: 9, home: 17, waste: 1, isles: [4, 3, 3, 3, 2] },
-    large: { w: 15, h: 11, home: 24, waste: 2, isles: [4, 4, 3, 3, 3, 2] },
-    huge: { w: 17, h: 12, home: 30, waste: 2, isles: [5, 4, 4, 3, 3, 3, 2] },
+    standard: { w: 13, h: 9, home: 17, waste: 1, isles: [4, 3, 3, 3, 2], gold: 1 },
+    large: { w: 15, h: 11, home: 24, waste: 2, isles: [4, 4, 3, 3, 3, 2], gold: 2 },
+    huge: { w: 17, h: 12, home: 30, waste: 2, isles: [5, 4, 4, 3, 3, 3, 2], gold: 2 },
   }[size];
   for (let attempt = 0; ; attempt++) {
     const f = new Frame(p.w, p.h);
@@ -153,7 +208,7 @@ function outerIsles(size: MapSize, rng: Rng): BoardSpec {
     const outer = isles.flatMap((x) => x ?? []);
     const terrains = [
       ...shuffle([...terrainMix(home.length - p.waste, rng), ...wastes(p.waste)], rng),
-      ...terrainMix(outer.length, rng),
+      ...withGold(terrainMix(outer.length, rng), p.gold, rng),
     ];
     return seaSpec('outer-isles', size, f, [{ cells: home, home: true }, { cells: outer, home: false }], terrains);
   }
@@ -185,7 +240,8 @@ function cloudbank(size: MapSize, rng: Rng): BoardSpec {
       const isle = placeIsland(2 + Math.floor(rng() * 4), inFog, land, f.cells, rng);
       if (isle) hidden.push(...isle);
     }
-    const hiddenTerrain = new Map(terrainMix(hidden.length, rng).map((t, i) => [cellKey(...hidden[i]), t]));
+    // One hidden tile in eight is gold.
+    const hiddenTerrain = new Map(withGold(terrainMix(hidden.length, rng), Math.ceil(hidden.length / 8), rng).map((t, i) => [cellKey(...hidden[i]), t]));
 
     const terrains = shuffle([...terrainMix(home.length - p.waste, rng), ...wastes(p.waste)], rng);
     const spec = seaSpec('cloudbank', size, f, [{ cells: home, home: true }], terrains);
@@ -202,9 +258,9 @@ function cloudbank(size: MapSize, rng: Rng): BoardSpec {
 
 function shattered(size: MapSize, rng: Rng): BoardSpec {
   const p = {
-    standard: { w: 13, h: 9, isles: [6, 6, 6, 5], small: [2, 2], waste: 1 },
-    large: { w: 15, h: 11, isles: [7, 7, 7, 6, 6], small: [3, 2, 2], waste: 2 },
-    huge: { w: 17, h: 12, isles: [8, 8, 7, 7, 6, 6], small: [3, 3, 2], waste: 2 },
+    standard: { w: 13, h: 9, isles: [6, 6, 6, 5], small: [2, 2], waste: 1, gold: 1 },
+    large: { w: 15, h: 11, isles: [7, 7, 7, 6, 6], small: [3, 2, 2], waste: 2, gold: 2 },
+    huge: { w: 17, h: 12, isles: [8, 8, 7, 7, 6, 6], small: [3, 3, 2], waste: 2, gold: 2 },
   }[size];
   for (let attempt = 0; ; attempt++) {
     const f = new Frame(p.w, p.h);
@@ -216,7 +272,7 @@ function shattered(size: MapSize, rng: Rng): BoardSpec {
     const small = p.small.flatMap((s) => placeIsland(s, inside, land, f.cells, rng) ?? []);
     const terrains = [
       ...shuffle([...terrainMix(homeCells.length - p.waste, rng), ...wastes(p.waste)], rng),
-      ...terrainMix(small.length, rng),
+      ...withGold(terrainMix(small.length, rng), Math.min(p.gold, small.length), rng),
     ];
     return seaSpec('shattered', size, f, [{ cells: homeCells, home: true }, { cells: small, home: false }], terrains);
   }

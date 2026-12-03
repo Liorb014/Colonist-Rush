@@ -42,6 +42,61 @@ function shipPath(x: number, y: number): string {
   return `M${p(-1.15, 0.25)} L${p(1.15, 0.25)} L${p(0.7, 0.85)} L${p(-0.7, 0.85)} Z M${p(-0.08, 0.2)} L${p(-0.08, -1.15)} L${p(0.85, 0.05)} Z`;
 }
 
+const PLANK = '#9a6a3a';
+const PLANK_DARK = '#4e3117';
+
+/**
+ * A wooden dock off one coast edge: two plank walkways from the shore corners
+ * out to a deck on posts, with a sign showing the trade rate.
+ */
+function dockSvg(game: Game, h: Game['board']['harbors'][number]): string {
+  const { vertices, edges } = game.board;
+  const e = edges[h.edge];
+  const a = vertices[e.a];
+  const b = vertices[e.b];
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  // u points out to sea, w runs along the coast.
+  let ux = h.x - mx;
+  let uy = h.y - my;
+  const ul = Math.hypot(ux, uy) || 1;
+  ux /= ul;
+  uy /= ul;
+  let wx = b.x - a.x;
+  let wy = b.y - a.y;
+  const wl = Math.hypot(wx, wy) || 1;
+  wx /= wl;
+  wy /= wl;
+  const at = (w: number, u: number) => ({ x: mx + wx * w + ux * u, y: my + wy * w + uy * u });
+  const pt = (w: number, u: number) => {
+    const p = at(w, u);
+    return `${f(p.x)},${f(p.y)}`;
+  };
+  const line = (p: { x: number; y: number }, q: { x: number; y: number }, cls: string) =>
+    `<line x1="${f(p.x)}" y1="${f(p.y)}" x2="${f(q.x)}" y2="${f(q.y)}" class="${cls}" />`;
+  const out: string[] = ['<g class="harbor-dock">'];
+  // Walkways from each shore corner to the deck.
+  for (const [p, w] of [[a, -0.24], [b, 0.24]] as const) {
+    const q = at(w, 0.38);
+    out.push(line(p, q, 'dock-walk'), line(p, q, 'dock-seams'));
+  }
+  // The deck, its boards and its posts.
+  out.push(`<polygon points="${pt(-0.42, 0.34)} ${pt(0.42, 0.34)} ${pt(0.42, 0.9)} ${pt(-0.42, 0.9)}" class="dock-deck" fill="${PLANK}" stroke="${PLANK_DARK}" />`);
+  for (const u of [0.48, 0.62, 0.76]) out.push(line(at(-0.42, u), at(0.42, u), 'dock-board'));
+  for (const [w, u] of [[-0.42, 0.34], [0.42, 0.34], [-0.42, 0.9], [0.42, 0.9], [0, 0.9]] as const) {
+    const p = at(w, u);
+    out.push(`<circle cx="${f(p.x)}" cy="${f(p.y)}" r="0.05" class="dock-post" />`);
+  }
+  // The sign.
+  const s = at(0, 0.63);
+  const generic = h.type === 'any';
+  out.push(`<rect x="${f(s.x - 0.27)}" y="${f(s.y - 0.21)}" width="0.54" height="0.42" rx="0.07" class="dock-sign" />`);
+  out.push(`<text x="${f(s.x)}" y="${f(s.y - 0.07)}" class="harbor-icon">${generic ? '⚓' : RESOURCE_INFO[h.type as Exclude<typeof h.type, 'any'>].icon}</text>`);
+  out.push(`<text x="${f(s.x)}" y="${f(s.y + 0.12)}" class="harbor-text">${generic ? '3:1' : '2:1'}</text>`);
+  out.push('</g>');
+  return out.join('');
+}
+
 function edgeTarget(game: Game, id: number, cls: string): string {
   const { vertices, edges } = game.board;
   const a = vertices[edges[id].a];
@@ -72,16 +127,6 @@ export function renderBoard(game: Game, hl: Highlight): string {
   for (const s of sea) out.push(`<polygon points="${hexPoints(s.x, s.y, 0.97)}" />`);
   out.push('</g>');
 
-  // Harbor piers (under the tiles so they look like they reach out from the shore).
-  out.push('<g class="harbors">');
-  for (const h of harbors) {
-    const e = edges[h.edge];
-    for (const v of [e.a, e.b]) {
-      const p = vertices[v];
-      out.push(`<line x1="${f(p.x)}" y1="${f(p.y)}" x2="${f(h.x)}" y2="${f(h.y)}" class="pier" />`);
-    }
-  }
-  out.push('</g>');
 
   // Open sea and cloud inside the playing area.
   out.push('<g class="waters">');
@@ -92,6 +137,11 @@ export function renderBoard(game: Game, hl: Highlight): string {
       out.push(`<text x="${f(h.x)}" y="${f(h.y + 0.12)}" class="fog-icon">☁️</text></g>`);
     }
   }
+  out.push('</g>');
+
+  // Docks reach out from the shore into the water.
+  out.push('<g class="harbors">');
+  for (const h of harbors) out.push(dockSvg(game, h));
   out.push('</g>');
 
   // Land tiles.
@@ -120,23 +170,21 @@ export function renderBoard(game: Game, hl: Highlight): string {
   }
   out.push('</g>');
 
-  // Harbor badges.
-  out.push('<g class="harbor-badges">');
-  for (const h of harbors) {
-    out.push(`<circle cx="${f(h.x)}" cy="${f(h.y)}" r="0.3" class="harbor" />`);
-    if (h.type === 'any') {
-      out.push(`<text x="${f(h.x)}" y="${f(h.y + 0.01)}" class="harbor-text">3:1</text>`);
-    } else {
-      out.push(`<text x="${f(h.x)}" y="${f(h.y - 0.07)}" class="harbor-icon">${RESOURCE_INFO[h.type].icon}</text>`);
-      out.push(`<text x="${f(h.x)}" y="${f(h.y + 0.17)}" class="harbor-text small">2:1</text>`);
-    }
-  }
-  out.push('</g>');
-
   // The Storm.
   const st = hexes[game.storm];
   out.push(`<g class="storm"><polygon points="${hexPoints(st.x, st.y, 0.98)}" class="storm-shade" />`);
   out.push(`<text x="${f(st.x)}" y="${f(st.y - 0.38)}" class="storm-icon">⛈️</text></g>`);
+
+  // The Maelstrom: a whirlpool that bars ships from its waters.
+  if (game.maelstrom !== null) {
+    const m = hexes[game.maelstrom];
+    out.push(`<g class="maelstrom"><polygon points="${hexPoints(m.x, m.y, 0.96)}" class="maelstrom-shade" />`);
+    out.push(`<g class="maelstrom-spin" style="transform-origin:${f(m.x)}px ${f(m.y)}px">`);
+    for (const r of [0.62, 0.44, 0.26]) {
+      out.push(`<circle cx="${f(m.x)}" cy="${f(m.y)}" r="${r}" class="maelstrom-ring" stroke-dasharray="${f(r * 2.2)} ${f(r * 0.9)}" />`);
+    }
+    out.push(`</g><text x="${f(m.x)}" y="${f(m.y)}" class="maelstrom-icon">🌀</text></g>`);
+  }
 
   // Roads.
   out.push('<g class="roads">');
@@ -182,7 +230,10 @@ export function renderBoard(game: Game, hl: Highlight): string {
   // Clickable targets for the current action.
   out.push('<g class="targets">');
   if (hl.kind === 'hexes') {
-    for (const id of hl.ids) out.push(`<polygon points="${hexPoints(hexes[id].x, hexes[id].y, 0.95)}" class="hex-target" data-hex="${id}" />`);
+    for (const id of hl.ids) {
+      const sea = hexes[id].kind === 'sea' ? ' sea' : '';
+      out.push(`<polygon points="${hexPoints(hexes[id].x, hexes[id].y, 0.95)}" class="hex-target${sea}" data-hex="${id}" />`);
+    }
   } else if (hl.kind === 'roads' || hl.kind === 'ships') {
     for (const id of hl.ids) out.push(edgeTarget(game, id, hl.kind === 'ships' ? 'sea' : ''));
   } else if (hl.kind === 'outposts' || hl.kind === 'strongholds') {

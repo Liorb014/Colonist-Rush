@@ -105,8 +105,8 @@ describe('rules', () => {
     expect(game.pendingDiscard[1]).toBe(Math.floor(total / 2));
   });
 
-  it('pays double on a Rush roll', () => {
-    const game = new Game({ players: bots(2), seed: 9, rushRolls: true });
+  it('pays double on lucky doubles', () => {
+    const game = new Game({ players: bots(2), seed: 9, luckyDoubles: true });
     while (game.phase === 'setup') botStep(game);
     const hex = game.board.hexes.find(
       (h) => h.number === 4 && h.id !== game.storm && h.vertices.some((v) => game.buildings[v]),
