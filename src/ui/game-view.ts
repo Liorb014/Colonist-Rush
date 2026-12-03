@@ -1,4 +1,5 @@
-import { GameError, cardTotal, describeRes, handSize, resCount } from '../game/game';
+import { GENTLE_STORM_VP, GameError, cardTotal, describeRes, handSize, resCount } from '../game/game';
+import { MAP_INFO, SIZE_INFO } from '../game/maps';
 import {
   CARD_INFO,
   COSTS,
@@ -14,7 +15,7 @@ import { renderBoard, type Highlight } from './board-view';
 import { esc, showToast } from './html';
 import type { Session } from './session';
 
-type Mode = null | 'road' | 'outpost' | 'stronghold';
+type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold';
 type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules';
 
 const PIP_LAYOUT: Record<number, number[]> = {
@@ -34,7 +35,12 @@ const costChips = (kind: BuildKind) =>
     .map((r) => `<span class="cost">${COSTS[kind][r]}${RESOURCE_INFO[r].icon}</span>`)
     .join('');
 
-const BUILD_LABEL: Record<Exclude<Mode, null>, string> = { road: 'a road', outpost: 'an outpost', stronghold: 'a stronghold' };
+const BUILD_LABEL: Record<Exclude<Mode, null>, string> = { road: 'a road', ship: 'a ship', outpost: 'an outpost', stronghold: 'a stronghold' };
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 export class GameView {
   private mode: Mode = null;
@@ -42,6 +48,9 @@ export class GameView {
   private overDismissed = false;
   private discardSel = emptyRes();
   private windfallPicks: Resource[] = [];
+  /** Trailblazer on a sea map: lay ships instead of roads. */
+  private trailShips = false;
+  private timerTick: number | null = null;
   private draft = {
     give: emptyRes(),
     get: emptyRes(),
@@ -101,6 +110,7 @@ export class GameView {
     }
     root.addEventListener('click', this.onClick);
     window.addEventListener('keydown', this.onKey);
+    if (session.online) this.timerTick = window.setInterval(() => this.updateTimer(), 250);
     this.render();
     this.renderChat();
   }
@@ -109,6 +119,7 @@ export class GameView {
     for (const u of this.unsubs) u();
     this.root.removeEventListener('click', this.onClick);
     window.removeEventListener('keydown', this.onKey);
+    if (this.timerTick !== null) clearInterval(this.timerTick);
     this.session.destroy();
   }
 
@@ -164,7 +175,9 @@ export class GameView {
       } else if (t.endsWith(`from ${myName}.`)) this.toast(t, 'bad');
       else if (entry.kind === 'trade' && t.includes(' trades ') && t.includes(' with ') && (entry.player === this.meId || t.includes(` with ${myName} for `))) {
         this.toast(t, 'good');
-      } else if (t.includes('Longest Road') || t.includes('Warden') || t.includes(' is away') || t.endsWith(' is back.')) {
+      } else if (entry.kind === 'explore' && (entry.player === this.meId || t.includes('landfall'))) {
+        this.toast(t, entry.player === this.meId ? 'good' : 'info');
+      } else if (t.includes('Longest Road') || t.includes('Warden') || t.includes(' is away') || t.endsWith(' is back.') || t.startsWith("Time's up")) {
         this.toast(t, 'info');
       }
     }
@@ -174,7 +187,8 @@ export class GameView {
     for (const card of fresh.slice(this.knownFresh)) this.toast(`You drew ${CARD_INFO[card].icon} ${CARD_INFO[card].label}`, 'good');
     this.knownFresh = fresh.length;
 
-    if (!this.myTurn || (g.phase !== 'main' && g.phase !== 'trailblazer')) this.mode = null;
+    if (!this.myTurn || g.phase !== 'main') this.mode = null;
+    if (g.phase !== 'trailblazer') this.trailShips = false;
     if (g.phase !== 'discard') this.discardSel = emptyRes();
     if (this.modal === 'trade' && !(this.myTurn && g.phase === 'main')) this.modal = null;
     this.render();
@@ -235,11 +249,20 @@ export class GameView {
     const g = this.g;
     if (!this.myTurn) return;
     if (g.phase === 'setup' && g.setupStage === 'road') this.act({ type: 'placeSetupRoad', edge: e });
-    else if (g.phase === 'trailblazer') this.act({ type: 'buildRoad', edge: e });
-    else if (this.mode === 'road') {
+    else if (g.phase === 'trailblazer') this.act({ type: this.trailKind() === 'ship' ? 'buildShip' : 'buildRoad', edge: e });
+    else if (this.mode === 'road' || this.mode === 'ship') {
+      const type = this.mode === 'ship' ? 'buildShip' : 'buildRoad';
       this.mode = null;
-      this.act({ type: 'buildRoad', edge: e });
+      this.act({ type, edge: e });
     }
+  }
+
+  /** What a Trailblazer card lays next: ships only when chosen, or when no road fits. */
+  private trailKind(): 'road' | 'ship' {
+    const g = this.g;
+    if (!g.board.seafaring || g.validShipSpots(this.meId).length === 0) return 'road';
+    if (g.validRoadSpots(this.meId).length === 0) return 'ship';
+    return this.trailShips ? 'ship' : 'road';
   }
 
   private clickHex(h: number): void {
@@ -280,6 +303,9 @@ export class GameView {
         break;
       case 'rules':
         this.modal = 'rules';
+        break;
+      case 'trail':
+        this.trailShips = arg === 'ship';
         break;
       case 'speed':
         this.session.speed?.cycle();
@@ -381,14 +407,15 @@ export class GameView {
     switch (g.phase) {
       case 'setup':
         return g.setupStage === 'outpost'
-          ? { kind: 'outposts', ids: g.board.vertices.filter((v) => g.canPlaceOutpost(me, v.id, true)).map((v) => v.id) }
+          ? { kind: 'outposts', ids: g.validOutpostSpots(me) }
           : { kind: 'roads', ids: g.validRoadSpots(me) };
       case 'storm':
-        return { kind: 'hexes', ids: g.board.hexes.filter((h) => h.id !== g.storm).map((h) => h.id) };
+        return { kind: 'hexes', ids: g.stormSpots() };
       case 'trailblazer':
-        return { kind: 'roads', ids: g.validRoadSpots(me) };
+        return this.trailKind() === 'ship' ? { kind: 'ships', ids: g.validShipSpots(me) } : { kind: 'roads', ids: g.validRoadSpots(me) };
       case 'main':
         if (this.mode === 'road') return { kind: 'roads', ids: g.validRoadSpots(me) };
+        if (this.mode === 'ship') return { kind: 'ships', ids: g.validShipSpots(me) };
         if (this.mode === 'outpost') return { kind: 'outposts', ids: g.validOutpostSpots(me) };
         if (this.mode === 'stronghold') return { kind: 'strongholds', ids: g.validStrongholdSpots(me) };
         return { kind: 'none' };
@@ -402,7 +429,7 @@ export class GameView {
     const who = esc(g.currentPlayer.name);
     if (g.phase === 'over') return `${esc(g.players[g.winner!].name)} wins the island!`;
     if (g.phase === 'discard') {
-      if (g.pendingDiscard[this.meId] > 0) return `The Storm hits! Discard ${g.pendingDiscard[this.meId]} cards.`;
+      if (g.pendingDiscard[this.meId] > 0) return `The Storm hits! Discard ${g.pendingDiscard[this.meId]} cards.${this.timerHtml()}`;
       const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => esc(p.name));
       return `Waiting for ${waiting.join(', ')} to discard…`;
     }
@@ -420,18 +447,27 @@ export class GameView {
     switch (g.phase) {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
+        const home = g.board.map === 'heartland' ? '' : ' on a home island';
         return g.setupStage === 'outpost'
-          ? `Place your ${second ? 'second' : 'first'} outpost${second ? ' (it pays out right away)' : ''}.`
+          ? `Place your ${second ? 'second' : 'first'} outpost${home}${second ? ' (it pays out right away)' : ''}.`
           : 'Now place a road touching that outpost.';
       }
       case 'roll':
         return 'Your turn: roll the dice <kbd>Space</kbd>';
       case 'storm':
-        return 'Steer the Storm: click a tile to block it.';
+        return `Steer the Storm: click a land tile to block it.${g.rules.gentleStorm ? ` <small>Gentle Storm: players with ${GENTLE_STORM_VP} VP or less are sheltered.</small>` : ''}`;
       case 'steal':
         return 'Choose who to rob.';
-      case 'trailblazer':
-        return `Trailblazer: place ${g.freeRoads} free road${g.freeRoads === 1 ? '' : 's'}.`;
+      case 'trailblazer': {
+        const n = g.freeRoads;
+        if (!g.board.seafaring) return `Trailblazer: place ${n} free road${n === 1 ? '' : 's'}.`;
+        const kind = this.trailKind();
+        const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
+        const pick = both
+          ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">🛤️ Road</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">⛵ Ship</button></span>`
+          : '';
+        return `Trailblazer: place ${n} free road${n === 1 ? '' : 's'} or ship${n === 1 ? '' : 's'}.${pick}`;
+      }
       case 'main':
         return this.mode
           ? `Click a glowing spot to build ${BUILD_LABEL[this.mode]}. <kbd>Esc</kbd> cancels.`
@@ -451,6 +487,7 @@ export class GameView {
       ${this.renderDock()}`;
     this.sideEl.innerHTML = `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`;
     this.modalEl.innerHTML = this.renderModal();
+    this.updateTimer();
     const log = this.sideEl.querySelector('.log-list');
     if (log) log.scrollTop = log.scrollHeight;
   }
@@ -487,10 +524,28 @@ export class GameView {
     return `
       <header class="topbar">
         <div class="logo">COLONIST <span>RUSH</span></div>
-        <div class="turn">${g.phase === 'setup' ? 'Settling the island' : `Turn ${g.turn}`} · First to ${g.targetVp} VP</div>
+        <div class="turn">${g.phase === 'setup' ? 'Settling the island' : `Turn ${g.turn}`} · First to ${g.targetVp} VP
+          <span class="map-chip" title="${esc(MAP_INFO[g.board.map].blurb)}">${MAP_INFO[g.board.map].icon} ${MAP_INFO[g.board.map].name} · ${SIZE_INFO[g.board.size].name}</span></div>
+        ${g.phase === 'discard' ? '' : this.timerHtml()}
         ${dice}
         <div class="top-actions">${actions}</div>
       </header>`;
+  }
+
+  /** A countdown for whoever the game is waiting on, kept current by updateTimer. */
+  private timerHtml(): string {
+    return this.session.online ? '<span class="turn-timer" hidden></span>' : '';
+  }
+
+  private updateTimer(): void {
+    const deadline = this.session.online?.deadline() ?? null;
+    for (const el of this.root.querySelectorAll<HTMLElement>('.turn-timer')) {
+      el.hidden = deadline === null || this.g.phase === 'over';
+      if (deadline === null) continue;
+      const left = deadline - Date.now();
+      el.textContent = `⏱ ${clock(left)}`;
+      el.classList.toggle('low', left <= 15_000);
+    }
   }
 
   private renderIncomingOffer(): string {
@@ -558,6 +613,7 @@ export class GameView {
         <div class="cards">${cards || '<span class="muted">No Rush cards yet</span>'}</div>
         <div class="actions">
           ${btn('road', 'Road', main ? g.validRoadSpots(this.meId).length : 0)}
+          ${g.board.seafaring ? btn('ship', 'Ship', main ? g.validShipSpots(this.meId).length : 0) : ''}
           ${btn('outpost', 'Outpost', main ? g.validOutpostSpots(this.meId).length : 0)}
           ${btn('stronghold', 'Stronghold', main ? g.validStrongholdSpots(this.meId).length : 0)}
           <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'}><span>Rush card</span><span class="costs">${costChips('card')}</span></button>
@@ -595,7 +651,8 @@ export class GameView {
             <div class="stats">
               <span title="Resource cards">🂠 ${handSize(p)}</span>
               <span title="Rush cards">🎴 ${cardTotal(p)}</span>
-              <span title="Longest road">🛤️ ${p.longestRoad}</span>
+              <span title="${g.board.seafaring ? 'Longest route (roads and ships)' : 'Longest road'}">🛤️ ${p.longestRoad}</span>
+              ${g.board.seafaring ? `<span title="Landfalls: new islands settled, +1 VP each">🏝️ ${p.landfalls.length}</span>` : ''}
               <span title="Scouts played">🧭 ${p.scoutsPlayed}</span>
             </div>
             ${badges ? `<div class="badges">${badges}</div>` : ''}
@@ -662,7 +719,7 @@ export class GameView {
       .join('');
     return this.wrapModal(`
       <h2>⛈️ The Storm hits!</h2>
-      <p>You hold too many cards. Discard ${need} (${picked}/${need} chosen).</p>
+      <p>You hold more than ${this.g.rules.discardLimit} cards. Discard ${need} (${picked}/${need} chosen).</p>
       ${rows}
       <div class="modal-actions"><button class="primary" data-action="discard-confirm" ${picked === need ? '' : 'disabled'}>Discard</button></div>`);
   }
@@ -772,25 +829,44 @@ export class GameView {
 
   private modalRules(): string {
     const g = this.g;
+    const r = g.rules;
     const cards = (Object.keys(CARD_INFO) as CardType[])
       .map((c) => `<li>${CARD_INFO[c].icon} <b>${CARD_INFO[c].label}</b>: ${CARD_INFO[c].text}</li>`)
       .join('');
+    const map = MAP_INFO[g.board.map];
+    const sea = g.board.seafaring;
+    const fog = g.board.map === 'cloudbank';
+    const chips = [
+      `${map.icon} ${map.name} · ${SIZE_INFO[g.board.size].name}`,
+      `${r.targetVp} VP to win`,
+      `Discard over ${r.discardLimit} cards`,
+      `${r.dice === 'balanced' ? 'Balanced' : 'Random'} dice`,
+      r.gentleStorm ? 'Gentle Storm' : '',
+      r.rushRolls ? 'Rush rolls' : '',
+    ].filter(Boolean);
+    const gentle = r.gentleStorm ? ` <i>Gentle Storm:</i> players with ${GENTLE_STORM_VP} VP or less can't be targeted or robbed.` : '';
     return this.wrapModal(
       `
       <h2>How to play</h2>
       <p>Every match is a freshly grown island. First to <b>${g.targetVp} victory points</b> on their own turn wins.</p>
+      <div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
       <ul>
         <li><b>Setup:</b> each player places an outpost and a road, then again in reverse order. Your second outpost pays out at once.</li>
         <li><b>Rolling:</b> every tile showing the dice total pays its resource to each touching outpost (1) and stronghold (2).</li>
         <li><b>Rush rolls${g.rushRolls ? '' : ' (off this game)'}:</b> roll doubles and every producing tile pays out twice.</li>
-        <li><b>A 7 brings the Storm:</b> anyone holding more than 7 cards discards half; the roller moves the Storm (that tile stops producing) and robs a neighbor.</li>
-        <li><b>Building:</b> outposts need a free corner on your road, at least two steps from any other building.</li>
+        <li><b>A 7 brings the Storm:</b> anyone holding more than ${r.discardLimit} cards discards half; the roller moves the Storm to a land tile (it stops producing) and robs a neighbor.${gentle}</li>
+        ${r.dice === 'balanced' ? '<li><b>Balanced dice:</b> rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.</li>' : ''}
+        <li><b>Building:</b> outposts need a free corner on your road${sea ? ' or ship' : ''}, at least two steps from any other building.</li>
         <li><b>Trading:</b> 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer a deal to everyone and pick who to trade with.</li>
-        <li><b>Bonuses:</b> Longest Road (5+ roads in a chain) and Warden (3+ Scouts played) are worth 2 VP each.</li>
+        <li><b>Bonuses:</b> Longest Road (5+ ${sea ? 'roads and ships' : 'roads'} in a chain) and Warden (3+ Scouts played) are worth 2 VP each.</li>
+        ${sea ? '<li><b>Ships</b> sail on open water from your coastal buildings or your other ships. A chain switches between roads and ships only at your own building.</li>' : ''}
+        ${sea ? "<li><b>Landfall:</b> your first outpost on each island you didn't start on is worth +1 VP.</li>" : ''}
+        ${fog ? '<li><b>Cloudbank:</b> build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource.</li>' : ''}
       </ul>
       <h3>Costs</h3>
       <table class="costs-table">
         <tr><td>Road</td><td>${costChips('road')}</td><td>Connects your network</td></tr>
+        ${sea ? `<tr><td>Ship</td><td>${costChips('ship')}</td><td>Carries your network across water</td></tr>` : ''}
         <tr><td>Outpost</td><td>${costChips('outpost')}</td><td>1 VP</td></tr>
         <tr><td>Stronghold</td><td>${costChips('stronghold')}</td><td>Upgrades an outpost: 2 VP, double yield</td></tr>
         <tr><td>Rush card</td><td>${costChips('card')}</td><td>Draw from the Rush deck</td></tr>

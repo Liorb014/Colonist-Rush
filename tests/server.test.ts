@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 import { GameServer } from '../server/game-server';
 import { Game } from '../src/game/game';
 import { RESOURCES, type Action, type Board, type Snapshot } from '../src/game/types';
-import type { ClientMsg, RoomView, ServerMsg } from '../src/net/protocol';
+import { DEFAULT_ROOM_OPTIONS, MAX_SEATS, type ClientMsg, type RoomOptions, type RoomView, type ServerMsg } from '../src/net/protocol';
 
 let http: Server;
 let server: GameServer;
@@ -37,8 +37,8 @@ class Client {
     ws.on('message', (data) => this.receive(JSON.parse(String(data))));
   }
 
-  static open(): Promise<Client> {
-    const ws = new WebSocket(url);
+  static open(at = url): Promise<Client> {
+    const ws = new WebSocket(at);
     return new Promise((resolve, reject) => {
       ws.once('open', () => resolve(new Client(ws)));
       ws.once('error', reject);
@@ -125,12 +125,12 @@ class Client {
     switch (g.phase) {
       case 'setup':
         return g.setupStage === 'outpost'
-          ? { type: 'placeSetupOutpost', vertex: g.board.vertices.find((v) => g.canPlaceOutpost(me, v.id, true))!.id }
+          ? { type: 'placeSetupOutpost', vertex: g.validOutpostSpots(me)[0] }
           : { type: 'placeSetupRoad', edge: g.validRoadSpots(me)[0] };
       case 'roll':
         return { type: 'roll' };
       case 'storm':
-        return { type: 'moveStorm', hex: g.storm === 0 ? 1 : 0 };
+        return { type: 'moveStorm', hex: g.stormSpots()[0] };
       case 'steal':
         return { type: 'steal', target: g.stealTargets()[0] };
       default:
@@ -243,5 +243,58 @@ describe('online rooms', () => {
     expect(game.seat).toBe(1);
     await host.waitFor('state', (m) => !m.state.players[1].isBot && m.state.log.some((l) => l.text.includes('Fay is back')));
     await Promise.all([host.close(), back.close()]);
+  });
+
+  it('seats up to six and keeps options within bounds', async () => {
+    const { clients } = await makeRoom(['Gil'], MAX_SEATS - 1);
+    const [gil] = clients;
+    gil.send({ t: 'addBot' });
+    expect((await gil.waitFor('error', (m) => /full/i.test(m.message))).message).toBeTruthy();
+
+    const bad = { map: 'atlantis', size: 'huge', targetVp: 40, discardLimit: 15, dice: 'balanced', gentleStorm: true, rushRolls: false, turnTimer: 7 };
+    gil.send({ t: 'setOptions', options: bad as unknown as RoomOptions });
+    const { room } = await gil.waitFor('room', (m) => m.room.options.size === 'huge');
+    expect(room.options).toMatchObject({ map: 'heartland', size: 'huge', targetVp: 10, discardLimit: 15, dice: 'balanced', gentleStorm: true, rushRolls: false, turnTimer: 0 });
+
+    // A cloud map: hidden tiles stay hidden in what the server sends.
+    gil.send({ t: 'setOptions', options: { ...room.options, map: 'cloudbank', size: 'large' } });
+    await gil.waitFor('room', (m) => m.room.options.map === 'cloudbank');
+    gil.send({ t: 'start' });
+    const game = await gil.waitFor('game');
+    const fog = game.board.hexes.filter((h) => h.kind === 'fog');
+    expect(fog.length).toBeGreaterThan(0);
+    expect(fog.every((h) => h.terrain === null && h.number === null)).toBe(true);
+    const state = await gil.waitFor('state');
+    expect(state.state.players).toHaveLength(MAX_SEATS);
+    expect(JSON.stringify(state)).not.toMatch(/fogHidden|diceDeck/);
+    expect(state.timerMs).toBeUndefined();
+    await gil.close();
+  });
+
+  it('runs a turn timer that plays for a player who runs out of time', async () => {
+    // Timer units of 1 ms: a "60 second" turn lasts 60 ms.
+    const http2 = createServer();
+    const fast = new GameServer({ awayMs: 10_000, botDelayMs: 0, timerUnitMs: 1 }).attach(http2);
+    await new Promise<void>((resolve) => http2.listen(0, '127.0.0.1', resolve));
+    const at = `ws://127.0.0.1:${(http2.address() as AddressInfo).port}/ws`;
+    try {
+      const idle = await Client.open(at);
+      idle.send({ t: 'create', name: 'Hal', color: '#e5484d', token: 'token-hal-1234', options: { ...DEFAULT_ROOM_OPTIONS, turnTimer: 60 } });
+      await idle.waitFor('room');
+      idle.send({ t: 'addBot' });
+      await idle.waitFor('room', (m) => m.room.seats.length === 2);
+      idle.send({ t: 'start' });
+      const first = await idle.waitFor('state');
+      expect(first.timerMs).toBeGreaterThan(0);
+      expect(first.timerMs).toBeLessThanOrEqual(60);
+      // Hal never moves, yet setup ends and turns go by.
+      const later = await idle.waitFor('state', (m) => m.state.turn >= 4, 10_000);
+      expect(later.state.log.some((l) => l.text.startsWith("Time's up for Hal"))).toBe(true);
+      expect(later.state.players[0].isBot).toBe(false);
+      await idle.close();
+    } finally {
+      fast.close();
+      await new Promise((resolve) => http2.close(resolve));
+    }
   });
 });

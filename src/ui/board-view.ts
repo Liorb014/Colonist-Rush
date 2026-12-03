@@ -7,6 +7,7 @@ export type Highlight =
   | { kind: 'outposts'; ids: number[] }
   | { kind: 'strongholds'; ids: number[] }
   | { kind: 'roads'; ids: number[] }
+  | { kind: 'ships'; ids: number[] }
   | { kind: 'hexes'; ids: number[] };
 
 const OUTLINE = '#0d1426';
@@ -31,6 +32,21 @@ function strongholdPath(x: number, y: number): string {
     [0.2, -0.6], [0.2, -0.95], [0.6, -0.95], [0.6, -0.6], [1, -0.6], [1, 0.8],
   ];
   return 'M' + pts.map(([px, py]) => `${f(x + px * s)},${f(y + py * s)}`).join(' L') + ' Z';
+}
+
+/** A small sailing boat standing on (x, y). */
+function shipPath(x: number, y: number): string {
+  const s = 0.2;
+  const p = (px: number, py: number) => `${f(x + px * s)},${f(y + py * s)}`;
+  // Hull, then mast and sail.
+  return `M${p(-1.15, 0.25)} L${p(1.15, 0.25)} L${p(0.7, 0.85)} L${p(-0.7, 0.85)} Z M${p(-0.08, 0.2)} L${p(-0.08, -1.15)} L${p(0.85, 0.05)} Z`;
+}
+
+function edgeTarget(game: Game, id: number, cls: string): string {
+  const { vertices, edges } = game.board;
+  const a = vertices[edges[id].a];
+  const b = vertices[edges[id].b];
+  return `<g class="edge-target ${cls}" data-edge="${id}"><line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" class="edge-hit" /><line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" class="edge-mark" /></g>`;
 }
 
 export function boardViewBox(game: Game): string {
@@ -67,9 +83,21 @@ export function renderBoard(game: Game, hl: Highlight): string {
   }
   out.push('</g>');
 
+  // Open sea and cloud inside the playing area.
+  out.push('<g class="waters">');
+  for (const h of hexes) {
+    if (h.kind === 'sea') out.push(`<polygon points="${hexPoints(h.x, h.y, 0.97)}" class="sea-tile" />`);
+    else if (h.kind === 'fog') {
+      out.push(`<g class="fog-tile"><polygon points="${hexPoints(h.x, h.y, 0.97)}" class="fog-base" />`);
+      out.push(`<text x="${f(h.x)}" y="${f(h.y + 0.12)}" class="fog-icon">☁️</text></g>`);
+    }
+  }
+  out.push('</g>');
+
   // Land tiles.
   out.push('<g class="tiles">');
   for (const h of hexes) {
+    if (h.kind !== 'land' || !h.terrain) continue;
     const t = TERRAIN_INFO[h.terrain];
     const hit = rolled !== null && rolled !== 7 && h.number === rolled && h.id !== game.storm;
     out.push(`<g class="tile${hit ? ' hit' : ''}">`);
@@ -128,6 +156,19 @@ export function renderBoard(game: Game, hl: Highlight): string {
   });
   out.push('</g>');
 
+  // Ships.
+  out.push('<g class="ships">');
+  game.ships.forEach((owner, id) => {
+    if (owner === null) return;
+    const a = vertices[edges[id].a];
+    const b = vertices[edges[id].b];
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    out.push(`<line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" stroke="${game.players[owner].color}" class="ship-wake" />`);
+    out.push(`<path d="${shipPath(mx, my)}" fill="${game.players[owner].color}" stroke="${OUTLINE}" class="ship" />`);
+  });
+  out.push('</g>');
+
   // Buildings.
   out.push('<g class="buildings">');
   game.buildings.forEach((b, v) => {
@@ -142,12 +183,8 @@ export function renderBoard(game: Game, hl: Highlight): string {
   out.push('<g class="targets">');
   if (hl.kind === 'hexes') {
     for (const id of hl.ids) out.push(`<polygon points="${hexPoints(hexes[id].x, hexes[id].y, 0.95)}" class="hex-target" data-hex="${id}" />`);
-  } else if (hl.kind === 'roads') {
-    for (const id of hl.ids) {
-      const a = vertices[edges[id].a];
-      const b = vertices[edges[id].b];
-      out.push(`<g class="edge-target" data-edge="${id}"><line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" class="edge-hit" /><line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" class="edge-mark" /></g>`);
-    }
+  } else if (hl.kind === 'roads' || hl.kind === 'ships') {
+    for (const id of hl.ids) out.push(edgeTarget(game, id, hl.kind === 'ships' ? 'sea' : ''));
   } else if (hl.kind === 'outposts' || hl.kind === 'strongholds') {
     const r = hl.kind === 'outposts' ? 0.18 : 0.4;
     for (const id of hl.ids) {

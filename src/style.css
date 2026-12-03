@@ -94,6 +94,32 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
+  padding: 24px 0;
+}
+.start > .start-card {
+  margin: auto;
+}
+.start-card.wide {
+  width: min(940px, 94vw);
+}
+.start-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 28px;
+}
+.start-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.col-title {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .start-card {
   background: rgba(14, 22, 44, 0.92);
@@ -1177,4 +1203,180 @@ button.small {
 }
 .toasts.centered {
   left: 50%;
+}
+
+/* ---------------------------------------------------------- game options */
+
+.rules-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.map-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.map-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+.map-card .map-icon {
+  grid-row: span 2;
+  font-size: 1.5rem;
+  align-self: center;
+}
+.map-card small {
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.25;
+}
+.map-card.sel {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 1px var(--gold);
+  background: rgba(242, 193, 78, 0.08);
+}
+.map-card.sel b {
+  color: var(--gold);
+}
+.seg.sizes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+  padding: 5px 10px;
+}
+.seg.sizes small {
+  font-size: 0.66rem;
+  opacity: 0.8;
+  font-weight: 400;
+}
+.seg button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.field.slider {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.field.slider output {
+  float: right;
+  color: var(--gold);
+  font-weight: 800;
+  font-size: 1rem;
+}
+.field.slider input[type='range'] {
+  width: 100%;
+  accent-color: var(--gold);
+  padding: 0;
+  border: none;
+  background: none;
+}
+.rules-form .toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.rules-form .toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--gold);
+}
+.rules-form .toggle small,
+.prompt small {
+  color: var(--muted);
+}
+.hint {
+  margin: -6px 0 0;
+  font-size: 0.78rem;
+  color: var(--gold);
+}
+.rules-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rule-chip,
+.map-chip {
+  font-size: 0.78rem;
+  background: #26365e;
+  color: var(--ink);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.map-chip {
+  margin-left: 6px;
+  color: var(--muted);
+}
+.seg.inline {
+  display: inline-flex;
+  margin-left: 6px;
+}
+.seg.inline button {
+  padding: 3px 10px;
+  font-size: 0.85rem;
+}
+.turn-timer {
+  font-weight: 800;
+  background: #26365e;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.turn-timer.low {
+  color: var(--bad);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------- sea, fog, ships */
+
+.sea-tile {
+  fill: #1d5582;
+  stroke: #2c78ad;
+  stroke-width: 0.03;
+  opacity: 0.8;
+}
+.fog-base {
+  fill: #c9d3e6;
+  stroke: #eef2fb;
+  stroke-width: 0.04;
+  opacity: 0.85;
+}
+.fog-icon {
+  font-size: 0.55px;
+  opacity: 0.75;
+}
+.ship-wake {
+  stroke-width: 0.06;
+  stroke-dasharray: 0.08 0.08;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+.ship {
+  stroke-width: 0.03;
+  stroke-linejoin: round;
+}
+.edge-target.sea .edge-mark {
+  stroke: #9fe3ff;
+}
+.edge-target.sea:hover .edge-mark {
+  stroke: #dff6ff;
+}
+
+@media (max-width: 760px) {
+  .start-cols {
+    grid-template-columns: 1fr;
+  }
 }

@@ -1,10 +1,14 @@
-import { generateBoard } from './board';
+import type { FogTile } from './board';
+import { buildMap, effectiveSize } from './maps';
 import { makeRng, randInt, shuffle, type Rng } from './rng';
 import {
   CARD_INFO,
   COSTS,
+  DEFAULT_RULES,
   RESOURCES,
   RESOURCE_INFO,
+  TERRAIN_INFO,
+  cleanRules,
   emptyRes,
   type Action,
   type Board,
@@ -12,7 +16,9 @@ import {
   type Building,
   type CardParams,
   type CardType,
+  type FogReveal,
   type GameOptions,
+  type GameRules,
   type LogEntry,
   type LogKind,
   type Phase,
@@ -23,22 +29,41 @@ import {
   type TradeOffer,
 } from './types';
 
-export const HAND_LIMIT = 7;
-export const BANK_START = 19;
 export const LONGEST_ROAD_MIN = 5;
 export const WARDEN_MIN = 3;
-export const PIECES = { roads: 15, outposts: 5, strongholds: 4 };
+/** Players with this many public VP or fewer are sheltered from a Gentle Storm. */
+export const GENTLE_STORM_VP = 2;
 /** How many recent log entries a snapshot carries. */
 const LOG_SYNC = 120;
+/** Balanced dice reshuffle when this few outcomes are left, so the last rolls of a deck stay unpredictable. */
+const DICE_RESHUFFLE_AT = 5;
 
-function buildDeck(): CardType[] {
-  return [
-    ...Array<CardType>(14).fill('scout'),
-    ...Array<CardType>(2).fill('windfall'),
-    ...Array<CardType>(2).fill('trailblazer'),
-    ...Array<CardType>(2).fill('embargo'),
+/** Pieces per player. Targets above 10 VP get more, so the target can still be reached. */
+export function pieceCounts(targetVp: number) {
+  const extra = Math.max(0, targetVp - 10);
+  return {
+    roads: 15 + extra * 2,
+    ships: 15 + extra * 2,
+    outposts: 5 + Math.ceil(extra / 2),
+    strongholds: 4 + Math.ceil(extra / 2),
+  };
+}
+
+/** Cards of each resource in the bank at the start. */
+export function bankSize(players: number, targetVp: number): number {
+  return 19 + (players > 4 ? 5 : 0) + (targetVp > 15 ? 5 : 0);
+}
+
+function buildDeck(players: number, targetVp: number): CardType[] {
+  const big = players > 4;
+  const set: CardType[] = [
+    ...Array<CardType>(big ? 20 : 14).fill('scout'),
+    ...Array<CardType>(big ? 3 : 2).fill('windfall'),
+    ...Array<CardType>(big ? 3 : 2).fill('trailblazer'),
+    ...Array<CardType>(big ? 3 : 2).fill('embargo'),
     ...Array<CardType>(5).fill('landmark'),
   ];
+  return targetVp > 15 ? [...set, ...set] : set;
 }
 
 export class GameError extends Error {}
@@ -58,6 +83,15 @@ export const cardTotal = (p: Player) => p.cardCount ?? p.cards.length + p.freshC
 export function describeRes(m: Partial<ResourceMap>): string {
   const parts = RESOURCES.filter((r) => (m[r] ?? 0) > 0).map((r) => `${m[r]} ${RESOURCE_INFO[r].icon}`);
   return parts.length ? parts.join(' ') : 'nothing';
+}
+
+/** Turns an explored fog tile into what was under it. */
+function revealOnBoard(board: Board, r: FogReveal): void {
+  const h = board.hexes[r.hex];
+  if (!h || h.kind !== 'fog') return;
+  h.kind = r.terrain ? 'land' : 'sea';
+  h.terrain = r.terrain;
+  h.number = r.number;
 }
 
 // ------------------------------------------------- validating untrusted input
@@ -106,12 +140,15 @@ function paramsArg(p: unknown): CardParams {
 export class Game {
   readonly board: Board;
   readonly players: Player[];
-  targetVp: number;
-  rushRolls: boolean;
+  rules: GameRules;
   readonly seed: number;
+  /** Cards of each resource the bank started with. */
+  readonly bankStart: number;
 
   buildings: (Building | null)[];
   roads: (number | null)[];
+  ships: (number | null)[];
+  revealed: FogReveal[] = [];
   storm: number;
   phase: Phase = 'setup';
   current: number;
@@ -146,15 +183,37 @@ export class Game {
   private tradeSeq = 0;
   /** On a client copy of an online game the deck is hidden; only its size is known. */
   private hiddenDeckCount: number | null = null;
+  /** What lies under each unexplored fog tile. Never leaves the rules engine. */
+  private fogHidden: Map<number, FogTile>;
+  /** Balanced dice: the outcomes (0–35) left in the current deck. */
+  private diceDeck: number[] = [];
+  /** Land tiles next to each tile. */
+  private readonly hexAdj: number[][];
 
   /** Pass `board` to reuse an existing island instead of growing a new one. */
   constructor(opts: GameOptions, board?: Board) {
-    check(opts.players.length >= 2 && opts.players.length <= 4, 'A game needs 2 to 4 players');
+    check(opts.players.length >= 2 && opts.players.length <= 6, 'A game needs 2 to 6 players');
+    const n = opts.players.length;
+    this.rules = cleanRules(opts, DEFAULT_RULES);
     this.seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
     this.rng = makeRng(this.seed);
-    this.targetVp = opts.targetVp ?? 10;
-    this.rushRolls = opts.rushRolls ?? true;
-    this.board = board ?? generateBoard(this.rng);
+    if (board) {
+      this.board = board;
+      this.fogHidden = new Map();
+    } else {
+      const built = buildMap(this.rules.map, effectiveSize(this.rules.size, n), this.rng);
+      this.board = built.board;
+      this.fogHidden = built.fog;
+    }
+    this.hexAdj = this.board.hexes.map(() => []);
+    for (const e of this.board.edges) {
+      if (e.hexes.length !== 2) continue;
+      const [a, b] = e.hexes;
+      this.hexAdj[a].push(b);
+      this.hexAdj[b].push(a);
+    }
+
+    const pieces = pieceCounts(this.rules.targetVp);
     this.players = opts.players.map((p, id) => ({
       id,
       name: p.name,
@@ -164,25 +223,38 @@ export class Game {
       cards: [],
       freshCards: [],
       scoutsPlayed: 0,
-      roadsLeft: PIECES.roads,
-      outpostsLeft: PIECES.outposts,
-      strongholdsLeft: PIECES.strongholds,
+      roadsLeft: pieces.roads,
+      shipsLeft: this.board.seafaring ? pieces.ships : 0,
+      outpostsLeft: pieces.outposts,
+      strongholdsLeft: pieces.strongholds,
       longestRoad: 0,
+      homeHexes: [],
+      landfalls: [],
     }));
-    const n = this.players.length;
     this.buildings = Array(this.board.vertices.length).fill(null);
     this.roads = Array(this.board.edges.length).fill(null);
-    this.storm = this.board.hexes.find((h) => h.terrain === 'wasteland')?.id ?? 0;
+    this.ships = Array(this.board.edges.length).fill(null);
+    const land = this.board.hexes.filter((h) => h.kind === 'land');
+    this.storm = (land.find((h) => h.terrain === 'wasteland') ?? land[0]).id;
     this.pendingDiscard = Array(n).fill(0);
     this.lastGains = this.players.map(() => emptyRes());
-    this.deck = shuffle(buildDeck(), this.rng);
-    this.bank = { timber: BANK_START, clay: BANK_START, fiber: BANK_START, grain: BANK_START, iron: BANK_START };
+    this.deck = shuffle(buildDeck(n, this.rules.targetVp), this.rng);
+    this.bankStart = bankSize(n, this.rules.targetVp);
+    this.bank = { timber: this.bankStart, clay: this.bankStart, fiber: this.bankStart, grain: this.bankStart, iron: this.bankStart };
 
     const first = randInt(this.rng, n);
     const order = Array.from({ length: n }, (_, i) => (first + i) % n);
     this.setupOrder = [...order, ...[...order].reverse()];
     this.current = this.setupOrder[0];
     this.addLog(`${this.players[first].name} places first.`, 'info');
+  }
+
+  get targetVp(): number {
+    return this.rules.targetVp;
+  }
+
+  get rushRolls(): boolean {
+    return this.rules.rushRolls;
   }
 
   // ---------------------------------------------------------------- events
@@ -211,14 +283,14 @@ export class Game {
 
   /**
    * The state as `viewer` may see it: other players' hands and Rush cards are
-   * replaced by counts, and the deck by its size. `null` reveals everything,
-   * as does a finished game.
+   * replaced by counts, and the deck by its size. What lies under the fog and
+   * the order of balanced dice are never included. `null` reveals hands and
+   * cards, as does a finished game.
    */
   snapshot(viewer: number | null): Snapshot {
     const reveal = viewer === null || this.phase === 'over';
     return {
-      targetVp: this.targetVp,
-      rushRolls: this.rushRolls,
+      rules: this.rules,
       players: this.players.map((p) =>
         reveal || p.id === viewer
           ? p
@@ -226,6 +298,8 @@ export class Game {
       ),
       buildings: this.buildings,
       roads: this.roads,
+      ships: this.ships,
+      revealed: this.revealed,
       storm: this.storm,
       phase: this.phase,
       current: this.current,
@@ -254,11 +328,13 @@ export class Game {
 
   /** Overwrites this game's state with a snapshot (used by online clients). */
   applySnapshot(s: Snapshot): void {
-    this.targetVp = s.targetVp;
-    this.rushRolls = s.rushRolls;
+    this.rules = s.rules;
     this.players.splice(0, this.players.length, ...s.players);
     this.buildings = s.buildings;
     this.roads = s.roads;
+    this.ships = s.ships;
+    for (const r of s.revealed) revealOnBoard(this.board, r);
+    this.revealed = s.revealed;
     this.storm = s.storm;
     this.phase = s.phase;
     this.current = s.current;
@@ -288,7 +364,8 @@ export class Game {
 
   /** Builds a read-only copy of a game from its island and a snapshot. */
   static fromSnapshot(board: Board, s: Snapshot): Game {
-    const g = new Game({ players: s.players.map((p) => ({ name: p.name, color: p.color, isBot: p.isBot })), seed: 1 }, board);
+    const players = s.players.map((p) => ({ name: p.name, color: p.color, isBot: p.isBot }));
+    const g = new Game({ ...s.rules, players, seed: 1 }, board);
     g.applySnapshot(s);
     return g;
   }
@@ -319,6 +396,8 @@ export class Game {
         return this.steal(indexArg(a.target, n, 'player'));
       case 'buildRoad':
         return this.buildRoad(indexArg(a.edge, edges.length, 'edge'));
+      case 'buildShip':
+        return this.buildShip(indexArg(a.edge, edges.length, 'edge'));
       case 'buildOutpost':
         return this.buildOutpost(indexArg(a.vertex, vertices.length, 'corner'));
       case 'buildStronghold':
@@ -360,7 +439,7 @@ export class Game {
     for (const b of this.buildings) if (b && b.owner === pid) vp += b.type === 'stronghold' ? 2 : 1;
     if (this.longestRoadHolder === pid) vp += 2;
     if (this.wardenHolder === pid) vp += 2;
-    return vp;
+    return vp + this.players[pid].landfalls.length;
   }
 
   vp(pid: number): number {
@@ -375,20 +454,49 @@ export class Game {
     return RESOURCES.every((r) => hand[r] >= (cost[r] ?? 0));
   }
 
-  /** Distance rule: no building on this corner or any corner next to it. */
-  private cornerIsFree(v: number): boolean {
-    if (this.buildings[v]) return false;
+  private isLand(h: number): boolean {
+    return this.board.hexes[h].kind === 'land';
+  }
+
+  vertexOnLand(v: number): boolean {
+    return this.board.vertices[v].hexes.some((h) => this.isLand(h));
+  }
+
+  /** Roads run along edges that touch land. */
+  edgeOnLand(e: number): boolean {
+    return this.board.edges[e].hexes.some((h) => this.isLand(h));
+  }
+
+  /** Ships sail along edges that touch open sea. */
+  edgeOnSea(e: number): boolean {
+    return this.board.edges[e].hexes.some((h) => this.board.hexes[h].kind === 'sea');
+  }
+
+  edgeTaken(e: number): boolean {
+    return this.roads[e] !== null || this.ships[e] !== null;
+  }
+
+  /** A land corner with no building on it or next to it. */
+  isOpenCorner(v: number): boolean {
+    if (this.buildings[v] || !this.vertexOnLand(v)) return false;
     return this.board.vertices[v].neighbors.every((n) => !this.buildings[n]);
   }
 
+  /** Where a setup outpost may go: open corners on home tiles (or any open corner, if home is full). */
+  setupSpots(): number[] {
+    const open = this.board.vertices.filter((v) => this.isOpenCorner(v.id));
+    const home = open.filter((v) => v.hexes.some((h) => this.isLand(h) && this.board.hexes[h].home));
+    return (home.length ? home : open).map((v) => v.id);
+  }
+
   canPlaceOutpost(pid: number, v: number, setup = this.phase === 'setup'): boolean {
-    if (!this.cornerIsFree(v)) return false;
-    if (setup) return true;
-    return this.board.vertices[v].edges.some((e) => this.roads[e] === pid);
+    if (setup) return this.setupSpots().includes(v);
+    if (!this.isOpenCorner(v)) return false;
+    return this.board.vertices[v].edges.some((e) => this.roads[e] === pid || this.ships[e] === pid);
   }
 
   canPlaceRoad(pid: number, e: number): boolean {
-    if (this.roads[e] !== null) return false;
+    if (this.edgeTaken(e) || !this.edgeOnLand(e)) return false;
     const edge = this.board.edges[e];
     if (this.phase === 'setup') return edge.a === this.setupVertex || edge.b === this.setupVertex;
     for (const v of [edge.a, edge.b]) {
@@ -400,14 +508,33 @@ export class Game {
     return false;
   }
 
+  /** Ships link to your buildings or other ships, never straight onto a road. */
+  canPlaceShip(pid: number, e: number): boolean {
+    if (!this.board.seafaring || this.edgeTaken(e) || !this.edgeOnSea(e)) return false;
+    const edge = this.board.edges[e];
+    for (const v of [edge.a, edge.b]) {
+      const b = this.buildings[v];
+      if (b && b.owner === pid) return true;
+      if (b && b.owner !== pid) continue;
+      if (this.board.vertices[v].edges.some((o) => o !== e && this.ships[o] === pid)) return true;
+    }
+    return false;
+  }
+
   validOutpostSpots(pid: number): number[] {
     if (this.players[pid].outpostsLeft <= 0) return [];
+    if (this.phase === 'setup') return this.setupSpots();
     return this.board.vertices.filter((v) => this.canPlaceOutpost(pid, v.id)).map((v) => v.id);
   }
 
   validRoadSpots(pid: number): number[] {
     if (this.players[pid].roadsLeft <= 0) return [];
     return this.board.edges.filter((e) => this.canPlaceRoad(pid, e.id)).map((e) => e.id);
+  }
+
+  validShipSpots(pid: number): number[] {
+    if (this.players[pid].shipsLeft <= 0 || !this.board.seafaring) return [];
+    return this.board.edges.filter((e) => this.canPlaceShip(pid, e.id)).map((e) => e.id);
   }
 
   validStrongholdSpots(pid: number): number[] {
@@ -425,12 +552,27 @@ export class Game {
     return ratio;
   }
 
+  /** Under a Gentle Storm, players with few points are left alone. */
+  private sheltered(pid: number): boolean {
+    return this.rules.gentleStorm && pid !== this.current && this.publicVp(pid) <= GENTLE_STORM_VP;
+  }
+
+  /** Land tiles the Storm may move to. */
+  stormSpots(): number[] {
+    const land = this.board.hexes.filter((h) => h.kind === 'land' && h.id !== this.storm);
+    const allowed = land.filter((h) => !h.vertices.some((v) => {
+      const b = this.buildings[v];
+      return b && this.sheltered(b.owner);
+    }));
+    return (allowed.length ? allowed : land).map((h) => h.id);
+  }
+
   stealTargets(): number[] {
     const hex = this.board.hexes[this.storm];
     const owners = new Set<number>();
     for (const v of hex.vertices) {
       const b = this.buildings[v];
-      if (b && b.owner !== this.current && handSize(this.players[b.owner]) > 0) owners.add(b.owner);
+      if (b && b.owner !== this.current && handSize(this.players[b.owner]) > 0 && !this.sheltered(b.owner)) owners.add(b.owner);
     }
     return [...owners];
   }
@@ -441,7 +583,7 @@ export class Game {
     return [...new Set(p.cards)].filter((c) => {
       if (c === 'landmark') return false;
       if (c === 'scout') return this.phase === 'roll' || this.phase === 'main';
-      if (c === 'trailblazer') return this.phase === 'main' && this.validRoadSpots(pid).length > 0;
+      if (c === 'trailblazer') return this.phase === 'main' && (this.validRoadSpots(pid).length > 0 || this.validShipSpots(pid).length > 0);
       return this.phase === 'main';
     });
   }
@@ -453,14 +595,40 @@ export class Game {
     return [this.current];
   }
 
+  /** Land tiles joined to `hex`, which together make one island. */
+  islandOf(hex: number): Set<number> {
+    const seen = new Set<number>([hex]);
+    const queue = [hex];
+    while (queue.length) {
+      for (const n of this.hexAdj[queue.pop()!]) {
+        if (!seen.has(n) && this.isLand(n)) {
+          seen.add(n);
+          queue.push(n);
+        }
+      }
+    }
+    return seen;
+  }
+
+  /** Would an outpost on `v` be this player's first on an island they did not start on? */
+  isLandfall(pid: number, v: number): boolean {
+    if (!this.board.seafaring) return false;
+    const shore = this.board.vertices[v].hexes.find((h) => this.isLand(h));
+    if (shore === undefined) return false;
+    const isle = this.islandOf(shore);
+    const p = this.players[pid];
+    return ![...p.homeHexes, ...p.landfalls].some((h) => isle.has(h));
+  }
+
   // ---------------------------------------------------------------- setup
 
   placeSetupOutpost(v: number): void {
     check(this.phase === 'setup' && this.setupStage === 'outpost', 'Not time to place an outpost');
-    check(this.canPlaceOutpost(this.current, v, true), 'That corner is too close to another building');
+    check(this.canPlaceOutpost(this.current, v, true), 'Pick an open corner on a starting island, two steps from any building');
     const p = this.currentPlayer;
     this.buildings[v] = { owner: p.id, type: 'outpost' };
     p.outpostsLeft--;
+    p.homeHexes.push(this.board.vertices[v].hexes.find((h) => this.isLand(h))!);
     this.setupVertex = v;
     this.setupStage = 'road';
 
@@ -469,7 +637,7 @@ export class Game {
       const gained = emptyRes();
       for (const h of this.board.vertices[v].hexes) {
         const t = this.board.hexes[h].terrain;
-        if (t !== 'wasteland' && this.bank[t] > 0) {
+        if (t && t !== 'wasteland' && this.bank[t] > 0) {
           gained[t]++;
           this.bank[t]--;
           p.hand[t]++;
@@ -488,6 +656,7 @@ export class Game {
     const p = this.currentPlayer;
     this.roads[e] = p.id;
     p.roadsLeft--;
+    this.explore(e, p);
     this.setupIndex++;
     this.setupStage = 'outpost';
     this.setupVertex = null;
@@ -505,9 +674,18 @@ export class Game {
 
   // ----------------------------------------------------------------- turn
 
+  private rollDice(): [number, number] {
+    if (this.rules.dice === 'balanced') {
+      if (this.diceDeck.length <= DICE_RESHUFFLE_AT) this.diceDeck = shuffle(Array.from({ length: 36 }, (_, i) => i), this.rng);
+      const c = this.diceDeck.pop()!;
+      return [Math.floor(c / 6) + 1, (c % 6) + 1];
+    }
+    return [randInt(this.rng, 6) + 1, randInt(this.rng, 6) + 1];
+  }
+
   roll(forced?: [number, number]): [number, number] {
     check(this.phase === 'roll', 'You cannot roll now');
-    const d: [number, number] = forced ?? [randInt(this.rng, 6) + 1, randInt(this.rng, 6) + 1];
+    const d = forced ?? this.rollDice();
     const sum = d[0] + d[1];
     this.dice = d;
     this.lastRoller = this.current;
@@ -520,7 +698,7 @@ export class Game {
       this.addLog(`${p.name} rolls 7. A Storm rolls in!`, 'storm', p.id);
       this.players.forEach((pl, i) => {
         const total = resCount(pl.hand);
-        this.pendingDiscard[i] = total > HAND_LIMIT ? Math.floor(total / 2) : 0;
+        this.pendingDiscard[i] = total > this.rules.discardLimit ? Math.floor(total / 2) : 0;
       });
       this.phase = this.pendingDiscard.some((n) => n > 0) ? 'discard' : 'storm';
     } else {
@@ -537,10 +715,11 @@ export class Game {
   private produce(sum: number, multiplier: number): void {
     const owed = this.players.map(() => emptyRes());
     for (const h of this.board.hexes) {
-      if (h.number !== sum || h.id === this.storm || h.terrain === 'wasteland') continue;
+      const t = h.terrain;
+      if (h.number !== sum || h.id === this.storm || !t || t === 'wasteland') continue;
       for (const v of h.vertices) {
         const b = this.buildings[v];
-        if (b) owed[b.owner][h.terrain] += (b.type === 'stronghold' ? 2 : 1) * multiplier;
+        if (b) owed[b.owner][t] += (b.type === 'stronghold' ? 2 : 1) * multiplier;
       }
     }
     for (const r of RESOURCES) {
@@ -582,7 +761,7 @@ export class Game {
 
   moveStorm(hex: number): void {
     check(this.phase === 'storm', 'You cannot move the Storm now');
-    check(hex !== this.storm && hex >= 0 && hex < this.board.hexes.length, 'The Storm must move to a new tile');
+    check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Storm spares players with 2 VP or less' : 'The Storm must move to a new land tile');
     this.storm = hex;
     const h = this.board.hexes[hex];
     this.addLog(`${this.currentPlayer.name} sends the Storm to ${h.number ?? 'the dunes'}.`, 'storm', this.current);
@@ -632,32 +811,82 @@ export class Game {
     check(this.phase === 'main' || free, 'You cannot build now');
     const p = this.currentPlayer;
     check(p.roadsLeft > 0, 'No roads left');
-    check(this.canPlaceRoad(p.id, e), 'A road must connect to your roads or buildings');
+    check(this.canPlaceRoad(p.id, e), 'A road must connect to your roads or buildings, on land');
     if (!free) this.pay(p.id, 'road');
     this.roads[e] = p.id;
     p.roadsLeft--;
+    this.addLog(`${p.name} builds a road${free ? ' (Trailblazer)' : ''}.`, 'build', p.id);
+    this.afterEdgeBuilt(e, free);
+  }
+
+  buildShip(e: number): void {
+    const free = this.phase === 'trailblazer';
+    check(this.phase === 'main' || free, 'You cannot build now');
+    check(this.board.seafaring, 'There are no ships on this map');
+    const p = this.currentPlayer;
+    check(p.shipsLeft > 0, 'No ships left');
+    check(this.canPlaceShip(p.id, e), 'A ship must sail from your buildings or ships, on open water');
+    if (!free) this.pay(p.id, 'ship');
+    this.ships[e] = p.id;
+    p.shipsLeft--;
+    this.addLog(`${p.name} builds a ship${free ? ' (Trailblazer)' : ''}.`, 'build', p.id);
+    this.afterEdgeBuilt(e, free);
+  }
+
+  private afterEdgeBuilt(e: number, free: boolean): void {
+    const p = this.currentPlayer;
+    this.explore(e, p);
     if (free) {
       this.freeRoads--;
-      if (this.freeRoads <= 0 || this.validRoadSpots(p.id).length === 0) {
+      if (this.freeRoads <= 0 || (this.validRoadSpots(p.id).length === 0 && this.validShipSpots(p.id).length === 0)) {
         this.freeRoads = 0;
         this.phase = 'main';
       }
     }
-    this.addLog(`${p.name} builds a road${free ? ' (Trailblazer)' : ''}.`, 'build', p.id);
     this.updateLongestRoad();
     this.checkWin();
     this.emit();
+  }
+
+  /** Building next to fog uncovers it; land found that way pays its finder one resource. */
+  private explore(e: number, p: Player): void {
+    const { edges, vertices } = this.board;
+    for (const v of [edges[e].a, edges[e].b]) for (const h of vertices[v].hexes) this.reveal(h, p);
+  }
+
+  private reveal(hex: number, p: Player): void {
+    const tile = this.fogHidden.get(hex);
+    if (!tile) return;
+    this.fogHidden.delete(hex);
+    const r: FogReveal = { hex, terrain: tile.terrain, number: tile.number };
+    this.revealed.push(r);
+    revealOnBoard(this.board, r);
+    const t = tile.terrain;
+    if (!t) {
+      this.addLog(`${p.name} sails into the cloud and finds open sea.`, 'explore', p.id);
+    } else if (t !== 'wasteland' && this.bank[t] > 0) {
+      this.bank[t]--;
+      p.hand[t]++;
+      this.addLog(`${p.name} uncovers ${TERRAIN_INFO[t].label} and takes 1 ${RESOURCE_INFO[t].icon}.`, 'explore', p.id);
+    } else {
+      this.addLog(`${p.name} uncovers ${TERRAIN_INFO[t].label}.`, 'explore', p.id);
+    }
   }
 
   buildOutpost(v: number): void {
     check(this.phase === 'main', 'You cannot build now');
     const p = this.currentPlayer;
     check(p.outpostsLeft > 0, 'No outposts left');
-    check(this.canPlaceOutpost(p.id, v), 'Outposts need a free corner on your road, two steps from any building');
+    check(this.canPlaceOutpost(p.id, v), 'Outposts need a free corner your road or ship reaches, two steps from any building');
     this.pay(p.id, 'outpost');
+    const landfall = this.isLandfall(p.id, v);
     this.buildings[v] = { owner: p.id, type: 'outpost' };
     p.outpostsLeft--;
     this.addLog(`${p.name} founds an outpost.`, 'build', p.id);
+    if (landfall) {
+      p.landfalls.push(this.board.vertices[v].hexes.find((h) => this.isLand(h))!);
+      this.addLog(`${p.name} makes landfall on a new island (+1 VP).`, 'explore', p.id);
+    }
     this.updateLongestRoad(); // a new outpost can cut an opponent's road
     this.checkWin();
     this.emit();
@@ -725,7 +954,7 @@ export class Game {
         break;
       }
       case 'trailblazer': {
-        this.freeRoads = Math.min(2, p.roadsLeft);
+        this.freeRoads = Math.min(2, p.roadsLeft + p.shipsLeft);
         this.phase = 'trailblazer';
         this.addLog(`${p.name} plays ${name}.`, 'card', p.id);
         break;
@@ -843,22 +1072,32 @@ export class Game {
 
   // ------------------------------------------------------------ bonuses
 
+  /**
+   * The longest chain of this player's roads and ships. A chain cannot pass
+   * through an opponent's building, and switches between roads and ships only
+   * at one of the player's own buildings.
+   */
   longestRoadFor(pid: number): number {
     const { vertices, edges } = this.board;
+    const kindOf = (e: number) => (this.roads[e] === pid ? 'road' : this.ships[e] === pid ? 'ship' : null);
     let best = 0;
+    let budget = 200_000; // caps the search on huge tangled networks
     const used = new Set<number>();
-    const walk = (v: number, len: number) => {
+    const walk = (v: number, len: number, last: 'road' | 'ship' | null) => {
       if (len > best) best = len;
+      if (--budget <= 0) return;
       const b = this.buildings[v];
       if (len > 0 && b && b.owner !== pid) return; // cannot pass through an opponent
+      const mine = !!b && b.owner === pid;
       for (const e of vertices[v].edges) {
-        if (this.roads[e] !== pid || used.has(e)) continue;
+        const k = kindOf(e);
+        if (!k || used.has(e) || (last && k !== last && !mine)) continue;
         used.add(e);
-        walk(edges[e].a === v ? edges[e].b : edges[e].a, len + 1);
+        walk(edges[e].a === v ? edges[e].b : edges[e].a, len + 1, k);
         used.delete(e);
       }
     };
-    for (const v of vertices) if (v.edges.some((e) => this.roads[e] === pid)) walk(v.id, 0);
+    for (const v of vertices) if (v.edges.some((e) => kindOf(e))) walk(v.id, 0, null);
     return best;
   }
 

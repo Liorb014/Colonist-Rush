@@ -1,4 +1,4 @@
-import type { Board, Edge, HarborType, Hex, Harbor, SeaCell, Terrain, Vertex } from './types';
+import type { Board, Edge, HarborType, Hex, HexKind, Harbor, MapId, MapSize, SeaCell, Terrain, Vertex } from './types';
 import { type Rng, shuffle } from './rng';
 
 const SQRT3 = Math.sqrt(3);
@@ -25,53 +25,97 @@ export function hexCorner(x: number, y: number, i: number): { x: number; y: numb
   return { x: x + Math.cos(a), y: y + Math.sin(a) };
 }
 
-const axialDist = (q: number, r: number) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
-const cellKey = (q: number, r: number) => `${q},${r}`;
+export const axialDist = (q: number, r: number) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
+export const cellKey = (q: number, r: number) => `${q},${r}`;
 
-export interface BoardConfig {
-  tiles: Terrain[];
-  numbers: number[];
-  harbors: HarborType[];
-  maxRadius: number;
+/** What a cloud-covered tile really is: land with a terrain and number, or open sea (terrain null). */
+export interface FogTile {
+  terrain: Terrain | null;
+  number: number | null;
 }
 
-export function standardConfig(): BoardConfig {
-  const tiles: Terrain[] = [
-    ...Array<Terrain>(4).fill('timber'),
-    ...Array<Terrain>(3).fill('clay'),
-    ...Array<Terrain>(4).fill('fiber'),
-    ...Array<Terrain>(4).fill('grain'),
-    ...Array<Terrain>(3).fill('iron'),
-    'wasteland',
-  ];
-  return {
-    tiles,
-    numbers: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12],
-    harbors: ['any', 'any', 'any', 'any', 'timber', 'clay', 'fiber', 'grain', 'iron'],
-    maxRadius: 3,
-  };
+export interface CellSpec {
+  q: number;
+  r: number;
+  kind: HexKind;
+  /** Land only. */
+  terrain: Terrain | null;
+  home: boolean;
+  /** Fog only: the terrain underneath, or null for open sea. */
+  hidden?: Terrain | null;
+}
+
+export interface BoardSpec {
+  map: MapId;
+  size: MapSize;
+  seafaring: boolean;
+  cells: CellSpec[];
+  harbors: HarborType[];
+}
+
+/** A finished island, plus what lies under its fog (kept by the rules engine, never sent to players). */
+export interface MapBuild {
+  board: Board;
+  fog: Map<number, FogTile>;
+}
+
+const BASE_TERRAINS: Terrain[] = [
+  ...Array<Terrain>(4).fill('timber'),
+  ...Array<Terrain>(3).fill('clay'),
+  ...Array<Terrain>(4).fill('fiber'),
+  ...Array<Terrain>(4).fill('grain'),
+  ...Array<Terrain>(3).fill('iron'),
+];
+const EXTRA_TERRAINS: Terrain[] = ['timber', 'grain', 'fiber', 'clay', 'iron'];
+
+/** `n` producing terrains in the usual proportions, shuffled. */
+export function terrainMix(n: number, rng: Rng): Terrain[] {
+  const out: Terrain[] = [];
+  while (out.length + BASE_TERRAINS.length <= n) out.push(...BASE_TERRAINS);
+  for (let i = 0; out.length < n; i++) out.push(EXTRA_TERRAINS[i % EXTRA_TERRAINS.length]);
+  return shuffle(out, rng);
+}
+
+const BASE_NUMBERS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+/** The same tokens, most useful first: smaller boards drop the long shots. */
+const NUMBERS_BY_VALUE = [6, 8, 5, 9, 4, 10, 3, 11, 5, 9, 4, 10, 6, 8, 3, 11, 2, 12];
+
+/** `n` number tokens: whole standard sets, then the most useful of another. */
+export function numberTokens(n: number): number[] {
+  const out: number[] = [];
+  while (out.length + BASE_NUMBERS.length <= n) out.push(...BASE_NUMBERS);
+  return [...out, ...NUMBERS_BY_VALUE.slice(0, n - out.length)];
+}
+
+export function harborTypes(size: MapSize): HarborType[] {
+  const specific: HarborType[] = ['timber', 'clay', 'fiber', 'grain', 'iron'];
+  if (size === 'standard') return [...Array<HarborType>(4).fill('any'), ...specific];
+  if (size === 'large') return [...Array<HarborType>(5).fill('any'), ...specific, 'fiber'];
+  return [...Array<HarborType>(6).fill('any'), ...specific, 'fiber', 'grain'];
 }
 
 /**
- * Grows an island outward from the centre. Cells touching more land are much
- * more likely to be picked, so islands come out compact but irregular.
+ * Grows a blob of `count` cells from `start`. Cells touching more of the blob
+ * are much more likely to be picked, so shapes come out compact but irregular.
+ * Returns fewer cells if `allowed` runs out of room.
  */
-function growIsland(count: number, maxRadius: number, rng: Rng): Array<[number, number]> {
-  const land = new Map<string, [number, number]>([[cellKey(0, 0), [0, 0]]]);
-  while (land.size < count) {
+export function growBlob(start: readonly [number, number], count: number, allowed: (q: number, r: number) => boolean, rng: Rng): Array<[number, number]> {
+  const blob = new Map<string, [number, number]>([[cellKey(start[0], start[1]), [start[0], start[1]]]]);
+  while (blob.size < count) {
     const cand = new Map<string, { q: number; r: number; w: number }>();
-    for (const [q, r] of land.values()) {
+    for (const [q, r] of blob.values()) {
       for (const [dq, dr] of HEX_DIRS) {
         const nq = q + dq;
         const nr = r + dr;
         const k = cellKey(nq, nr);
-        if (land.has(k) || cand.has(k) || axialDist(nq, nr) > maxRadius) continue;
+        if (blob.has(k) || cand.has(k) || !allowed(nq, nr)) continue;
         let n = 0;
-        for (const [eq, er] of HEX_DIRS) if (land.has(cellKey(nq + eq, nr + er))) n++;
+        for (const [eq, er] of HEX_DIRS) if (blob.has(cellKey(nq + eq, nr + er))) n++;
         cand.set(k, { q: nq, r: nr, w: n * n * n });
       }
     }
     const list = [...cand.values()];
+    if (!list.length) break;
     const total = list.reduce((s, c) => s + c.w, 0);
     let roll = rng() * total;
     let chosen = list[list.length - 1];
@@ -82,47 +126,72 @@ function growIsland(count: number, maxRadius: number, rng: Rng): Array<[number, 
         break;
       }
     }
-    land.set(cellKey(chosen.q, chosen.r), [chosen.q, chosen.r]);
+    blob.set(cellKey(chosen.q, chosen.r), [chosen.q, chosen.r]);
   }
-  return [...land.values()];
+  return [...blob.values()];
 }
 
-function assignNumbers(hexes: Hex[], numbers: number[], rng: Rng): void {
-  const byCell = new Map(hexes.map((h) => [cellKey(h.q, h.r), h]));
-  const neighbors = hexes.map((h) =>
-    HEX_DIRS.map(([dq, dr]) => byCell.get(cellKey(h.q + dq, h.r + dr))).filter((n): n is Hex => !!n),
-  );
-  const producing = hexes.filter((h) => h.terrain !== 'wasteland');
-  const hot = (n: number | null) => n === 6 || n === 8;
+/**
+ * Puts a number on every producing tile (fog included), keeping 6s and 8s
+ * apart and avoiding equal numbers side by side.
+ */
+function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
+  const terrainOf = (c: CellSpec) => (c.kind === 'fog' ? c.hidden ?? null : c.terrain);
+  const producing = cells.flatMap((c, i) => (terrainOf(c) && terrainOf(c) !== 'wasteland' ? [i] : []));
+  const at = new Map(cells.map((c, i) => [cellKey(c.q, c.r), i]));
+  const near = cells.map((c) => HEX_DIRS.flatMap(([dq, dr]) => at.get(cellKey(c.q + dq, c.r + dr)) ?? []));
+  const tokens = numberTokens(producing.length);
+  const isHot = (n: number | null) => n === 6 || n === 8;
 
-  for (let attempt = 0; attempt < 2000; attempt++) {
-    const nums = shuffle([...numbers], rng);
-    producing.forEach((h, i) => (h.number = nums[i]));
-    const ok = hexes.every((h, i) =>
-      neighbors[i].every((n) => !(h.number !== null && n.number === h.number) && !(hot(h.number) && hot(n.number))),
-    );
-    if (ok) return;
+  let best: (number | null)[] = cells.map(() => null);
+  let bestBad = Infinity;
+  for (let attempt = 0; attempt < 400 && bestBad > 0; attempt++) {
+    const nums: (number | null)[] = cells.map(() => null);
+    const order = shuffle([...producing], rng);
+    const free = new Set(order);
+    // Hot numbers first, each on a tile with no hot neighbour if one is left.
+    for (const t of tokens.filter(isHot)) {
+      const pick = order.find((i) => free.has(i) && !near[i].some((j) => isHot(nums[j]))) ?? order.find((i) => free.has(i))!;
+      nums[pick] = t;
+      free.delete(pick);
+    }
+    const rest = shuffle(tokens.filter((t) => !isHot(t)), rng);
+    for (const i of order) if (free.has(i)) nums[i] = rest.pop()!;
+
+    let bad = 0;
+    for (const i of producing) {
+      for (const j of near[i]) {
+        if (j < i || nums[j] === null) continue;
+        if (nums[i] === nums[j] || (isHot(nums[i]) && isHot(nums[j]))) bad++;
+      }
+    }
+    if (bad < bestBad) {
+      bestBad = bad;
+      best = nums;
+    }
   }
+  return best;
 }
 
-export function generateBoard(rng: Rng, cfg: BoardConfig = standardConfig()): Board {
-  if (cfg.numbers.length !== cfg.tiles.filter((t) => t !== 'wasteland').length) {
-    throw new Error('Board config: one number token is needed per producing tile');
-  }
-  const cells = growIsland(cfg.tiles.length, cfg.maxRadius, rng);
-  const terrains = shuffle([...cfg.tiles], rng);
-
-  const hexes: Hex[] = cells.map(([q, r], id) => ({
+/** Turns a list of cells into a playable board: numbers, corners, edges, harbors. */
+export function assembleBoard(spec: BoardSpec, rng: Rng): MapBuild {
+  const numbers = placeNumbers(spec.cells, rng);
+  const hexes: Hex[] = spec.cells.map((c, id) => ({
     id,
-    q,
-    r,
-    ...hexToPixel(q, r),
-    terrain: terrains[id],
-    number: null,
+    q: c.q,
+    r: c.r,
+    ...hexToPixel(c.q, c.r),
+    kind: c.kind,
+    terrain: c.kind === 'land' ? c.terrain : null,
+    number: c.kind === 'land' ? numbers[id] : null,
+    home: c.home,
     vertices: [],
     edges: [],
   }));
-  assignNumbers(hexes, cfg.numbers, rng);
+  const fog = new Map<number, FogTile>();
+  spec.cells.forEach((c, id) => {
+    if (c.kind === 'fog') fog.set(id, { terrain: c.hidden ?? null, number: numbers[id] });
+  });
 
   // Corners shared by neighbouring hexes collapse into one vertex.
   const vertices: Vertex[] = [];
@@ -164,34 +233,44 @@ export function generateBoard(rng: Rng, cfg: BoardConfig = standardConfig()): Bo
     }
   }
 
-  const landKeys = new Set(hexes.map((h) => cellKey(h.q, h.r)));
-  const seaKeys = new Set<string>();
+  // A ring of decorative water around everything.
+  const keys = new Set(hexes.map((h) => cellKey(h.q, h.r)));
+  const ring = new Set<string>();
   const sea: SeaCell[] = [];
   for (const h of hexes) {
     for (const [dq, dr] of HEX_DIRS) {
       const q = h.q + dq;
       const r = h.r + dr;
       const k = cellKey(q, r);
-      if (landKeys.has(k) || seaKeys.has(k)) continue;
-      seaKeys.add(k);
+      if (keys.has(k) || ring.has(k)) continue;
+      ring.add(k);
       sea.push({ q, r, ...hexToPixel(q, r) });
     }
   }
 
-  const harbors = placeHarbors(hexes, vertices, edges, cfg.harbors, rng);
-  return { hexes, vertices, edges, harbors, sea };
+  const harbors = placeHarbors(hexes, vertices, edges, spec.harbors, rng);
+  const id = Math.random().toString(36).slice(2, 10);
+  return { board: { id, map: spec.map, size: spec.size, seafaring: spec.seafaring, hexes, vertices, edges, harbors, sea }, fog };
 }
 
+/** Spreads harbors evenly around the visible coastline (never next to fog, which would give away what is under it). */
 function placeHarbors(hexes: Hex[], vertices: Vertex[], edges: Edge[], types: HarborType[], rng: Rng): Harbor[] {
-  const cx = hexes.reduce((s, h) => s + h.x, 0) / hexes.length;
-  const cy = hexes.reduce((s, h) => s + h.y, 0) / hexes.length;
+  const land = hexes.filter((h) => h.kind === 'land');
+  const cx = land.reduce((s, h) => s + h.x, 0) / land.length;
+  const cy = land.reduce((s, h) => s + h.y, 0) / land.length;
   const mid = (e: Edge) => ({ x: (vertices[e.a].x + vertices[e.b].x) / 2, y: (vertices[e.a].y + vertices[e.b].y) / 2 });
+  const nearFog = (e: Edge) => [e.a, e.b].some((v) => vertices[v].hexes.some((h) => hexes[h].kind === 'fog'));
+  const isCoast = (e: Edge) => {
+    const kinds = e.hexes.map((h) => hexes[h].kind);
+    return kinds.filter((k) => k === 'land').length === 1 && kinds.every((k) => k !== 'fog') && !nearFog(e);
+  };
 
   const coastal = edges
-    .filter((e) => e.hexes.length === 1)
+    .filter(isCoast)
     .map((e) => ({ e, angle: Math.atan2(mid(e).y - cy, mid(e).x - cx) }))
     .sort((a, b) => a.angle - b.angle)
     .map((c) => c.e);
+  if (!coastal.length) return [];
 
   const n = Math.min(types.length, Math.floor(coastal.length / 3));
   const step = coastal.length / n;
@@ -228,9 +307,9 @@ function placeHarbors(hexes: Hex[], vertices: Vertex[], edges: Edge[], types: Ha
     vertices[e.a].harbor = type;
     vertices[e.b].harbor = type;
     const m = mid(e);
-    const land = hexes[e.hexes[0]];
-    const dx = m.x - land.x;
-    const dy = m.y - land.y;
+    const shore = hexes[e.hexes.find((h) => hexes[h].kind === 'land')!];
+    const dx = m.x - shore.x;
+    const dy = m.y - shore.y;
     const len = Math.hypot(dx, dy);
     return { edge: e.id, type, x: m.x + (dx / len) * 0.62, y: m.y + (dy / len) * 0.62 };
   });
