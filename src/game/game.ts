@@ -1,15 +1,17 @@
 import { assembleBoard, type FogTile } from './board';
+import { describeRes, logTextEn } from './log-text';
 import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
 import { makeRng, randInt, shuffle, type Rng } from './rng';
 import {
   CARD_INFO,
   COSTS,
   DEFAULT_RULES,
+  RAID,
   RESOURCES,
   RESOURCE_INFO,
-  TERRAIN_INFO,
   cleanRules,
   emptyRes,
+  emptyStats,
   isResource,
   type Action,
   type Board,
@@ -20,15 +22,20 @@ import {
   type FogReveal,
   type GameOptions,
   type GameRules,
+  type Guard,
   type LogEntry,
   type LogKind,
+  type LogParams,
   type Phase,
   type Player,
+  type PlayerStats,
   type Resource,
   type ResourceMap,
   type Snapshot,
   type TradeOffer,
 } from './types';
+
+export { describeRes };
 
 export const LONGEST_ROAD_MIN = 5;
 export const WARDEN_MIN = 3;
@@ -69,8 +76,26 @@ function buildDeck(players: number, targetVp: number): CardType[] {
 
 export class GameError extends Error {}
 
-/** What anyone may do at any time in Rush mode. */
-const RUSH_ACTIONS = new Set<Action['type']>(['buildRoad', 'buildShip', 'buildOutpost', 'buildStronghold', 'buyCard', 'bankTrade']);
+/** What anyone may do at any time in Rush mode (each action still checks the details). */
+const RUSH_ACTIONS = new Set<Action['type']>([
+  'buildRoad',
+  'buildShip',
+  'buildOutpost',
+  'buildStronghold',
+  'buyCard',
+  'bankTrade',
+  'offerTrade',
+  'confirmTrade',
+  'cancelTrade',
+  'playCard',
+  'recruitGuard',
+  'promoteGuard',
+  'activateGuard',
+  'buildPalisade',
+]);
+
+/** Development cards a Rush-mode player may play outside their own turn. */
+const OFF_TURN_CARDS = new Set<CardType>(['windfall', 'embargo']);
 
 function check(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new GameError(msg);
@@ -84,10 +109,8 @@ export const handSize = (p: Player) => p.handCount ?? resCount(p.hand);
 /** Development cards a player holds, even when the cards themselves are hidden from this viewer. */
 export const cardTotal = (p: Player) => p.cardCount ?? p.cards.length + p.freshCards.length;
 
-export function describeRes(m: Partial<ResourceMap>): string {
-  const parts = RESOURCES.filter((r) => (m[r] ?? 0) > 0).map((r) => `${m[r]} ${RESOURCE_INFO[r].icon}`);
-  return parts.length ? parts.join(' ') : 'nothing';
-}
+/** Landmark cards a player holds (hidden VP), as far as this viewer can see. */
+export const landmarks = (p: Player) => [...p.cards, ...p.freshCards].filter((c) => c === 'landmark').length;
 
 /** Turns an explored fog tile into what was under it. */
 function revealOnBoard(board: Board, r: FogReveal): void {
@@ -152,12 +175,21 @@ export class Game {
   buildings: (Building | null)[];
   roads: (number | null)[];
   ships: (number | null)[];
+  /** Guards & Raiders: guards on corners, and palisades around strongholds. */
+  guards: (Guard | null)[];
+  palisades: boolean[];
+  /** Guards & Raiders: how close the raider fleet is (it strikes at RAID.track). */
+  raidTrack = 0;
+  /** The last event die: true when it showed a ship. Null before the first roll, or without raiders. */
+  eventShip: boolean | null = null;
   revealed: FogReveal[] = [];
   storm: number;
   /** The sea robber: blocks new ships on its tile's edges. Null until first summoned. */
   maelstrom: number | null = null;
   /** Which robber moved last, so steals come from the right neighbours. */
   raider: 'storm' | 'maelstrom' = 'storm';
+  /** A guard is chasing the Storm: it must move to another land tile. */
+  chasing = false;
   phase: Phase = 'setup';
   current: number;
   turn = 0;
@@ -171,6 +203,8 @@ export class Game {
   lastRoller: number | null = null;
   hasRolled = false;
   cardPlayed = false;
+  /** Rush mode: players who have played a development card outside their turn during this one. */
+  offTurnPlayed: number[] = [];
   pendingDiscard: number[];
   freeRoads = 0;
   deck: CardType[];
@@ -182,8 +216,9 @@ export class Game {
   rollCounts: number[] = Array(13).fill(0);
   /** Resources each player received from the most recent roll. */
   lastGains: ResourceMap[];
-  /** An open offer from the current player to everyone else. */
+  /** An open offer from one player to everyone else. */
   tradeOffer: TradeOffer | null = null;
+  stats: PlayerStats[];
 
   private rng: Rng;
   private listeners = new Set<() => void>();
@@ -229,6 +264,7 @@ export class Game {
     }
 
     const pieces = pieceCounts(this.rules.targetVp);
+    const raiders = this.rules.raiders;
     this.players = opts.players.map((p, id) => ({
       id,
       name: p.name,
@@ -242,18 +278,24 @@ export class Game {
       shipsLeft: this.board.seafaring ? pieces.ships : 0,
       outpostsLeft: pieces.outposts,
       strongholdsLeft: pieces.strongholds,
+      guardsLeft: raiders ? RAID.guards : 0,
+      palisadesLeft: raiders ? RAID.palisades : 0,
+      defender: 0,
       longestRoad: 0,
       homeHexes: [],
       landfalls: [],
       goldOwed: 0,
     }));
     this.buildings = Array(this.board.vertices.length).fill(null);
+    this.guards = Array(this.board.vertices.length).fill(null);
+    this.palisades = Array(this.board.vertices.length).fill(false);
     this.roads = Array(this.board.edges.length).fill(null);
     this.ships = Array(this.board.edges.length).fill(null);
     const land = this.board.hexes.filter((h) => h.kind === 'land');
     this.storm = (land.find((h) => h.terrain === 'wasteland') ?? land[0]).id;
     this.pendingDiscard = Array(n).fill(0);
     this.lastGains = this.players.map(() => emptyRes());
+    this.stats = this.players.map(() => emptyStats());
     this.deck = shuffle(buildDeck(n, this.rules.targetVp), this.rng);
     this.bankStart = bankSize(n, this.rules.targetVp);
     this.bank = { timber: this.bankStart, clay: this.bankStart, fiber: this.bankStart, grain: this.bankStart, iron: this.bankStart };
@@ -262,7 +304,7 @@ export class Game {
     const order = Array.from({ length: n }, (_, i) => (first + i) % n);
     this.setupOrder = [...order, ...[...order].reverse()];
     this.current = this.setupOrder[0];
-    this.addLog(`${this.players[first].name} places first.`, 'info');
+    this.addLog('info', 'placesFirst', { name: this.players[first].name });
   }
 
   get targetVp(): number {
@@ -284,14 +326,14 @@ export class Game {
     for (const fn of this.listeners) fn();
   }
 
-  private addLog(text: string, kind: LogKind, player?: number): void {
-    this.log.push({ id: ++this.logSeq, text, kind, player });
+  private addLog(kind: LogKind, k: string, p: LogParams = {}, player?: number): void {
+    this.log.push({ id: ++this.logSeq, text: logTextEn(k, p), kind, player, k, p });
     if (this.log.length > 300) this.log.shift();
   }
 
   /** Adds a line to the game log from outside the rules (for example, a player disconnecting). */
-  announce(text: string, player?: number): void {
-    this.addLog(text, 'info', player);
+  announce(k: string, p: LogParams = {}, player?: number): void {
+    this.addLog('info', k, p, player);
     this.emit();
   }
 
@@ -316,10 +358,15 @@ export class Game {
       buildings: this.buildings,
       roads: this.roads,
       ships: this.ships,
+      guards: this.guards,
+      palisades: this.palisades,
+      raidTrack: this.raidTrack,
+      eventShip: this.eventShip,
       revealed: this.revealed,
       storm: this.storm,
       maelstrom: this.maelstrom,
       raider: this.raider,
+      chasing: this.chasing,
       phase: this.phase,
       current: this.current,
       turn: this.turn,
@@ -331,6 +378,7 @@ export class Game {
       lastRoller: this.lastRoller,
       hasRolled: this.hasRolled,
       cardPlayed: this.cardPlayed,
+      offTurnPlayed: this.offTurnPlayed,
       pendingDiscard: this.pendingDiscard,
       freeRoads: this.freeRoads,
       deckCount: this.deckSize,
@@ -342,6 +390,7 @@ export class Game {
       rollCounts: this.rollCounts,
       lastGains: this.lastGains,
       tradeOffer: this.tradeOffer,
+      stats: this.stats,
     };
   }
 
@@ -352,11 +401,16 @@ export class Game {
     this.buildings = s.buildings;
     this.roads = s.roads;
     this.ships = s.ships;
+    this.guards = s.guards ?? this.guards;
+    this.palisades = s.palisades ?? this.palisades;
+    this.raidTrack = s.raidTrack ?? 0;
+    this.eventShip = s.eventShip ?? null;
     for (const r of s.revealed) revealOnBoard(this.board, r);
     this.revealed = s.revealed;
     this.storm = s.storm;
     this.maelstrom = s.maelstrom;
     this.raider = s.raider;
+    this.chasing = s.chasing ?? false;
     this.phase = s.phase;
     this.current = s.current;
     this.turn = s.turn;
@@ -368,6 +422,7 @@ export class Game {
     this.lastRoller = s.lastRoller;
     this.hasRolled = s.hasRolled;
     this.cardPlayed = s.cardPlayed;
+    this.offTurnPlayed = s.offTurnPlayed ?? [];
     this.pendingDiscard = s.pendingDiscard;
     this.freeRoads = s.freeRoads;
     this.deck = [];
@@ -380,6 +435,7 @@ export class Game {
     this.rollCounts = s.rollCounts;
     this.lastGains = s.lastGains;
     this.tradeOffer = s.tradeOffer;
+    this.stats = s.stats ?? this.stats;
     this.emit();
   }
 
@@ -403,9 +459,10 @@ export class Game {
     if (!anyTime && !rush) check(pid === this.current, 'Wait for your turn');
     const { vertices, edges, hexes } = this.board;
     const n = this.players.length;
+    const corner = (v: unknown) => indexArg(v, vertices.length, 'corner');
     switch (a.type) {
       case 'placeSetupOutpost':
-        return this.placeSetupOutpost(indexArg(a.vertex, vertices.length, 'corner'));
+        return this.placeSetupOutpost(corner(a.vertex));
       case 'placeSetupRoad':
         return this.placeSetupRoad(indexArg(a.edge, edges.length, 'edge'));
       case 'roll':
@@ -422,26 +479,36 @@ export class Game {
       case 'buildShip':
         return this.buildShip(indexArg(a.edge, edges.length, 'edge'), pid);
       case 'buildOutpost':
-        return this.buildOutpost(indexArg(a.vertex, vertices.length, 'corner'), pid);
+        return this.buildOutpost(corner(a.vertex), pid);
       case 'buildStronghold':
-        return this.buildStronghold(indexArg(a.vertex, vertices.length, 'corner'), pid);
+        return this.buildStronghold(corner(a.vertex), pid);
       case 'buyCard':
         this.buyCard(pid);
         return;
       case 'takeGold':
         return this.takeGold(pid, resMapArg(a.resources));
       case 'playCard':
-        return this.playCard(cardArg(a.card), paramsArg(a.params));
+        return this.playCard(cardArg(a.card), paramsArg(a.params), pid);
       case 'bankTrade':
         return this.bankTrade(resArg(a.give), resArg(a.get), pid);
       case 'offerTrade':
-        return this.offerTrade(resMapArg(a.give), resMapArg(a.get));
+        return this.offerTrade(resMapArg(a.give), resMapArg(a.get), pid);
       case 'respondTrade':
         return this.respondTrade(pid, a.accept === true);
       case 'confirmTrade':
-        return this.confirmTrade(indexArg(a.with, n, 'player'));
+        return this.confirmTrade(indexArg(a.with, n, 'player'), pid);
       case 'cancelTrade':
-        return this.cancelTrade();
+        return this.cancelTrade(pid);
+      case 'recruitGuard':
+        return this.recruitGuard(corner(a.vertex), pid);
+      case 'promoteGuard':
+        return this.promoteGuard(corner(a.vertex), pid);
+      case 'activateGuard':
+        return this.activateGuard(corner(a.vertex), pid);
+      case 'chaseStorm':
+        return this.chaseStorm(corner(a.vertex));
+      case 'buildPalisade':
+        return this.buildPalisade(corner(a.vertex), pid);
       case 'endTurn':
         return this.endTurn();
       default:
@@ -464,13 +531,34 @@ export class Game {
     for (const b of this.buildings) if (b && b.owner === pid) vp += b.type === 'stronghold' ? 2 : 1;
     if (this.longestRoadHolder === pid) vp += 2;
     if (this.wardenHolder === pid) vp += 2;
-    return vp + this.players[pid].landfalls.length;
+    const p = this.players[pid];
+    return vp + p.landfalls.length + p.defender;
   }
 
   vp(pid: number): number {
+    return this.publicVp(pid) + landmarks(this.players[pid]);
+  }
+
+  /** The parts of a player's score, for the table at the end. */
+  vpBreakdown(pid: number) {
+    let outposts = 0;
+    let strongholds = 0;
+    for (const b of this.buildings) {
+      if (!b || b.owner !== pid) continue;
+      if (b.type === 'stronghold') strongholds += 2;
+      else outposts += 1;
+    }
     const p = this.players[pid];
-    const landmarks = [...p.cards, ...p.freshCards].filter((c) => c === 'landmark').length;
-    return this.publicVp(pid) + landmarks;
+    return {
+      outposts,
+      strongholds,
+      landmarks: landmarks(p),
+      longestRoad: this.longestRoadHolder === pid ? 2 : 0,
+      warden: this.wardenHolder === pid ? 2 : 0,
+      landfalls: p.landfalls.length,
+      defender: p.defender,
+      total: this.vp(pid),
+    };
   }
 
   /**
@@ -483,10 +571,29 @@ export class Game {
     return this.rules.rushMode && (this.phase === 'roll' || this.phase === 'main' || this.phase === 'trailblazer');
   }
 
+  /** Can deals between players happen now? On the current player's turn after the roll, or any time in Rush mode. */
+  tradeOpen(): boolean {
+    return this.phase === 'main' || (this.rules.rushMode && (this.phase === 'roll' || this.phase === 'trailblazer'));
+  }
+
+  /** May this player propose a deal to the others right now? */
+  mayOffer(pid: number): boolean {
+    return this.mayBuild(pid);
+  }
+
   canAfford(pid: number, kind: BuildKind): boolean {
     const hand = this.players[pid].hand;
     const cost = COSTS[kind];
     return RESOURCES.every((r) => hand[r] >= (cost[r] ?? 0));
+  }
+
+  /** How many cards this player may hold when a 7 is rolled without losing half. */
+  discardLimitFor(pid: number): number {
+    let walls = 0;
+    this.palisades.forEach((w, v) => {
+      if (w && this.buildings[v]?.owner === pid) walls++;
+    });
+    return this.rules.discardLimit + walls * RAID.palisadeLimit;
   }
 
   private isLand(h: number): boolean {
@@ -511,9 +618,16 @@ export class Game {
     return this.roads[e] !== null || this.ships[e] !== null;
   }
 
-  /** A land corner with no building on it or next to it. */
+  /** Does something of another player's (a building or a guard) stand on this corner? */
+  private blockedFor(pid: number, v: number): boolean {
+    const b = this.buildings[v];
+    const g = this.guards[v];
+    return (!!b && b.owner !== pid) || (!!g && g.owner !== pid);
+  }
+
+  /** A land corner with no building or guard on it, and no building next to it. */
   isOpenCorner(v: number): boolean {
-    if (this.buildings[v] || !this.vertexOnLand(v)) return false;
+    if (this.buildings[v] || this.guards[v] || !this.vertexOnLand(v)) return false;
     return this.board.vertices[v].neighbors.every((n) => !this.buildings[n]);
   }
 
@@ -524,10 +638,15 @@ export class Game {
     return (home.length ? home : open).map((v) => v.id);
   }
 
+  /** Does one of this player's roads or ships end at this corner? */
+  private reaches(pid: number, v: number): boolean {
+    return this.board.vertices[v].edges.some((e) => this.roads[e] === pid || this.ships[e] === pid);
+  }
+
   canPlaceOutpost(pid: number, v: number, setup = this.phase === 'setup'): boolean {
     if (setup) return this.setupSpots().includes(v);
     if (!this.isOpenCorner(v)) return false;
-    return this.board.vertices[v].edges.some((e) => this.roads[e] === pid || this.ships[e] === pid);
+    return this.reaches(pid, v);
   }
 
   canPlaceRoad(pid: number, e: number): boolean {
@@ -537,7 +656,7 @@ export class Game {
     for (const v of [edge.a, edge.b]) {
       const b = this.buildings[v];
       if (b && b.owner === pid) return true;
-      if (b && b.owner !== pid) continue; // an opponent's building cuts the path
+      if (this.blockedFor(pid, v)) continue; // an opponent's building or guard cuts the path
       if (this.board.vertices[v].edges.some((o) => o !== e && this.roads[o] === pid)) return true;
     }
     return false;
@@ -551,7 +670,7 @@ export class Game {
     for (const v of [edge.a, edge.b]) {
       const b = this.buildings[v];
       if (b && b.owner === pid) return true;
-      if (b && b.owner !== pid) continue;
+      if (this.blockedFor(pid, v)) continue;
       if (this.board.vertices[v].edges.some((o) => o !== e && this.ships[o] === pid)) return true;
     }
     return false;
@@ -576,6 +695,52 @@ export class Game {
   validStrongholdSpots(pid: number): number[] {
     if (this.players[pid].strongholdsLeft <= 0) return [];
     return this.buildings.flatMap((b, v) => (b && b.owner === pid && b.type === 'outpost' ? [v] : []));
+  }
+
+  // ------------------------------------------------- Guards & Raiders queries
+
+  /** Free land corners at the end of this player's roads or ships. */
+  validGuardSpots(pid: number): number[] {
+    if (!this.rules.raiders || this.players[pid].guardsLeft <= 0) return [];
+    return this.board.vertices
+      .filter((v) => !this.buildings[v.id] && !this.guards[v.id] && this.vertexOnLand(v.id) && this.reaches(pid, v.id))
+      .map((v) => v.id);
+  }
+
+  /** The highest rank this player's guards can reach: 3 needs a stronghold. */
+  maxGuardRank(pid: number): number {
+    return this.buildings.some((b) => b?.owner === pid && b.type === 'stronghold') ? 3 : 2;
+  }
+
+  validPromoteSpots(pid: number): number[] {
+    const max = this.maxGuardRank(pid);
+    return this.guards.flatMap((g, v) => (g && g.owner === pid && g.rank < max ? [v] : []));
+  }
+
+  validActivateSpots(pid: number): number[] {
+    return this.guards.flatMap((g, v) => (g && g.owner === pid && !g.active ? [v] : []));
+  }
+
+  /** Active guards of the current player standing next to the Storm. */
+  validChaseSpots(pid: number): number[] {
+    if (pid !== this.current || this.phase !== 'main') return [];
+    const near = new Set(this.board.hexes[this.storm].vertices);
+    return this.guards.flatMap((g, v) => (g && g.owner === pid && g.active && near.has(v) ? [v] : []));
+  }
+
+  validPalisadeSpots(pid: number): number[] {
+    if (!this.rules.raiders || this.players[pid].palisadesLeft <= 0) return [];
+    return this.buildings.flatMap((b, v) => (b && b.owner === pid && b.type === 'stronghold' && !this.palisades[v] ? [v] : []));
+  }
+
+  /** The raiders' strength: one for every stronghold on the board. */
+  raidStrength(): number {
+    return this.buildings.filter((b) => b?.type === 'stronghold').length;
+  }
+
+  /** A player's defence: the ranks of their active guards. */
+  defenseOf(pid: number): number {
+    return this.guards.reduce((s, g) => s + (g && g.owner === pid && g.active ? g.rank : 0), 0);
   }
 
   tradeRatio(pid: number, res: Resource): number {
@@ -603,9 +768,9 @@ export class Game {
     return (allowed.length ? allowed : land).map((h) => h.id);
   }
 
-  /** Open-sea tiles the Maelstrom may move to (sea maps only). */
+  /** Open-sea tiles the Maelstrom may move to (sea maps only, and not while a guard chases the Storm). */
   maelstromSpots(): number[] {
-    if (!this.board.seafaring) return [];
+    if (!this.board.seafaring || this.chasing) return [];
     const sea = this.board.hexes.filter((h) => h.kind === 'sea' && h.id !== this.maelstrom);
     const allowed = sea.filter((h) => !h.edges.some((e) => this.ships[e] !== null && this.sheltered(this.ships[e]!)));
     return (allowed.length ? allowed : sea).map((h) => h.id);
@@ -629,8 +794,13 @@ export class Game {
   }
 
   playableCards(pid: number): CardType[] {
-    if (pid !== this.current || this.cardPlayed) return [];
     const p = this.players[pid];
+    if (pid !== this.current) {
+      // Rush mode: Windfall and Embargo can be played at once, even off-turn (one card per turn).
+      if (!this.rules.rushMode || this.offTurnPlayed.includes(pid) || !this.mayBuild(pid)) return [];
+      return [...new Set(p.cards)].filter((c) => OFF_TURN_CARDS.has(c));
+    }
+    if (this.cardPlayed) return [];
     return [...new Set(p.cards)].filter((c) => {
       if (c === 'landmark') return false;
       if (c === 'scout') return this.phase === 'roll' || this.phase === 'main';
@@ -696,10 +866,11 @@ export class Game {
           p.hand[t]++;
         }
       }
-      this.addLog(`${p.name} founds a second outpost and collects ${describeRes(gained)}.`, 'build', p.id);
+      this.stats[p.id].received += resCount(gained);
+      this.addLog('build', 'setupOutpost2', { name: p.name, res: gained }, p.id);
       if (gold) this.owesGold(p, gold);
     } else {
-      this.addLog(`${p.name} founds an outpost.`, 'build', p.id);
+      this.addLog('build', 'outpost', { name: p.name }, p.id);
     }
     this.emit();
   }
@@ -720,7 +891,8 @@ export class Game {
       this.phase = 'roll';
       this.current = this.setupOrder[0];
       this.turn = 1;
-      this.addLog(`The island is settled. ${this.currentPlayer.name} rolls first.`, 'info');
+      this.addLog('info', 'settled', { name: this.currentPlayer.name });
+      if (this.rules.rushMode) this.roll();
     } else {
       this.current = this.setupOrder[this.setupIndex];
     }
@@ -748,18 +920,26 @@ export class Game {
     this.rollCounts[sum]++;
     this.lastGains = this.players.map(() => emptyRes());
     const p = this.currentPlayer;
+    this.stats[p.id].rolls++;
+    if (sum === 7) this.stats[p.id].sevens++;
+
+    if (this.rules.raiders) this.rollEventDie();
+    if ((this.phase as Phase) === 'over') {
+      this.emit();
+      return d;
+    }
 
     if (sum === 7) {
-      this.addLog(`${p.name} rolls 7. A Storm rolls in!`, 'storm', p.id);
+      this.addLog('storm', 'roll7', { name: p.name }, p.id);
       this.players.forEach((pl, i) => {
         const total = resCount(pl.hand);
-        this.pendingDiscard[i] = total > this.rules.discardLimit ? Math.floor(total / 2) : 0;
+        this.pendingDiscard[i] = total > this.discardLimitFor(i) ? Math.floor(total / 2) : 0;
       });
       this.phase = this.pendingDiscard.some((n) => n > 0) ? 'discard' : 'storm';
     } else {
       const lucky = this.luckyDoubles && d[0] === d[1];
-      this.addLog(`${p.name} rolls ${sum}${lucky ? ' (doubles)' : ''}.`, 'roll', p.id);
-      if (lucky) this.addLog(`Lucky doubles! Every tile showing ${sum} pays out twice.`, 'lucky');
+      this.addLog('roll', 'roll', { name: p.name, sum, doubles: lucky ? 1 : 0 }, p.id);
+      if (lucky) this.addLog('lucky', 'lucky', { sum });
       this.produce(sum, lucky ? 2 : 1);
       this.phase = 'main';
     }
@@ -787,7 +967,7 @@ export class Game {
       const owners = owed.flatMap((o, i) => (o[r] > 0 ? [i] : []));
       if (total > this.bank[r]) {
         if (owners.length > 1) {
-          this.addLog(`The bank is short of ${RESOURCE_INFO[r].label}, so nobody gets any.`, 'info');
+          this.addLog('info', 'bankShort', { res: r });
           continue;
         }
         owed[owners[0]][r] = this.bank[r];
@@ -795,13 +975,85 @@ export class Game {
       for (const i of owners) {
         this.players[i].hand[r] += owed[i][r];
         this.lastGains[i][r] += owed[i][r];
+        this.stats[i].produced[r] += owed[i][r];
         this.bank[r] -= owed[i][r];
       }
     }
     this.players.forEach((pl, i) => {
-      if (resCount(this.lastGains[i]) > 0) this.addLog(`${pl.name} collects ${describeRes(this.lastGains[i])}.`, 'roll', i);
+      if (resCount(this.lastGains[i]) > 0) this.addLog('roll', 'collects', { name: pl.name, res: { ...this.lastGains[i] } }, i);
       if (gold[i]) this.owesGold(pl, gold[i]);
     });
+  }
+
+  // --------------------------------------------------------------- raiders
+
+  /** Guards & Raiders: the event die rolls with the dice; ship faces bring the fleet closer. */
+  private rollEventDie(): void {
+    const ship = randInt(this.rng, 6) < RAID.shipFaces;
+    this.eventShip = ship;
+    if (!ship) return;
+    this.raidTrack++;
+    if (this.raidTrack < RAID.track) {
+      this.addLog('raid', 'raidNear', { track: this.raidTrack, max: RAID.track });
+      return;
+    }
+    this.resolveRaid();
+    this.raidTrack = 0;
+  }
+
+  private resolveRaid(): void {
+    const strength = this.raidStrength();
+    const defense = this.players.map((p) => this.defenseOf(p.id));
+    const total = defense.reduce((s, d) => s + d, 0);
+    if (strength === 0) {
+      this.addLog('raid', 'raidNothing');
+    } else if (total >= strength) {
+      this.addLog('raid', 'raidWon', { defense: total, strength });
+      const top = Math.max(...defense);
+      const leaders = this.players.filter((p) => defense[p.id] === top);
+      if (leaders.length === 1) {
+        const p = leaders[0];
+        p.defender++;
+        this.addLog('raid', 'defender', { name: p.name }, p.id);
+        if (this.rules.rushMode || p.id === this.current) this.checkWin(p.id);
+      } else {
+        for (const p of leaders) {
+          if (!this.deck.length) break;
+          const card = this.deck.pop()!;
+          (this.rules.rushMode ? p.cards : p.freshCards).push(card);
+          this.addLog('raid', 'defenderTie', { name: p.name }, p.id);
+        }
+      }
+    } else {
+      this.addLog('raid', 'raidLost', { defense: total, strength });
+      const owners = this.players.filter((p) => this.buildings.some((b) => b?.owner === p.id && b.type === 'stronghold'));
+      const weakest = Math.min(...owners.map((p) => defense[p.id]));
+      for (const p of owners.filter((o) => defense[o.id] === weakest)) this.sack(p);
+      this.updateLongestRoad();
+    }
+    for (const g of this.guards) if (g) g.active = false;
+  }
+
+  /** A raid hits this player: a palisade breaks if they have one, otherwise a stronghold falls. */
+  private sack(p: Player): void {
+    const walled = this.palisades.findIndex((w, v) => w && this.buildings[v]?.owner === p.id);
+    if (walled >= 0) {
+      this.palisades[walled] = false;
+      p.palisadesLeft++;
+      this.addLog('raid', 'palisadeLost', { name: p.name }, p.id);
+      return;
+    }
+    const v = this.buildings.findLastIndex((b) => b?.owner === p.id && b.type === 'stronghold');
+    if (v < 0) return;
+    p.strongholdsLeft++;
+    if (p.outpostsLeft > 0) {
+      p.outpostsLeft--;
+      this.buildings[v] = { owner: p.id, type: 'outpost' };
+      this.addLog('raid', 'sacked', { name: p.name }, p.id);
+    } else {
+      this.buildings[v] = null;
+      this.addLog('raid', 'razed', { name: p.name }, p.id);
+    }
   }
 
   // ------------------------------------------------------------------ gold
@@ -812,7 +1064,7 @@ export class Game {
 
   private owesGold(p: Player, n: number): void {
     p.goldOwed += n;
-    this.addLog(`${p.name} strikes gold: ${n} resource${n === 1 ? '' : 's'} of their choice.`, 'gold', p.id);
+    this.addLog('gold', 'gold', { name: p.name, n }, p.id);
   }
 
   /** A player picks the resources their gold pays: all they are owed, or as many as the bank still has. */
@@ -828,7 +1080,8 @@ export class Game {
       this.bank[r] -= res[r] ?? 0;
     }
     p.goldOwed = 0;
-    if (n) this.addLog(`${p.name} takes ${describeRes(res)} from the gold.`, 'gold', pid);
+    this.stats[pid].received += n;
+    if (n) this.addLog('gold', 'goldTake', { name: p.name, res: { ...res } }, pid);
     this.emit();
   }
 
@@ -858,7 +1111,8 @@ export class Game {
         this.bank[r] -= pick[r];
       }
       p.goldOwed = 0;
-      if (resCount(pick)) this.addLog(`${p.name}'s gold turns into ${describeRes(pick)}.`, 'gold', p.id);
+      this.stats[p.id].received += resCount(pick);
+      if (resCount(pick)) this.addLog('gold', 'goldAuto', { name: p.name, res: pick }, p.id);
     }
   }
 
@@ -871,7 +1125,8 @@ export class Game {
       p.hand[r] -= res[r] ?? 0;
       this.bank[r] += res[r] ?? 0;
     }
-    this.addLog(`${p.name} loses ${describeRes(res)} to the Storm.`, 'storm', pid);
+    this.stats[pid].discarded += resCount(res);
+    this.addLog('storm', 'discard', { name: p.name, res: { ...res } }, pid);
     this.pendingDiscard[pid] = 0;
     if (this.pendingDiscard.every((n) => n === 0)) this.phase = 'storm';
     this.emit();
@@ -882,16 +1137,18 @@ export class Game {
     check(this.phase === 'storm', 'You cannot move the Storm now');
     const h = this.board.hexes[hex];
     if (h.kind === 'sea') {
+      check(!this.chasing, 'Your guard chases the Storm: pick a land tile');
       check(this.maelstromSpots().includes(hex), this.board.seafaring ? 'Pick another sea tile for the Maelstrom' : 'There is no Maelstrom on this map');
       this.maelstrom = hex;
       this.raider = 'maelstrom';
-      this.addLog(`${this.currentPlayer.name} stirs up the Maelstrom at sea.`, 'storm', this.current);
+      this.addLog('storm', 'maelstrom', { name: this.currentPlayer.name }, this.current);
     } else {
       check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Storm spares players with 2 VP or less' : 'The Storm must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
-      this.addLog(`${this.currentPlayer.name} sends the Storm to ${h.number ?? (h.terrain === 'wasteland' ? 'the dunes' : 'a quiet tile')}.`, 'storm', this.current);
+      this.addLog('storm', 'stormTo', { name: this.currentPlayer.name, num: h.number ?? 0, dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.current);
     }
+    this.chasing = false;
     const targets = this.stealTargets();
     if (targets.length === 1) {
       this.doSteal(targets[0]);
@@ -918,7 +1175,10 @@ export class Game {
       const r = pool[randInt(this.rng, pool.length)];
       victim.hand[r]--;
       thief.hand[r]++;
-      this.addLog(`${thief.name} steals a card from ${victim.name}.`, 'storm', thief.id);
+      this.stats[thief.id].stolen++;
+      this.stats[thief.id].received++;
+      this.stats[target].lost++;
+      this.addLog('storm', 'steal', { name: thief.name, victim: victim.name }, thief.id);
     }
     this.phase = this.hasRolled ? 'main' : 'roll';
   }
@@ -947,7 +1207,8 @@ export class Game {
     if (!free) this.pay(p.id, 'road');
     this.roads[e] = p.id;
     p.roadsLeft--;
-    this.addLog(`${p.name} builds a road${free ? ' (Trailblazer)' : ''}.`, 'build', p.id);
+    this.stats[pid].built.road++;
+    this.addLog('build', 'road', { name: p.name, free: free ? 1 : 0 }, p.id);
     this.afterEdgeBuilt(e, free, p);
   }
 
@@ -961,7 +1222,8 @@ export class Game {
     if (!free) this.pay(p.id, 'ship');
     this.ships[e] = p.id;
     p.shipsLeft--;
-    this.addLog(`${p.name} builds a ship${free ? ' (Trailblazer)' : ''}.`, 'build', p.id);
+    this.stats[pid].built.ship++;
+    this.addLog('build', 'ship', { name: p.name, free: free ? 1 : 0 }, p.id);
     this.afterEdgeBuilt(e, free, p);
   }
 
@@ -994,16 +1256,17 @@ export class Game {
     revealOnBoard(this.board, r);
     const t = tile.terrain;
     if (!t) {
-      this.addLog(`${p.name} sails into the cloud and finds open sea.`, 'explore', p.id);
+      this.addLog('explore', 'exploreSea', { name: p.name }, p.id);
     } else if (t === 'gold') {
-      this.addLog(`${p.name} uncovers a ${TERRAIN_INFO.gold.label}!`, 'explore', p.id);
+      this.addLog('explore', 'exploreGold', { name: p.name }, p.id);
       if (this.bankTotal() > 0) this.owesGold(p, 1);
     } else if (isResource(t) && this.bank[t] > 0) {
       this.bank[t]--;
       p.hand[t]++;
-      this.addLog(`${p.name} uncovers ${TERRAIN_INFO[t].label} and takes 1 ${RESOURCE_INFO[t].icon}.`, 'explore', p.id);
+      this.stats[p.id].received++;
+      this.addLog('explore', 'exploreTake', { name: p.name, terrain: t }, p.id);
     } else {
-      this.addLog(`${p.name} uncovers ${TERRAIN_INFO[t].label}.`, 'explore', p.id);
+      this.addLog('explore', 'explore', { name: p.name, terrain: t }, p.id);
     }
   }
 
@@ -1016,10 +1279,11 @@ export class Game {
     const landfall = this.isLandfall(p.id, v);
     this.buildings[v] = { owner: p.id, type: 'outpost' };
     p.outpostsLeft--;
-    this.addLog(`${p.name} founds an outpost.`, 'build', p.id);
+    this.stats[pid].built.outpost++;
+    this.addLog('build', 'outpost', { name: p.name }, p.id);
     if (landfall) {
       p.landfalls.push(this.board.vertices[v].hexes.find((h) => this.isLand(h))!);
-      this.addLog(`${p.name} makes landfall on a new island (+1 VP).`, 'explore', p.id);
+      this.addLog('explore', 'landfall', { name: p.name }, p.id);
     }
     this.updateLongestRoad(); // a new outpost can cut an opponent's road
     this.checkWin(p.id);
@@ -1034,10 +1298,73 @@ export class Game {
     this.buildings[v] = { owner: p.id, type: 'stronghold' };
     p.strongholdsLeft--;
     p.outpostsLeft++;
-    this.addLog(`${p.name} raises a stronghold.`, 'build', p.id);
+    this.stats[pid].built.stronghold++;
+    this.addLog('build', 'stronghold', { name: p.name }, p.id);
     this.checkWin(p.id);
     this.emit();
   }
+
+  // ---------------------------------------------------------------- guards
+
+  recruitGuard(v: number, pid = this.current): void {
+    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.mayBuild(pid), 'You cannot build now');
+    check(this.players[pid].guardsLeft > 0, 'No guards left');
+    check(this.validGuardSpots(pid).includes(v), 'Guards need a free corner your road or ship reaches');
+    this.pay(pid, 'guard');
+    const p = this.players[pid];
+    this.guards[v] = { owner: pid, rank: 1, active: false };
+    p.guardsLeft--;
+    this.stats[pid].built.guard++;
+    this.addLog('build', 'guard', { name: p.name }, pid);
+    this.updateLongestRoad(); // a guard can cut an opponent's road
+    this.emit();
+  }
+
+  promoteGuard(v: number, pid = this.current): void {
+    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.mayBuild(pid), 'You cannot build now');
+    check(this.validPromoteSpots(pid).includes(v), this.guards[v]?.owner === pid && this.guards[v]!.rank === 2 ? 'Rank 3 guards need a stronghold' : 'Pick one of your guards below the top rank');
+    this.pay(pid, 'promote');
+    const g = this.guards[v]!;
+    g.rank++;
+    this.addLog('build', 'promote', { name: this.players[pid].name, rank: g.rank }, pid);
+    this.emit();
+  }
+
+  activateGuard(v: number, pid = this.current): void {
+    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.mayBuild(pid), 'You cannot build now');
+    check(this.validActivateSpots(pid).includes(v), 'Pick one of your guards that is not ready yet');
+    this.pay(pid, 'activate');
+    this.guards[v]!.active = true;
+    this.addLog('build', 'activate', { name: this.players[pid].name }, pid);
+    this.emit();
+  }
+
+  /** An active guard next to the Storm drives it off: the player moves it (and robs as usual); the guard stands down. */
+  chaseStorm(v: number): void {
+    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready guards next to the Storm');
+    this.guards[v]!.active = false;
+    this.chasing = true;
+    this.phase = 'storm';
+    this.addLog('storm', 'chase', { name: this.currentPlayer.name }, this.current);
+    this.emit();
+  }
+
+  buildPalisade(v: number, pid = this.current): void {
+    check(this.rules.raiders, 'Palisades are not in this game');
+    check(this.mayBuild(pid), 'You cannot build now');
+    check(this.validPalisadeSpots(pid).includes(v), 'Palisades go around one of your strongholds');
+    this.pay(pid, 'palisade');
+    this.palisades[v] = true;
+    this.players[pid].palisadesLeft--;
+    this.addLog('build', 'palisade', { name: this.players[pid].name }, pid);
+    this.emit();
+  }
+
+  // ----------------------------------------------------------------- cards
 
   buyCard(pid = this.current): CardType {
     check(this.mayBuild(pid), 'You cannot buy now');
@@ -1045,16 +1372,18 @@ export class Game {
     const p = this.players[pid];
     this.pay(p.id, 'card');
     const card = this.deck.pop()!;
-    p.freshCards.push(card);
-    this.addLog(`${p.name} buys a development card.`, 'card', p.id);
+    // In Rush mode a card can be played as soon as it is bought.
+    (this.rules.rushMode ? p.cards : p.freshCards).push(card);
+    this.stats[pid].cardsBought++;
+    this.addLog('card', 'buyCard', { name: p.name }, p.id);
     this.checkWin(p.id);
     this.emit();
     return card;
   }
 
-  playCard(type: CardType, params: CardParams = {}): void {
-    const p = this.currentPlayer;
-    check(this.playableCards(p.id).includes(type), `You cannot play ${CARD_INFO[type].label} now`);
+  playCard(type: CardType, params: CardParams = {}, pid = this.current): void {
+    const p = this.players[pid];
+    check(this.playableCards(pid).includes(type), `You cannot play ${CARD_INFO[type].label} now`);
     // Check the card's choices before spending it.
     if (type === 'windfall') {
       const picks = params.resources;
@@ -1066,13 +1395,14 @@ export class Game {
     if (type === 'embargo') check(params.resource, 'Choose a resource');
 
     p.cards.splice(p.cards.indexOf(type), 1);
-    this.cardPlayed = true;
-    const name = CARD_INFO[type].label;
+    if (pid === this.current) this.cardPlayed = true;
+    else this.offTurnPlayed.push(pid);
+    this.stats[pid].cardsPlayed++;
 
     switch (type) {
       case 'scout': {
         p.scoutsPlayed++;
-        this.addLog(`${p.name} plays ${name}.`, 'card', p.id);
+        this.addLog('card', 'play', { name: p.name, card: type }, p.id);
         this.updateWarden();
         this.phase = 'storm';
         break;
@@ -1084,13 +1414,14 @@ export class Game {
           this.bank[r] -= want[r];
           p.hand[r] += want[r];
         }
-        this.addLog(`${p.name} plays ${name} and takes ${describeRes(want)}.`, 'card', p.id);
+        this.stats[pid].received += 2;
+        this.addLog('card', 'windfall', { name: p.name, res: want }, p.id);
         break;
       }
       case 'trailblazer': {
         this.freeRoads = Math.min(2, p.roadsLeft + p.shipsLeft);
         this.phase = 'trailblazer';
-        this.addLog(`${p.name} plays ${name}.`, 'card', p.id);
+        this.addLog('card', 'play', { name: p.name, card: type }, p.id);
         break;
       }
       case 'embargo': {
@@ -1103,13 +1434,14 @@ export class Game {
           p.hand[r] += n;
           taken += n;
         }
-        this.addLog(`${p.name} plays ${name} on ${RESOURCE_INFO[r].label} and collects ${taken}.`, 'card', p.id);
+        this.stats[pid].received += taken;
+        this.addLog('card', 'embargo', { name: p.name, res: r, n: taken }, p.id);
         break;
       }
       case 'landmark':
         break;
     }
-    this.checkWin();
+    this.checkWin(pid);
     this.emit();
   }
 
@@ -1124,16 +1456,20 @@ export class Game {
     this.bank[give] += ratio;
     p.hand[get]++;
     this.bank[get]--;
-    this.addLog(`${p.name} trades ${ratio} ${RESOURCE_INFO[give].icon} for 1 ${RESOURCE_INFO[get].icon} at the ${ratio < 4 ? 'harbor' : 'bank'}.`, 'trade', p.id);
+    this.stats[pid].bankTrades++;
+    this.stats[pid].received++;
+    this.addLog('trade', 'bankTrade', { name: p.name, ratio, give, get }, p.id);
     this.emit();
   }
 
   // ---------------------------------------------------- trading with players
 
-  /** The current player offers a deal to everyone; others accept or decline, then the proposer picks a partner. */
-  offerTrade(give: Partial<ResourceMap>, get: Partial<ResourceMap>): void {
-    check(this.phase === 'main', 'You can only trade after rolling');
-    const p = this.currentPlayer;
+  /** A player offers a deal to everyone; others accept or decline, then the proposer picks a partner. */
+  offerTrade(give: Partial<ResourceMap>, get: Partial<ResourceMap>, pid = this.current): void {
+    check(this.mayOffer(pid), pid === this.current ? 'You can only trade after rolling' : 'Wait for your turn');
+    const open = this.tradeOffer;
+    check(!open || open.from === pid, `${open ? this.players[open.from].name : 'Someone'} has an offer open. Wait for it to close.`);
+    const p = this.players[pid];
     check(resCount(give) > 0 && resCount(get) > 0, 'Both sides must offer something');
     check(RESOURCES.every((r) => (give[r] ?? 0) <= p.hand[r]), 'You do not have those cards');
     check(RESOURCES.every((r) => !((give[r] ?? 0) > 0 && (get[r] ?? 0) > 0)), 'Do not trade a resource for itself');
@@ -1145,13 +1481,13 @@ export class Game {
       get: full(get),
       responses: this.players.map(() => null),
     };
-    this.addLog(`${p.name} offers ${describeRes(give)} for ${describeRes(get)}.`, 'trade', p.id);
+    this.addLog('trade', 'offer', { name: p.name, give: full(give), get: full(get) }, p.id);
     this.emit();
   }
 
   respondTrade(pid: number, accept: boolean): void {
     const o = this.tradeOffer;
-    check(o && this.phase === 'main', 'There is no open offer');
+    check(o && this.tradeOpen(), 'There is no open offer');
     check(pid !== o.from, 'That is your own offer');
     if (accept) {
       check(RESOURCES.every((r) => o.get[r] <= this.players[pid].hand[r]), 'You do not have the cards they want');
@@ -1160,24 +1496,26 @@ export class Game {
     this.emit();
   }
 
-  confirmTrade(partner: number): void {
+  confirmTrade(partner: number, pid = this.current): void {
     const o = this.tradeOffer;
-    check(o && this.phase === 'main', 'There is no open offer');
+    check(o && this.tradeOpen(), 'There is no open offer');
+    check(o.from === pid, 'That is not your offer');
     check(o.responses[partner] === 'accept', `${this.players[partner].name} has not accepted`);
-    this.executeTrade(partner, o.give, o.get);
+    this.executeTrade(o.from, partner, o.give, o.get);
     this.tradeOffer = null;
     this.emit();
   }
 
-  cancelTrade(): void {
+  cancelTrade(pid = this.current): void {
     check(this.tradeOffer, 'There is no open offer');
+    check(this.tradeOffer.from === pid, 'That is not your offer');
     this.tradeOffer = null;
     this.emit();
   }
 
-  private executeTrade(to: number, give: ResourceMap, get: ResourceMap): void {
-    check(to !== this.current, 'Pick another player');
-    const a = this.currentPlayer;
+  private executeTrade(from: number, to: number, give: ResourceMap, get: ResourceMap): void {
+    check(to !== from, 'Pick another player');
+    const a = this.players[from];
     const b = this.players[to];
     check(RESOURCES.every((r) => give[r] <= a.hand[r]), 'You no longer have those cards');
     check(RESOURCES.every((r) => get[r] <= b.hand[r]), `${b.name} no longer has those cards`);
@@ -1185,25 +1523,33 @@ export class Game {
       a.hand[r] += get[r] - give[r];
       b.hand[r] += give[r] - get[r];
     }
-    this.addLog(`${a.name} trades ${describeRes(give)} with ${b.name} for ${describeRes(get)}.`, 'trade', a.id);
+    this.stats[from].playerTrades++;
+    this.stats[to].playerTrades++;
+    this.stats[from].received += resCount(get);
+    this.stats[to].received += resCount(give);
+    this.addLog('trade', 'trade', { name: a.name, other: b.name, give: { ...give }, get: { ...get } }, a.id);
   }
 
   endTurn(): void {
     check(this.phase === 'main' || this.phase === 'trailblazer', 'Finish your current step first');
-    // Cards bought this turn (by anyone, in Rush mode) become playable.
+    // Cards bought this turn become playable.
     for (const p of this.players) {
       p.cards.push(...p.freshCards);
       p.freshCards = [];
     }
     this.settleGold();
     this.freeRoads = 0;
-    this.tradeOffer = null;
+    // The current player's offer ends with their turn; in Rush mode others' offers stay open.
+    if (this.tradeOffer && (!this.rules.rushMode || this.tradeOffer.from === this.current)) this.tradeOffer = null;
     this.current = (this.current + 1) % this.players.length;
     this.turn++;
     this.phase = 'roll';
     this.hasRolled = false;
     this.cardPlayed = false;
+    this.offTurnPlayed = [];
     this.checkWin();
+    // Rush mode: the dice roll by themselves.
+    if (this.rules.rushMode && (this.phase as Phase) === 'roll') this.roll();
     this.emit();
   }
 
@@ -1211,8 +1557,8 @@ export class Game {
 
   /**
    * The longest chain of this player's roads and ships. A chain cannot pass
-   * through an opponent's building, and switches between roads and ships only
-   * at one of the player's own buildings.
+   * through an opponent's building or guard, and switches between roads and
+   * ships only at one of the player's own buildings.
    */
   longestRoadFor(pid: number): number {
     const { vertices, edges } = this.board;
@@ -1223,8 +1569,8 @@ export class Game {
     const walk = (v: number, len: number, last: 'road' | 'ship' | null) => {
       if (len > best) best = len;
       if (--budget <= 0) return;
+      if (len > 0 && this.blockedFor(pid, v)) return; // cannot pass through an opponent
       const b = this.buildings[v];
-      if (len > 0 && b && b.owner !== pid) return; // cannot pass through an opponent
       const mine = !!b && b.owner === pid;
       for (const e of vertices[v].edges) {
         const k = kindOf(e);
@@ -1251,8 +1597,8 @@ export class Game {
     }
     if (next !== prev) {
       this.longestRoadHolder = next;
-      if (next !== null) this.addLog(`${this.players[next].name} takes the Longest Road (+2 VP).`, 'build', next);
-      else if (prev !== null) this.addLog(`${this.players[prev].name} loses the Longest Road.`, 'info', prev);
+      if (next !== null) this.addLog('build', 'roadTake', { name: this.players[next].name }, next);
+      else if (prev !== null) this.addLog('info', 'roadLose', { name: this.players[prev].name }, prev);
     }
   }
 
@@ -1262,7 +1608,7 @@ export class Game {
     const holder = this.wardenHolder === null ? null : this.players[this.wardenHolder];
     if (!holder || p.scoutsPlayed > holder.scoutsPlayed) {
       this.wardenHolder = p.id;
-      this.addLog(`${p.name} becomes Warden of the Isle (+2 VP).`, 'card', p.id);
+      this.addLog('card', 'warden', { name: p.name }, p.id);
     }
   }
 
@@ -1273,7 +1619,7 @@ export class Game {
       this.winner = pid;
       this.phase = 'over';
       this.tradeOffer = null;
-      this.addLog(`${this.players[pid].name} wins with ${this.vp(pid)} VP!`, 'win', pid);
+      this.addLog('win', 'win', { name: this.players[pid].name, vp: this.vp(pid) }, pid);
     }
   }
 }

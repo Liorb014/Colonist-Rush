@@ -1,182 +1,275 @@
 import './style.css';
 import { Game, GameError } from './game/game';
 import type { PlayerSetup } from './game/types';
-import { BOT_NAMES, DEFAULT_ROOM_OPTIONS, MAX_SEATS, PALETTE, cleanRoomOptions, type RoomOptions } from './net/protocol';
+import { BOT_NAMES, MAX_SEATS, PALETTE, tooClose } from './net/protocol';
+import { sound } from './ui/audio';
 import { GameView } from './ui/game-view';
 import { esc } from './ui/html';
+import { applyLang, errHtml, setLang, t } from './ui/i18n';
 import { openMapEditor } from './ui/map-editor';
 import { JOINED_KEY, runOnline } from './ui/online';
+import { onPrefs, playerName, prefs, savePrefs, type Lang } from './ui/prefs';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './ui/rules-form';
 import { LocalSession } from './ui/session';
+import { openSettings } from './ui/settings';
 
-interface Settings {
-  name: string;
-  color: string;
-  bots: number;
-  options: RoomOptions;
-}
-
-const STORAGE_KEY = 'colonist-rush.settings';
 const MAX_BOTS = MAX_SEATS - 1;
-
-function loadSettings(): Settings {
-  const defaults: Settings = { name: 'Player', color: PALETTE[0].value, bots: 3, options: DEFAULT_ROOM_OPTIONS };
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings> & Record<string, unknown>;
-    const bots = Number.isInteger(saved.bots) ? Math.min(MAX_BOTS, Math.max(1, saved.bots as number)) : defaults.bots;
-    return {
-      name: typeof saved.name === 'string' ? saved.name : defaults.name,
-      color: PALETTE.some((c) => c.value === saved.color) ? (saved.color as string) : defaults.color,
-      bots,
-      // Older saves kept targetVp and rushRolls (now luckyDoubles) at the top level.
-      options: cleanRoomOptions({ ...saved, ...(saved.options ?? {}) }, DEFAULT_ROOM_OPTIONS),
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-function saveSettings(s: Settings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-}
-
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let view: GameView | null = null;
+/** Undoes the listeners of whichever start screen is showing. */
+let cleanup: (() => void) | null = null;
 
-function showStart(error?: string): void {
+applyLang();
+
+function clearScreen(): void {
+  cleanup?.();
+  cleanup = null;
   view?.destroy();
   view = null;
-  const s = loadSettings();
-  const roomInUrl = new URL(location.href).searchParams.get('room')?.toUpperCase() ?? '';
-  app.innerHTML = `
-    <div class="start">
-      <div class="start-card wide">
-        <div class="start-logo">COLONIST <span>RUSH</span></div>
-        <p class="tagline">A new island every match. Settle it, sail it, trade for it, race to claim it.</p>
-        ${error ? `<div class="net-banner">${esc(error)}</div>` : ''}
-        <div class="start-cols">
-          <div class="start-col">
-            <label>Your name<input id="name" maxlength="16" value="${esc(s.name)}" /></label>
-            <div class="field">
-              <span>Your color</span>
-              <div class="swatches">${PALETTE.map(
-                (c) => `<button type="button" class="swatch-btn ${c.value === s.color ? 'sel' : ''}" data-color="${c.value}" title="${c.name}" style="--pc:${c.value}"></button>`,
-              ).join('')}</div>
-            </div>
-
-            <section class="mode-box ${roomInUrl ? 'dim' : ''}">
-              <h3>Play vs AI</h3>
-              <div class="field">
-                <span>Opponents</span>
-                <div class="seg" id="bots">${Array.from({ length: MAX_BOTS }, (_, i) => i + 1)
-                  .map((n) => `<button type="button" data-val="${n}" class="${n === s.bots ? 'sel' : ''}">${n}</button>`)
-                  .join('')}</div>
-              </div>
-              <button class="${roomInUrl ? '' : 'primary'} big" id="start">Set sail</button>
-            </section>
-
-            <section class="mode-box ${roomInUrl ? 'highlight' : ''}">
-              <h3>Play online</h3>
-              <div class="online-row">
-                <button class="big" id="create">Create a room</button>
-                <span class="muted">or</span>
-                <input id="code" maxlength="4" placeholder="CODE" value="${esc(roomInUrl)}" aria-label="Room code" />
-                <button class="${roomInUrl ? 'primary' : ''}" id="join">Join</button>
-              </div>
-              <p class="muted">A new room starts with these options. As host you can change them in the lobby.</p>
-            </section>
-          </div>
-          <div class="start-col">
-            <h3 class="col-title">Game options</h3>
-            <div id="rules"></div>
-          </div>
-        </div>
-      </div>
-    </div>`;
-
-  const rulesBox = app.querySelector<HTMLElement>('#rules')!;
-  const renderRules = () => (rulesBox.innerHTML = rulesFormHtml(s.options, { players: s.bots + 1, editable: true, timer: true }));
-  renderRules();
-  const editMap = (fresh: boolean) =>
-    openMapEditor(fresh ? null : s.options.customMap, s.bots + 1, (map) => {
-      s.options = { ...s.options, map: 'custom', customMap: map };
-      saveSettings(s);
-      renderRules();
-    });
-  const onRule = (e: Event) => {
-    const next = readRuleChange(e.target, s.options);
-    if (!next) return;
-    s.options = next;
-    saveSettings(s);
-    renderRules();
-    if (next.map === 'custom' && !next.customMap) editMap(true);
-  };
-  rulesBox.addEventListener('click', (e) => {
-    const action = (e.target as Element).closest<HTMLElement>('[data-action]')?.dataset.action;
-    if (action === 'edit-map' || action === 'new-map') editMap(action === 'new-map');
-    else if ((e.target as Element).closest('button')) onRule(e);
-  });
-  rulesBox.addEventListener('change', onRule);
-  rulesBox.addEventListener('input', (e) => syncSliderLabel(e.target));
-
-  const bots = app.querySelector<HTMLElement>('#bots')!;
-  bots.addEventListener('click', (e) => {
-    const b = (e.target as Element).closest<HTMLElement>('button');
-    if (!b) return;
-    bots.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === b));
-    s.bots = +b.dataset.val!;
-    saveSettings(s);
-    renderRules(); // 5–6 players change which map sizes fit
-  });
-  app.querySelector('.swatches')!.addEventListener('click', (e) => {
-    const b = (e.target as Element).closest<HTMLElement>('[data-color]');
-    if (!b) return;
-    app.querySelectorAll('.swatch-btn').forEach((x) => x.classList.toggle('sel', x === b));
-    s.color = b.dataset.color!;
-    saveSettings(s);
-  });
-
-  const read = (): Settings => {
-    s.name = app.querySelector<HTMLInputElement>('#name')!.value.trim() || 'Player';
-    saveSettings(s);
-    return s;
-  };
-
-  const codeInput = app.querySelector<HTMLInputElement>('#code')!;
-  codeInput.addEventListener('input', () => (codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z]/g, '')));
-  const join = () => {
-    const code = codeInput.value.trim();
-    if (code.length !== 4) {
-      codeInput.focus();
-      codeInput.classList.add('invalid');
-      return;
-    }
-    const st = read();
-    runOnline(app, { mode: 'join', code, name: st.name, color: st.color, options: st.options }, showStart);
-  };
-  codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && join());
-  app.querySelector('#join')!.addEventListener('click', join);
-  app.querySelector('#create')!.addEventListener('click', () => {
-    const st = read();
-    runOnline(app, { mode: 'create', name: st.name, color: st.color, options: st.options }, showStart);
-  });
-  app.querySelector('#start')!.addEventListener('click', () => startLocal(read()));
 }
 
-function startLocal(s: Settings): void {
-  const botColors: string[] = PALETTE.map((c) => c.value).filter((c) => c !== s.color);
+/** The corner buttons on every start screen: language and settings. */
+const cornerHtml = () => {
+  const l = prefs().lang;
+  return `<div class="corner">
+    <div class="lang-switch" role="group" aria-label="${t('Language')}">
+      <button type="button" data-lang="en" class="${l === 'en' ? 'sel' : ''}">EN</button>
+      <button type="button" data-lang="he" class="${l === 'he' ? 'sel' : ''}">עב</button>
+    </div>
+    <button type="button" class="icon-btn" data-act="settings" title="${t('Settings')}" aria-label="${t('Settings')}">⚙️</button>
+  </div>`;
+};
+
+function showStart(error?: string): void {
+  clearScreen();
+  let editingName = !prefs().name.trim();
+  const roomInUrl = new URL(location.href).searchParams.get('room')?.toUpperCase() ?? '';
+
+  const render = () => {
+    const p = prefs();
+    const code = app.querySelector<HTMLInputElement>('#code')?.value ?? roomInUrl;
+    app.innerHTML = `
+      <div class="start welcome">
+        <div class="sea-bg" aria-hidden="true"></div>
+        ${cornerHtml()}
+        <div class="start-card hero">
+          <div class="start-logo">COLONIST <span>RUSH</span></div>
+          <p class="tagline">${t('A new island every match. Settle it, sail it, trade for it, race to claim it.')}</p>
+          ${
+            error
+              ? `<div class="net-banner">${errHtml(error)}
+                  <button type="button" class="small" data-act="offline">🤖 ${t('Play offline against bots')}</button></div>`
+              : ''
+          }
+          <div class="name-chip" style="--pc:${p.color}">
+            ${
+              editingName
+                ? `<span class="avatar">${esc((p.name.trim() || '?').slice(0, 1).toUpperCase())}</span>
+                   <input id="name" maxlength="16" value="${esc(p.name)}" placeholder="${t('Your name')}" aria-label="${t('Your name')}" />
+                   <button type="button" class="primary small" data-act="save-name">${t('Save')}</button>`
+                : `<span class="avatar">${esc(playerName().slice(0, 1).toUpperCase())}</span>
+                   <span class="chip-label"><small>${t('Playing as')}</small><b>${esc(playerName())}</b></span>
+                   <button type="button" class="ghost small" data-act="edit-name" title="${t('Change your name')}">✏️ ${t('Change')}</button>`
+            }
+          </div>
+          <div class="choice-cards">
+            <button type="button" class="choice-card create ${roomInUrl ? '' : 'main'}" data-act="create">
+              <span class="choice-icon">🏝️</span><b>${t('Create a room')}</b>
+              <small>${t('Choose the map and rules, then invite friends or add bots.')}</small>
+            </button>
+            <div class="choice-card join ${roomInUrl ? 'main' : ''}">
+              <span class="choice-icon">🔑</span><b>${t('Join a room')}</b>
+              <small>${t('Enter the 4-letter code a friend sent you.')}</small>
+              <div class="join-row">
+                <input id="code" maxlength="4" placeholder="${t('CODE')}" value="${esc(code)}" aria-label="${t('Room code')}" autocomplete="off" />
+                <button type="button" class="${roomInUrl ? 'primary' : ''}" data-act="join">${t('Join')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    if (editingName) app.querySelector<HTMLInputElement>('#name')?.focus();
+  };
+
+  const saveName = (): boolean => {
+    const input = app.querySelector<HTMLInputElement>('#name');
+    if (!input) return true;
+    const name = input.value.trim().slice(0, 16);
+    if (!name) {
+      input.classList.add('invalid');
+      input.focus();
+      return false;
+    }
+    savePrefs({ name });
+    editingName = false;
+    return true;
+  };
+
+  const go = (mode: 'create' | 'join') => {
+    if (!saveName()) return;
+    const p = prefs();
+    const codeInput = app.querySelector<HTMLInputElement>('#code')!;
+    const code = codeInput.value.trim().toUpperCase();
+    if (mode === 'join' && code.length !== 4) {
+      codeInput.focus();
+      codeInput.classList.add('invalid');
+      sound.play('bad');
+      return;
+    }
+    clearScreen();
+    runOnline(app, { mode, code, name: playerName(), color: p.color, options: p.options, offline: showOffline }, showStart);
+  };
+
+  const onClick = (e: MouseEvent) => {
+    const el = e.target as Element;
+    if (el.closest('button')) sound.play('click');
+    const lang = el.closest<HTMLElement>('[data-lang]')?.dataset.lang;
+    if (lang) return setLang(lang as Lang);
+    switch (el.closest<HTMLElement>('[data-act]')?.dataset.act) {
+      case 'settings':
+        return openSettings({ profile: true });
+      case 'edit-name':
+        editingName = true;
+        return render();
+      case 'save-name':
+        if (saveName()) render();
+        return;
+      case 'create':
+        return go('create');
+      case 'join':
+        return go('join');
+      case 'offline':
+        return showOffline();
+    }
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const el = e.target as HTMLInputElement;
+    if (e.key !== 'Enter') return;
+    if (el.id === 'name' && saveName()) render();
+    else if (el.id === 'code') go('join');
+  };
+  const onInput = (e: Event) => {
+    const el = e.target as HTMLInputElement;
+    if (el.id === 'code') {
+      el.value = el.value.toUpperCase().replace(/[^A-Z]/g, '');
+      el.classList.remove('invalid');
+    }
+  };
+  app.addEventListener('click', onClick);
+  app.addEventListener('keydown', onKey);
+  app.addEventListener('input', onInput);
+  // The settings window and the language switch change what this page shows.
+  const off = onPrefs(() => {
+    applyLang();
+    if (!app.querySelector('#name:focus')) render();
+  });
+  cleanup = () => {
+    app.removeEventListener('click', onClick);
+    app.removeEventListener('keydown', onKey);
+    app.removeEventListener('input', onInput);
+    off();
+  };
+  render();
+}
+
+/** A game against bots in this browser, for when the game server cannot be reached. */
+function showOffline(): void {
+  clearScreen();
+  const render = () => {
+    const p = prefs();
+    app.innerHTML = `
+      <div class="start">
+        ${cornerHtml()}
+        <div class="start-card wide">
+          <div class="start-logo small">COLONIST <span>RUSH</span></div>
+          <p class="tagline">🤖 ${t('Offline game against bots. Nothing leaves this browser.')}</p>
+          <div class="start-cols">
+            <div class="start-col">
+              <div class="field"><span>${t('Opponents')}</span>
+                <div class="seg" id="bots">${Array.from({ length: MAX_BOTS }, (_, i) => i + 1)
+                  .map((n) => `<button type="button" data-bots="${n}" class="${n === p.bots ? 'sel' : ''}">${n}</button>`)
+                  .join('')}</div></div>
+              <button class="primary big" data-act="play">▶ ${t('Start game')}</button>
+              <button class="ghost" data-act="back">← ${t('Back')}</button>
+            </div>
+            <div class="start-col">
+              <h3 class="col-title">${t('Game options')}</h3>
+              <div id="rules">${rulesFormHtml(p.options, { players: p.bots + 1, editable: true, timer: true })}</div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  };
+  const editMap = (fresh: boolean) =>
+    openMapEditor(fresh ? null : prefs().options.customMap, prefs().bots + 1, (map) => {
+      savePrefs({ options: { ...prefs().options, map: 'custom', customMap: map } });
+    });
+  const onRule = (target: EventTarget | null) => {
+    const next = readRuleChange(target, prefs().options);
+    if (!next) return;
+    if (next.map === 'custom' && !next.customMap) return editMap(true);
+    savePrefs({ options: next });
+  };
+  const onClick = (e: MouseEvent) => {
+    const el = e.target as Element;
+    if (el.closest('button')) sound.play('click');
+    const lang = el.closest<HTMLElement>('[data-lang]')?.dataset.lang;
+    if (lang) return setLang(lang as Lang);
+    const bots = el.closest<HTMLElement>('[data-bots]')?.dataset.bots;
+    if (bots) return void savePrefs({ bots: +bots });
+    const action = el.closest<HTMLElement>('[data-action]')?.dataset.action;
+    if (action === 'edit-map' || action === 'new-map') return editMap(action === 'new-map');
+    if (el.closest('button[data-rule]')) return onRule(e.target);
+    switch (el.closest<HTMLElement>('[data-act]')?.dataset.act) {
+      case 'settings':
+        return openSettings({ profile: true });
+      case 'play':
+        return startLocal();
+      case 'back':
+        return showStart();
+    }
+  };
+  const onChange = (e: Event) => {
+    if ((e.target as Element).closest('#rules')) onRule(e.target);
+  };
+  const onInput = (e: Event) => syncSliderLabel(e.target);
+  app.addEventListener('click', onClick);
+  app.addEventListener('change', onChange);
+  app.addEventListener('input', onInput);
+  const off = onPrefs(() => {
+    applyLang();
+    render();
+  });
+  cleanup = () => {
+    app.removeEventListener('click', onClick);
+    app.removeEventListener('change', onChange);
+    app.removeEventListener('input', onInput);
+    off();
+  };
+  render();
+}
+
+function startLocal(): void {
+  const p = prefs();
+  const used = [p.color];
+  const botColors = PALETTE.map((c) => c.value).filter((c) => {
+    if (tooClose(c, used)) return false;
+    used.push(c);
+    return true;
+  });
   const players: PlayerSetup[] = [
-    { name: s.name, color: s.color, isBot: false },
-    ...Array.from({ length: s.bots }, (_, i) => ({ name: BOT_NAMES[i], color: botColors[i], isBot: true })),
+    { name: playerName(), color: p.color, isBot: false },
+    ...Array.from({ length: p.bots }, (_, i) => ({ name: BOT_NAMES[i], color: botColors[i] ?? PALETTE[i].value, isBot: true })),
   ];
   let game: Game;
   try {
-    game = new Game({ ...s.options, players });
+    game = new Game({ ...p.options, players });
   } catch (err) {
     if (err instanceof GameError) return showStart(err.message);
     throw err;
   }
-  view = new GameView(app, new LocalSession(game, 0, s.options.turnTimer), () => showStart());
+  clearScreen();
+  view = new GameView(app, new LocalSession(game, 0, p.options.turnTimer), () => showOffline());
   if (import.meta.env.DEV) Object.assign(window, { game });
 }
 
@@ -186,7 +279,7 @@ function resume(): boolean {
   try {
     const joined = JSON.parse(sessionStorage.getItem(JOINED_KEY) ?? 'null') as { code: string; name: string; color: string } | null;
     if (!code || !joined || joined.code !== code) return false;
-    runOnline(app, { mode: 'join', code, name: joined.name, color: joined.color, options: loadSettings().options }, showStart);
+    runOnline(app, { mode: 'join', code, name: joined.name, color: joined.color, options: prefs().options, offline: showOffline }, showStart);
     return true;
   } catch {
     return false;

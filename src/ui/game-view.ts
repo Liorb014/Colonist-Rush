@@ -1,22 +1,32 @@
-import { GENTLE_STORM_VP, GameError, cardTotal, describeRes, handSize, resCount } from '../game/game';
-import { MAP_INFO, SIZE_INFO } from '../game/maps';
+import { GENTLE_STORM_VP, GameError, cardTotal, handSize, resCount } from '../game/game';
 import {
   CARD_INFO,
   COSTS,
+  RAID,
   RESOURCES,
   RESOURCE_INFO,
   emptyRes,
   type Action,
   type BuildKind,
   type CardType,
+  type LogEntry,
   type Resource,
+  type ResourceMap,
 } from '../game/types';
-import { renderBoard, type Highlight } from './board-view';
-import { esc, showToast } from './html';
+import { sound, type Sfx } from './audio';
+import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './board-view';
+import { BoardCamera } from './camera';
+import { esc, setHtml, showToast } from './html';
+import { applyLang, bundle, cardName, cardText, errHtml, logHtml, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
+import { onPrefs, prefs } from './prefs';
 import type { Session } from './session';
+import { openSettings } from './settings';
 
-type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold';
+type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold' | 'guard' | 'promote' | 'activate' | 'palisade' | 'chase';
+type BuildMode = Exclude<Mode, null | 'chase'>;
 type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules';
+type TradeTab = 'players' | 'bank';
+type OverTab = 'score' | 'stats' | 'dice';
 
 const PIP_LAYOUT: Record<number, number[]> = {
   1: [4],
@@ -27,24 +37,104 @@ const PIP_LAYOUT: Record<number, number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 };
 
+/** Ways to roll each total with two dice. */
+const WAYS = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1];
+
 const die = (n: number) =>
   `<div class="die">${Array.from({ length: 9 }, (_, i) => `<span class="${PIP_LAYOUT[n].includes(i) ? 'on' : ''}"></span>`).join('')}</div>`;
 
+const icon = (r: Resource) => RESOURCE_INFO[r].icon;
+
 const costChips = (kind: BuildKind) =>
   RESOURCES.filter((r) => COSTS[kind][r])
-    .map((r) => `<span class="cost">${COSTS[kind][r]}${RESOURCE_INFO[r].icon}</span>`)
+    .map((r) => `<span class="cost" style="--c:${RESOURCE_INFO[r].color}">${COSTS[kind][r]}${icon(r)}</span>`)
     .join('');
 
-const BUILD_LABEL: Record<Exclude<Mode, null>, string> = { road: 'a road', ship: 'a ship', outpost: 'an outpost', stronghold: 'a stronghold' };
+/** Resource cards drawn as a row of little cards, such as the two sides of a deal. */
+const resCards = (m: Partial<ResourceMap>) =>
+  RESOURCES.filter((r) => (m[r] ?? 0) > 0)
+    .map((r) => `<span class="mini-card" style="--c:${RESOURCE_INFO[r].color}" title="${resName(r)}">${icon(r)}<b>${m[r]}</b></span>`)
+    .join('');
+
+/** What a click on a corner does in each corner mode. */
+const VERTEX_ACTIONS: Partial<Record<Exclude<Mode, null>, (vertex: number) => Action>> = {
+  outpost: (vertex) => ({ type: 'buildOutpost', vertex }),
+  stronghold: (vertex) => ({ type: 'buildStronghold', vertex }),
+  guard: (vertex) => ({ type: 'recruitGuard', vertex }),
+  promote: (vertex) => ({ type: 'promoteGuard', vertex }),
+  activate: (vertex) => ({ type: 'activateGuard', vertex }),
+  palisade: (vertex) => ({ type: 'buildPalisade', vertex }),
+  chase: (vertex) => ({ type: 'chaseStorm', vertex }),
+};
+
+/** The end of "Click a glowing spot to …" for each mode. */
+const MODE_TEXT: Record<Exclude<Mode, null>, string> = {
+  road: 'build a road',
+  ship: 'build a ship',
+  outpost: 'found an outpost',
+  stronghold: 'raise a stronghold',
+  guard: 'recruit a guard',
+  promote: 'promote a guard',
+  activate: 'ready a guard',
+  palisade: 'build a palisade',
+  chase: 'chase the Storm away',
+};
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/** Log lines that make a sound, by line key. */
+const LOG_SOUNDS: Record<string, Sfx> = {
+  roll: 'dice',
+  roll7: 'storm',
+  lucky: 'gold',
+  gold: 'gold',
+  steal: 'steal',
+  play: 'card',
+  windfall: 'card',
+  embargo: 'card',
+  exploreSea: 'explore',
+  exploreGold: 'gold',
+  exploreTake: 'explore',
+  explore: 'explore',
+  landfall: 'achieve',
+  roadTake: 'achieve',
+  warden: 'achieve',
+  defender: 'achieve',
+  raidWon: 'raid',
+  raidLost: 'raid',
+  raidNothing: 'raid',
+  sacked: 'bad',
+  razed: 'bad',
+  palisadeLost: 'bad',
+};
+
+/** My own building makes a sound; other players' building stays quiet. */
+const OWN_SOUNDS: Record<string, Sfx> = {
+  road: 'build',
+  ship: 'build',
+  outpost: 'build',
+  setupOutpost2: 'build',
+  stronghold: 'build',
+  guard: 'build',
+  promote: 'build',
+  activate: 'build',
+  palisade: 'build',
+  buyCard: 'card',
+  bankTrade: 'trade',
+  trade: 'trade',
+  collects: 'coin',
+  goldTake: 'coin',
+  discard: 'bad',
+};
+
 export class GameView {
   private mode: Mode = null;
   private modal: UserModal = null;
+  private tradeTab: TradeTab = 'players';
+  private overTab: OverTab = 'score';
   private overDismissed = false;
   private discardSel = emptyRes();
   private goldSel = emptyRes();
@@ -57,15 +147,33 @@ export class GameView {
     get: emptyRes(),
     bankGive: null as Resource | null,
     bankGet: null as Resource | null,
+    bankQty: 1,
   };
   private seenLog: number;
-  private knownFresh: number;
+  private seenOffer: number | null;
+  private knownCards: Map<CardType, number>;
+  private alertKey = '';
+  private diceAnimUntil = 0;
+  private diceTimer: number | null = null;
+  private bannerTimer: number | null = null;
+  private titleFlash: number | null = null;
+  private readonly baseTitle = document.title;
   private readonly unsubs: Array<() => void> = [];
-  private readonly stageEl: HTMLElement;
-  private readonly sideEl: HTMLElement;
-  private readonly modalEl: HTMLElement;
-  private readonly toastBox: HTMLElement;
-  private readonly chatList: HTMLElement | null;
+  private readonly camera: BoardCamera;
+  private readonly el: {
+    info: HTMLElement;
+    dice: HTMLElement;
+    topActions: HTMLElement;
+    offer: HTMLElement;
+    board: HTMLElement;
+    banner: HTMLElement;
+    prompt: HTMLElement;
+    dock: HTMLElement;
+    side: HTMLElement;
+    modal: HTMLElement;
+    toasts: HTMLElement;
+    chat: HTMLElement | null;
+  };
 
   constructor(
     private readonly root: HTMLElement,
@@ -75,31 +183,70 @@ export class GameView {
     const online = !!session.online;
     root.innerHTML = `
       <div class="game">
-        <main class="stage"></main>
+        <main class="stage">
+          <header class="topbar">
+            <div class="logo">COLONIST <span>RUSH</span></div>
+            <div class="top-info"></div>
+            <div class="dice-slot"></div>
+            <div class="top-actions"></div>
+          </header>
+          <div class="offer-slot"></div>
+          <div class="board-wrap">
+            <div class="board-slot"></div>
+            <div class="cam-controls">
+              <button type="button" data-cam="in" aria-label="+">+</button>
+              <button type="button" data-cam="out" aria-label="−">−</button>
+              <button type="button" data-cam="reset" aria-label="⟲">⟲</button>
+            </div>
+            <div class="turn-banner"></div>
+          </div>
+          <div class="prompt"></div>
+          <section class="dock"></section>
+        </main>
         <aside class="sidebar">
           <div class="side-dynamic"></div>
           ${
             online
-              ? `<section class="panel chat"><h3>Chat</h3><ul class="chat-list"></ul>
-                 <form class="chat-form"><input maxlength="200" placeholder="Say something…" aria-label="Chat message" autocomplete="off" /><button type="submit">Send</button></form></section>`
+              ? `<section class="panel chat"><h3 data-i18n="Chat"></h3><ul class="chat-list"></ul>
+                 <form class="chat-form"><input maxlength="200" autocomplete="off" /><button type="submit"></button></form></section>`
               : ''
           }
         </aside>
         <div class="modal-root"></div>
       </div>
       <div class="toasts"></div>`;
-    this.stageEl = root.querySelector('.stage')!;
-    this.sideEl = root.querySelector('.side-dynamic')!;
-    this.modalEl = root.querySelector('.modal-root')!;
-    this.toastBox = root.querySelector('.toasts')!;
-    this.chatList = root.querySelector('.chat-list');
+    const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
+    this.el = {
+      info: q('.top-info'),
+      dice: q('.dice-slot'),
+      topActions: q('.top-actions'),
+      offer: q('.offer-slot'),
+      board: q('.board-slot'),
+      banner: q('.turn-banner'),
+      prompt: q('.prompt'),
+      dock: q('.dock'),
+      side: q('.side-dynamic'),
+      modal: q('.modal-root'),
+      toasts: q('.toasts'),
+      chat: root.querySelector('.chat-list'),
+    };
+    this.camera = new BoardCamera(q('.board-wrap'));
 
     const g = session.game;
     this.seenLog = g.log.at(-1)?.id ?? 0;
-    this.knownFresh = this.me.freshCards.length;
+    this.seenOffer = g.tradeOffer?.id ?? null;
+    this.knownCards = this.cardCounts();
+    this.alertKey = this.turnKey();
 
     this.unsubs.push(session.subscribe(() => this.onGameChange()));
-    this.unsubs.push(session.onError((m) => this.toast(m, 'bad')));
+    this.unsubs.push(session.onError((m) => this.toast(errHtml(m), 'bad')));
+    this.unsubs.push(
+      onPrefs(() => {
+        applyLang();
+        this.render();
+        this.renderChat();
+      }),
+    );
     if (session.online) {
       this.unsubs.push(
         session.online.subscribe(() => {
@@ -111,16 +258,24 @@ export class GameView {
     }
     root.addEventListener('click', this.onClick);
     window.addEventListener('keydown', this.onKey);
+    document.addEventListener('visibilitychange', this.onVisible);
     this.timerTick = window.setInterval(() => this.updateTimer(), 250);
     this.render();
     this.renderChat();
+    // Joining a game that is waiting on me should still get my attention.
+    if (this.alertKey) this.turnAlert();
   }
 
   destroy(): void {
     for (const u of this.unsubs) u();
     this.root.removeEventListener('click', this.onClick);
     window.removeEventListener('keydown', this.onKey);
+    document.removeEventListener('visibilitychange', this.onVisible);
     if (this.timerTick !== null) clearInterval(this.timerTick);
+    if (this.diceTimer !== null) clearTimeout(this.diceTimer);
+    if (this.bannerTimer !== null) clearTimeout(this.bannerTimer);
+    this.stopTitleFlash();
+    this.camera.destroy();
     this.session.destroy();
   }
 
@@ -158,62 +313,215 @@ export class GameView {
   }
 
   private handleError(err: unknown): void {
-    if (err instanceof GameError) this.toast(err.message, 'bad');
+    if (err instanceof GameError) this.toast(errHtml(err.message), 'bad');
     else {
       console.error(err);
-      this.toast('Something went wrong. Check the console for details.', 'bad');
+      this.toast(t('Something went wrong. Check the console for details.'), 'bad');
     }
+    sound.play('bad');
   }
 
-  private toast(text: string, kind = 'info'): void {
-    showToast(this.toastBox, text, kind);
+  private toast(html: string, kind = 'info'): void {
+    showToast(this.el.toasts, html, kind);
+  }
+
+  private cardCounts(): Map<CardType, number> {
+    const m = new Map<CardType, number>();
+    for (const c of [...this.me.cards, ...this.me.freshCards]) m.set(c, (m.get(c) ?? 0) + 1);
+    return m;
+  }
+
+  /** Which of my turns this is, or '' when the game is not waiting on me to take a turn. */
+  private turnKey(): string {
+    const g = this.g;
+    if (g.current !== this.meId || g.phase === 'over' || g.phase === 'discard') return '';
+    return g.phase === 'setup' ? `s${g.setupIndex}` : `t${g.turn}`;
   }
 
   private onGameChange(): void {
     const g = this.g;
     const myName = this.me.name;
+    const sounds = new Set<Sfx>();
     for (const entry of g.log) {
       if (entry.id <= this.seenLog) continue;
-      const t = entry.text;
-      if (entry.kind === 'lucky') this.toast(t, 'lucky');
-      else if (entry.kind === 'gold' && entry.player === this.meId && !t.includes(' takes ')) this.toast(t, 'good');
-      else if (entry.player === this.meId && t.startsWith(`${myName} collects `)) {
-        this.toast(`You collect ${t.slice(myName.length + ' collects '.length)}`, 'good');
-      } else if (t.endsWith(`from ${myName}.`)) this.toast(t, 'bad');
-      else if (entry.kind === 'trade' && t.includes(' trades ') && t.includes(' with ') && (entry.player === this.meId || t.includes(` with ${myName} for `))) {
-        this.toast(t, 'good');
-      } else if (entry.kind === 'explore' && (entry.player === this.meId || t.includes('landfall'))) {
-        this.toast(t, entry.player === this.meId ? 'good' : 'info');
-      } else if (t.includes('Longest Road') || t.includes('Warden') || t.includes(' is away') || t.endsWith(' is back.') || t.startsWith("Time's up")) {
-        this.toast(t, 'info');
-      }
+      this.reactToLog(entry, myName, sounds);
     }
     this.seenLog = Math.max(this.seenLog, g.log.at(-1)?.id ?? 0);
 
-    const fresh = this.me.freshCards;
-    for (const card of fresh.slice(this.knownFresh)) this.toast(`You drew ${CARD_INFO[card].icon} ${CARD_INFO[card].label}`, 'good');
-    this.knownFresh = fresh.length;
+    // Cards I just got (bought, or drawn when sharing the defence).
+    const now = this.cardCounts();
+    for (const [card, n] of now) {
+      for (let i = this.knownCards.get(card) ?? 0; i < n; i++) {
+        this.toast(tHtml('You drew {card}', { card: `${CARD_INFO[card].icon} <b>${cardName(card)}</b>` }), 'good');
+      }
+    }
+    this.knownCards = now;
 
-    if (!this.canBuild) this.mode = null;
+    // A new deal on the table.
+    const offer = g.tradeOffer;
+    if (offer && offer.id !== this.seenOffer && offer.from !== this.meId) sounds.add('offer');
+    this.seenOffer = offer?.id ?? null;
+
+    const key = this.turnKey();
+    if (key && key !== this.alertKey) this.turnAlert();
+    this.alertKey = key;
+
+    for (const s of sounds) sound.play(s);
+
+    if (!this.canBuild || (this.mode === 'chase' && !this.myTurn)) this.mode = null;
     if (g.phase !== 'trailblazer') this.trailShips = false;
     if (g.phase !== 'discard') this.discardSel = emptyRes();
     if (this.me.goldOwed <= 0) this.goldSel = emptyRes();
-    if (this.modal === 'trade' && !this.canBuild) this.modal = null;
     this.render();
   }
 
+  /** Sounds and toasts for one new log line. */
+  private reactToLog(e: LogEntry, myName: string, sounds: Set<Sfx>): void {
+    const k = e.k ?? '';
+    const p = e.p ?? {};
+    const mine = e.player === this.meId;
+    if (k === 'roll' || k === 'roll7') {
+      sounds.add('dice');
+      this.diceAnimUntil = Date.now() + 750;
+      if (this.diceTimer !== null) clearTimeout(this.diceTimer);
+      this.diceTimer = window.setTimeout(() => {
+        this.diceTimer = null;
+        this.render();
+      }, 800);
+    }
+    if (k === 'win') {
+      sounds.add(mine ? 'win' : 'lose');
+      return;
+    }
+    const s = LOG_SOUNDS[k] ?? (mine ? OWN_SOUNDS[k] : undefined);
+    if (s) sounds.add(s);
+    const involvesMe = p.victim === myName || p.other === myName;
+    if (k === 'steal' && p.victim === myName) sounds.add('steal');
+
+    let kind: string | null = null;
+    switch (k) {
+      case 'lucky':
+        kind = 'lucky';
+        break;
+      case 'collects':
+      case 'setupOutpost2':
+      case 'goldTake':
+      case 'goldAuto':
+      case 'gold':
+      case 'windfall':
+      case 'embargo':
+      case 'exploreTake':
+      case 'exploreGold':
+      case 'exploreSea':
+      case 'explore':
+        if (mine) kind = 'good';
+        break;
+      case 'steal':
+        if (involvesMe) kind = 'bad';
+        else if (mine) kind = 'good';
+        break;
+      case 'discard':
+        if (mine) kind = 'bad';
+        break;
+      case 'trade':
+        if (mine || involvesMe) kind = 'good';
+        break;
+      case 'landfall':
+      case 'roadTake':
+      case 'warden':
+      case 'defender':
+      case 'defenderTie':
+        kind = mine ? 'good' : 'info';
+        break;
+      case 'roadLose':
+      case 'sacked':
+      case 'razed':
+      case 'palisadeLost':
+        kind = mine ? 'bad' : 'info';
+        break;
+      case 'raidWon':
+      case 'raidNothing':
+        kind = 'good';
+        break;
+      case 'raidLost':
+        kind = 'bad';
+        break;
+      case 'raidNear':
+        if (Number(p.track) >= RAID.track - 2) kind = 'info';
+        break;
+      case 'away':
+      case 'back':
+      case 'timeUp':
+        kind = 'info';
+        break;
+    }
+    if (kind) this.toast(logHtml(e), kind);
+  }
+
+  /** Chime, a banner, and when the tab is in the background a title flash and a notification. */
+  private turnAlert(): void {
+    if (!prefs().alerts) return;
+    sound.play('turn');
+    const g = this.g;
+    const text = g.phase === 'setup' ? t('Your turn to settle!') : t('Your turn!');
+    this.el.banner.innerHTML = `<span>${text}</span>`;
+    this.el.banner.classList.remove('show');
+    void this.el.banner.offsetWidth;
+    this.el.banner.classList.add('show');
+    if (this.bannerTimer !== null) clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => this.el.banner.classList.remove('show'), 1800);
+    navigator.vibrate?.([120, 60, 120]);
+    if (document.hidden) {
+      this.startTitleFlash(this.el.banner.textContent ?? '');
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          const n = new Notification('Colonist Rush', { body: this.el.banner.textContent ?? '', tag: 'colonist-rush-turn', icon: '/favicon.svg' });
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+        } catch {
+          // some browsers only allow notifications from a service worker
+        }
+      }
+    }
+  }
+
+  private startTitleFlash(text: string): void {
+    this.stopTitleFlash();
+    let on = false;
+    this.titleFlash = window.setInterval(() => {
+      on = !on;
+      document.title = on ? `🔔 ${text}` : this.baseTitle;
+    }, 900);
+  }
+
+  private stopTitleFlash(): void {
+    if (this.titleFlash !== null) clearInterval(this.titleFlash);
+    this.titleFlash = null;
+    document.title = this.baseTitle;
+  }
+
+  private onVisible = (): void => {
+    if (!document.hidden) this.stopTitleFlash();
+  };
+
   private onKey = (e: KeyboardEvent): void => {
-    if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
+    if (document.querySelector('.settings-overlay, .editor-overlay')) return;
     const g = this.g;
     if (e.key === 'Escape') {
       this.mode = null;
       this.modal = null;
-    } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !this.modal) {
+    } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !g.rules.rushMode && !this.modal) {
       e.preventDefault();
       this.act({ type: 'roll' });
     } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal) {
       this.act({ type: 'endTurn' });
-    } else return;
+    } else if (e.key === '+' || e.key === '=') this.camera.zoomBy(1.25);
+    else if (e.key === '-' || e.key === '_') this.camera.zoomBy(0.8);
+    else if (e.key === '0') this.camera.reset();
+    else return;
     this.render();
   };
 
@@ -228,6 +536,13 @@ export class GameView {
   private onClick = (ev: MouseEvent): void => {
     const target = ev.target as Element;
     const attr = (sel: string, name: string) => target.closest(sel)?.getAttribute(name) ?? null;
+    const cam = attr('[data-cam]', 'data-cam');
+    if (cam !== null) {
+      if (cam === 'in') this.camera.zoomBy(1.3);
+      else if (cam === 'out') this.camera.zoomBy(1 / 1.3);
+      else this.camera.reset();
+      return;
+    }
     const v = attr('[data-vertex]', 'data-vertex');
     const e = attr('[data-edge]', 'data-edge');
     const h = attr('[data-hex]', 'data-hex');
@@ -235,21 +550,25 @@ export class GameView {
     if (v !== null) this.clickVertex(+v);
     else if (e !== null) this.clickEdge(+e);
     else if (h !== null) this.clickHex(+h);
-    else if (action !== null) this.doAction(action, attr('[data-action]', 'data-arg') ?? '');
-    else return;
+    else if (action !== null) {
+      if (target.closest('button')) sound.play('click');
+      this.doAction(action, attr('[data-action]', 'data-arg') ?? '');
+    } else return;
     this.render();
   };
 
   private clickVertex(v: number): void {
     const g = this.g;
-    if (this.myTurn && g.phase === 'setup' && g.setupStage === 'outpost') this.act({ type: 'placeSetupOutpost', vertex: v });
-    else if (this.mode === 'outpost') {
-      this.mode = null;
-      this.act({ type: 'buildOutpost', vertex: v });
-    } else if (this.mode === 'stronghold') {
-      this.mode = null;
-      this.act({ type: 'buildStronghold', vertex: v });
+    if (this.myTurn && g.phase === 'setup' && g.setupStage === 'outpost') {
+      this.act({ type: 'placeSetupOutpost', vertex: v });
+      return;
     }
+    const make = this.mode ? VERTEX_ACTIONS[this.mode] : undefined;
+    if (!make) return;
+    // Keep guard modes on so several guards can be readied in a row.
+    const sticky = this.mode === 'activate' || this.mode === 'promote';
+    if (!sticky) this.mode = null;
+    this.act(make(v));
   }
 
   private clickEdge(e: number): void {
@@ -279,6 +598,7 @@ export class GameView {
     const g = this.g;
     const res = arg as Resource;
     const online = this.session.online;
+    const d = this.draft;
     switch (action) {
       case 'roll':
         this.act({ type: 'roll' });
@@ -310,6 +630,9 @@ export class GameView {
       case 'rules':
         this.modal = 'rules';
         break;
+      case 'settings':
+        openSettings({ profile: false });
+        break;
       case 'trail':
         this.trailShips = arg === 'ship';
         break;
@@ -317,10 +640,10 @@ export class GameView {
         this.session.speed?.cycle();
         break;
       case 'new-game':
-        if (g.phase === 'over' || confirm('Abandon this game and start a new one?')) this.onExit();
+        if (g.phase === 'over' || confirm(t('Abandon this game and start a new one?'))) this.onExit();
         break;
       case 'leave':
-        if (g.phase === 'over' || confirm('Leave this game? A bot will play your seat.')) online?.leave();
+        if (g.phase === 'over' || confirm(t('Leave this game? A bot will play your seat.'))) online?.leave();
         break;
       case 'lobby':
         online?.backToLobby();
@@ -330,6 +653,9 @@ export class GameView {
         break;
       case 'show-result':
         this.overDismissed = false;
+        break;
+      case 'over-tab':
+        this.overTab = arg as OverTab;
         break;
       case 'discard-inc':
         if (this.discardSel[res] < this.me.hand[res] && resCount(this.discardSel) < g.pendingDiscard[this.meId]) this.discardSel[res]++;
@@ -353,16 +679,21 @@ export class GameView {
         this.act({ type: 'steal', target: +arg });
         break;
       case 'trade-open':
-        this.draft.bankGive = null;
-        this.draft.bankGet = null;
+        d.bankGive = null;
+        d.bankGet = null;
+        d.bankQty = 1;
+        this.tradeTab = arg === 'bank' ? 'bank' : arg === 'players' ? 'players' : this.tradeTab;
         this.modal = 'trade';
+        break;
+      case 'trade-tab':
+        this.tradeTab = arg as TradeTab;
         break;
       case 'trade-step': {
         const [side, dir, r] = arg.split(':') as ['give' | 'get', '+' | '-', Resource];
-        const map = this.draft[side];
-        const other = this.draft[side === 'give' ? 'get' : 'give'];
+        const map = d[side];
+        const other = d[side === 'give' ? 'get' : 'give'];
         if (dir === '+') {
-          const cap = side === 'give' ? this.me.hand[r] : 9;
+          const cap = side === 'give' ? this.me.hand[r] : 19;
           if (map[r] < cap) {
             map[r]++;
             other[r] = 0;
@@ -370,26 +701,38 @@ export class GameView {
         } else if (map[r] > 0) map[r]--;
         break;
       }
+      case 'trade-clear':
+        d.give = emptyRes();
+        d.get = emptyRes();
+        break;
       case 'bank-give':
-        this.draft.bankGive = res;
-        if (this.draft.bankGet === res) this.draft.bankGet = null;
+        d.bankGive = res;
+        d.bankQty = 1;
+        if (d.bankGet === res) d.bankGet = null;
         break;
       case 'bank-get':
-        this.draft.bankGet = res;
+        d.bankGet = res;
+        d.bankQty = Math.min(d.bankQty, Math.max(1, this.bankMax()));
+        break;
+      case 'bank-qty':
+        d.bankQty = Math.max(1, Math.min(this.bankMax(), d.bankQty + (arg === '+' ? 1 : -1)));
         break;
       case 'bank-confirm': {
-        const { bankGive, bankGet } = this.draft;
-        if (bankGive && bankGet) this.act({ type: 'bankTrade', give: bankGive, get: bankGet });
+        const { bankGive, bankGet } = d;
+        if (!bankGive || !bankGet) break;
+        const n = Math.min(d.bankQty, this.bankMax());
+        for (let i = 0; i < n; i++) if (!this.act({ type: 'bankTrade', give: bankGive, get: bankGet })) break;
+        d.bankQty = 1;
         break;
       }
       case 'offer':
-        if (resCount(this.draft.give) === 0 || resCount(this.draft.get) === 0) this.toast('Pick what you give and what you want.', 'bad');
-        else this.act({ type: 'offerTrade', give: { ...this.draft.give }, get: { ...this.draft.get } });
+        if (resCount(d.give) === 0 || resCount(d.get) === 0) this.toast(t('Pick what you give and what you want.'), 'bad');
+        else this.act({ type: 'offerTrade', give: { ...d.give }, get: { ...d.get } });
         break;
       case 'confirm-trade':
         if (this.act({ type: 'confirmTrade', with: +arg })) {
-          this.draft.give = emptyRes();
-          this.draft.get = emptyRes();
+          d.give = emptyRes();
+          d.get = emptyRes();
         }
         break;
       case 'cancel-offer':
@@ -420,15 +763,46 @@ export class GameView {
     return Math.min(this.me.goldOwed, resCount(this.g.bank));
   }
 
-  private buildHighlight(): Highlight {
+  /** The most cards the bank will hand me in one go for the chosen trade. */
+  private bankMax(): number {
+    const { bankGive, bankGet } = this.draft;
+    if (!bankGive || !bankGet) return 0;
+    return Math.min(Math.floor(this.me.hand[bankGive] / this.g.tradeRatio(this.meId, bankGive)), this.g.bank[bankGet]);
+  }
+
+  private modeSpots(mode: Exclude<Mode, null>): number[] {
     const g = this.g;
     const me = this.meId;
-    if (!this.canBuild) return { kind: 'none' };
-    if (this.mode === 'road') return { kind: 'roads', ids: g.validRoadSpots(me) };
-    if (this.mode === 'ship') return { kind: 'ships', ids: g.validShipSpots(me) };
-    if (this.mode === 'outpost') return { kind: 'outposts', ids: g.validOutpostSpots(me) };
-    if (this.mode === 'stronghold') return { kind: 'strongholds', ids: g.validStrongholdSpots(me) };
-    return { kind: 'none' };
+    switch (mode) {
+      case 'road':
+        return g.validRoadSpots(me);
+      case 'ship':
+        return g.validShipSpots(me);
+      case 'outpost':
+        return g.validOutpostSpots(me);
+      case 'stronghold':
+        return g.validStrongholdSpots(me);
+      case 'guard':
+        return g.validGuardSpots(me);
+      case 'promote':
+        return g.validPromoteSpots(me);
+      case 'activate':
+        return g.validActivateSpots(me);
+      case 'palisade':
+        return g.validPalisadeSpots(me);
+      case 'chase':
+        return g.validChaseSpots(me);
+    }
+  }
+
+  private buildHighlight(): Highlight {
+    const mode = this.mode;
+    if (!this.canBuild || !mode) return { kind: 'none' };
+    const ids = this.modeSpots(mode);
+    if (mode === 'road' || mode === 'ship') return { kind: mode === 'road' ? 'roads' : 'ships', ids };
+    if (mode === 'outpost') return { kind: 'outposts', ids };
+    if (mode === 'stronghold' || mode === 'palisade') return { kind: 'strongholds', ids };
+    return { kind: 'corners', ids };
   }
 
   private highlight(): Highlight {
@@ -451,58 +825,64 @@ export class GameView {
     }
   }
 
+  private modePrompt(): string {
+    return `${tHtml('Click a glowing spot to {what}.', { what: t(MODE_TEXT[this.mode!]) })} ${t('<kbd>Esc</kbd> cancels.')}`;
+  }
+
   private prompt(): string {
     const g = this.g;
-    const who = esc(g.currentPlayer.name);
-    if (g.phase === 'over') return `${esc(g.players[g.winner!].name)} wins the island!`;
+    const name = g.currentPlayer.name;
+    if (g.phase === 'over') return t('{name} wins the island!', { name: g.players[g.winner!].name });
     if (g.phase === 'discard') {
-      if (g.pendingDiscard[this.meId] > 0) return `The Storm hits! Discard ${g.pendingDiscard[this.meId]} cards.${this.timerHtml()}`;
-      const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => esc(p.name));
-      return `Waiting for ${waiting.join(', ')} to discard…`;
+      const need = g.pendingDiscard[this.meId];
+      if (need > 0) return tn('The Storm hits! Discard {n} card.', 'The Storm hits! Discard {n} cards.', need);
+      const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => p.name);
+      return t('Waiting for {names} to discard…', { names: waiting.join(', ') });
     }
     if (!this.myTurn) {
-      if (this.mode) return `⚡ Click a glowing spot to build ${BUILD_LABEL[this.mode]}. <kbd>Esc</kbd> cancels.`;
+      if (this.mode) return `⚡ ${this.modePrompt()}`;
       const doing: Record<string, string> = {
-        setup: 'is choosing a spot…',
-        roll: 'is about to roll…',
-        storm: g.board.seafaring ? 'is steering the Storm or the Maelstrom…' : 'is steering the Storm…',
-        steal: 'is picking a victim…',
-        main: 'is taking their turn…',
-        trailblazer: 'is blazing trails…',
+        setup: '{name} is choosing a spot…',
+        roll: '{name} is about to roll…',
+        storm: g.board.seafaring ? '{name} is steering the Storm or the Maelstrom…' : '{name} is steering the Storm…',
+        steal: '{name} is picking a victim…',
+        main: '{name} is taking their turn…',
+        trailblazer: '{name} is blazing trails…',
       };
-      const rush = this.canBuild ? ' <small class="rush-note">⚡ Rush mode: build, buy and trade with the bank any time.</small>' : '';
-      return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${who} ${doing[g.phase] ?? ''}${rush}`;
+      const rush = this.canBuild ? ` <small class="rush-note">${t('⚡ Rush: build, buy, trade and play cards any time.')}</small>` : '';
+      return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
     }
     switch (g.phase) {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
-        const home = g.board.map === 'heartland' ? '' : ' on a home island';
-        return g.setupStage === 'outpost'
-          ? `Place your ${second ? 'second' : 'first'} outpost${home}${second ? ' (it pays out right away)' : ''}.`
-          : 'Now place a road touching that outpost.';
+        const home = g.board.map !== 'heartland' && g.board.map !== 'classic';
+        if (g.setupStage === 'road') return t('Now place a road touching that outpost.');
+        if (second) return home ? t('Place your second outpost on a home island (it pays out right away).') : t('Place your second outpost (it pays out right away).');
+        return home ? t('Place your first outpost on a home island.') : t('Place your first outpost.');
       }
       case 'roll':
-        return `Your turn: roll the dice <kbd>Space</kbd>${g.rules.rushMode ? ' <small class="rush-note">⚡ Others may build while you roll.</small>' : ''}`;
+        return `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
       case 'storm': {
-        const sea = g.maelstromSpots().length > 0 ? ', or a sea tile to stir up the 🌀 Maelstrom and raid ships' : '';
-        return `Steer the Storm: click a land tile to block it${sea}.${g.rules.gentleStorm ? ` <small>Gentle Storm: players with ${GENTLE_STORM_VP} VP or less are sheltered.</small>` : ''}`;
+        if (g.chasing) return t('Your guard chases the Storm: pick a new land tile for it.');
+        const sea = g.maelstromSpots().length > 0;
+        const base = sea ? t('Steer the Storm: click a land tile to block it, or a sea tile to stir up the 🌀 Maelstrom.') : t('Steer the Storm: click a land tile to block it.');
+        const gentle = g.rules.gentleStorm ? ` <small>${t('Gentle Storm: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>` : '';
+        return base + gentle;
       }
       case 'steal':
-        return 'Choose who to rob.';
+        return t('Choose who to rob.');
       case 'trailblazer': {
         const n = g.freeRoads;
-        if (!g.board.seafaring) return `Trailblazer: place ${n} free road${n === 1 ? '' : 's'}.`;
+        if (!g.board.seafaring) return tn('Trailblazer: place {n} free road.', 'Trailblazer: place {n} free roads.', n);
         const kind = this.trailKind();
         const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
         const pick = both
-          ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">🛤️ Road</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">⛵ Ship</button></span>`
+          ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">🛤️ ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">⛵ ${t('Ship')}</button></span>`
           : '';
-        return `Trailblazer: place ${n} free road${n === 1 ? '' : 's'} or ship${n === 1 ? '' : 's'}.${pick}`;
+        return tn('Trailblazer: place {n} free road or ship.', 'Trailblazer: place {n} free roads or ships.', n) + pick;
       }
       case 'main':
-        return this.mode
-          ? `Click a glowing spot to build ${BUILD_LABEL[this.mode]}. <kbd>Esc</kbd> cancels.`
-          : 'Build, trade, or end your turn <kbd>E</kbd>';
+        return this.mode ? this.modePrompt() : `${t('Build, trade, or end your turn')} <kbd>E</kbd>`;
       default:
         return '';
     }
@@ -510,76 +890,101 @@ export class GameView {
 
   private render(): void {
     const g = this.g;
-    this.stageEl.innerHTML = `
-      ${this.renderTopBar()}
-      ${this.renderIncomingOffer()}
-      <div class="board-wrap">${renderBoard(g, this.highlight())}</div>
-      <div class="prompt">${this.prompt()}</div>
-      ${this.renderDock()}`;
-    this.sideEl.innerHTML = `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`;
-    this.modalEl.innerHTML = this.renderModal();
+    const look = prefs().view3d ? LOOK_3D : LOOK_FLAT;
+    this.camera.setBox(boardBox(g, look));
+    setHtml(this.el.info, this.renderInfo());
+    setHtml(this.el.dice, this.renderDice());
+    setHtml(this.el.topActions, this.renderTopActions());
+    setHtml(this.el.offer, this.renderIncomingOffer());
+    setHtml(this.el.board, renderBoard(g, this.highlight(), look, this.camera.viewBox()));
+    this.camera.apply();
+    setHtml(this.el.prompt, this.prompt());
+    setHtml(this.el.dock, this.renderDock());
+    const log = this.el.side.querySelector('.log-list');
+    const atBottom = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    setHtml(this.el.side, `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`);
+    const newLog = this.el.side.querySelector('.log-list');
+    if (newLog && atBottom) newLog.scrollTop = newLog.scrollHeight;
+    setHtml(this.el.modal, this.renderModal());
+    this.root.querySelector('.chat h3')?.replaceChildren(t('Chat'));
+    const chatInput = this.root.querySelector<HTMLInputElement>('.chat-form input');
+    if (chatInput) chatInput.placeholder = t('Say something…');
+    this.root.querySelector('.chat-form button')?.replaceChildren(t('Send'));
     this.updateTimer();
-    const log = this.sideEl.querySelector('.log-list');
-    if (log) log.scrollTop = log.scrollHeight;
   }
 
   private renderChat(): void {
     const online = this.session.online;
-    if (!online || !this.chatList) return;
-    this.chatList.innerHTML = online
+    if (!online || !this.el.chat) return;
+    this.el.chat.innerHTML = online
       .chat()
       .map((c) => `<li><span class="dot" style="background:${esc(c.color)}"></span><b>${esc(c.name)}</b> ${esc(c.text)}</li>`)
       .join('');
-    this.chatList.scrollTop = this.chatList.scrollHeight;
-  }
-
-  private renderTopBar(): string {
-    const g = this.g;
-    const online = this.session.online;
-    let dice = '<div class="dice empty">No roll yet</div>';
-    if (g.dice && g.lastRoller !== null) {
-      const [a, b] = g.dice;
-      const lucky = g.luckyDoubles && a === b;
-      const roller = g.players[g.lastRoller];
-      dice = `<div class="dice ${g.hasRolled ? '' : 'stale'}" title="${esc(roller.name)} rolled ${a + b}">
-        <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b)}<span class="sum">${a + b}</span>${lucky ? '<span class="lucky-badge" title="Lucky doubles: every tile pays out twice">×2 DOUBLES</span>' : ''}</div>`;
-    }
-    const actions = online
-      ? `${online.connected() ? '' : '<span class="net-pill">Reconnecting…</span>'}
-         <span class="room-chip" title="Room code">Room ${esc(online.room().code)}</span>
-         <button class="ghost" data-action="rules">Rules</button>
-         <button class="ghost" data-action="leave">Leave</button>`
-      : `<button class="ghost" data-action="speed" title="Bot speed">Bots ${this.session.speed?.value() ?? 1}×</button>
-         <button class="ghost" data-action="rules">Rules</button>
-         <button class="ghost" data-action="new-game">New game</button>`;
-    return `
-      <header class="topbar">
-        <div class="logo">COLONIST <span>RUSH</span></div>
-        <div class="turn">${g.phase === 'setup' ? 'Settling the island' : `Turn ${g.turn}`} · First to ${g.targetVp} VP
-          <span class="map-chip" title="${esc(MAP_INFO[g.board.map].blurb)}">${this.mapLabel()}</span></div>
-        ${g.rules.rushMode ? '<span class="map-chip rush" title="Rush mode: everyone builds, buys and trades with the bank any time">⚡ Rush mode</span>' : ''}
-        ${g.phase === 'discard' ? '' : this.timerHtml()}
-        ${dice}
-        <div class="top-actions">${actions}</div>
-      </header>`;
+    this.el.chat.scrollTop = this.el.chat.scrollHeight;
   }
 
   private mapLabel(): string {
     const g = this.g;
-    const info = MAP_INFO[g.board.map];
     if (g.board.map === 'custom') {
       // Online games leave the drawing out of the game state; the room still has its name.
-      const name = g.rules.customMap?.name ?? this.session.online?.room().options.customMap?.name ?? 'Custom map';
-      return `${info.icon} ${esc(name)}`;
+      const name = g.rules.customMap?.name ?? this.session.online?.room().options.customMap?.name ?? t('Custom map');
+      return `✏️ ${esc(name)}`;
     }
-    return `${info.icon} ${info.name} · ${SIZE_INFO[g.board.size].name}`;
+    return `${mapName(g.board.map)} · ${sizeName(g.board.size)}`;
   }
 
-  /** A countdown for whoever the game is waiting on, kept current by updateTimer. */
-  private timerHtml(): string {
-    return '<span class="turn-timer" hidden></span>';
+  private renderInfo(): string {
+    const g = this.g;
+    const turn = g.phase === 'setup' ? t('Settling the island') : t('Turn {n}', { n: g.turn });
+    return `
+      <div class="turn">${turn} · ${t('First to {n} VP', { n: g.targetVp })}</div>
+      <span class="map-chip">${this.mapLabel()}</span>
+      ${g.rules.rushMode ? `<span class="map-chip rush" title="${t('Rush mode: dice roll by themselves; everyone builds, trades and plays cards any time')}">⚡ ${t('Rush')}</span>` : ''}
+      ${g.rules.raiders ? this.renderRaid() : ''}
+      ${g.phase === 'discard' ? '' : '<span class="turn-timer" hidden></span>'}`;
   }
 
+  private renderRaid(): string {
+    const g = this.g;
+    const strength = g.raidStrength();
+    const defense = g.players.reduce((s, p) => s + g.defenseOf(p.id), 0);
+    const steps = Array.from({ length: RAID.track }, (_, i) => `<span class="raid-step ${i < g.raidTrack ? 'on' : ''}"></span>`).join('');
+    const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per stronghold. Defense: the ranks of all ready guards.');
+    return `<div class="raid-track ${defense >= strength ? 'safe' : 'danger'}" title="${title}">
+      <span class="raid-steps">${steps}<span class="raid-ship" style="--pos:${g.raidTrack / RAID.track}">🏴‍☠️</span><span class="raid-isle">🏝️</span></span>
+      <span class="raid-vs">⚔️ ${strength} <small>vs</small> 🛡️ ${defense}</span></div>`;
+  }
+
+  private renderDice(): string {
+    const g = this.g;
+    if (!g.dice || g.lastRoller === null) return `<div class="dice empty">${t('No roll yet')}</div>`;
+    const [a, b] = g.dice;
+    const lucky = g.luckyDoubles && a === b && a + b !== 7;
+    const roller = g.players[g.lastRoller];
+    const rolling = Date.now() < this.diceAnimUntil ? ' rolling' : '';
+    const event =
+      g.rules.raiders && g.eventShip !== null
+        ? `<span class="event-die ${g.eventShip ? 'ship' : ''}" title="${g.eventShip ? t('The raider fleet moves closer') : t('The raiders hold back')}">${g.eventShip ? '🏴‍☠️' : '⚓'}</span>`
+        : '';
+    return `<div class="dice${g.hasRolled ? '' : ' stale'}${rolling}" title="${t('{name} rolled {n}', { name: roller.name, n: a + b })}">
+      <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b)}${event}<span class="sum ${a + b === 7 ? 'seven' : ''}">${a + b}</span>${lucky ? `<span class="lucky-badge">×2</span>` : ''}</div>`;
+  }
+
+  private renderTopActions(): string {
+    const online = this.session.online;
+    const common = `<button class="ghost icon-btn" data-action="rules" title="${t('Rules')}">📖</button>
+      <button class="ghost icon-btn" data-action="settings" title="${t('Settings')}">⚙️</button>`;
+    return online
+      ? `${online.connected() ? '' : `<span class="net-pill">${t('Reconnecting…')}</span>`}
+         <span class="room-chip" title="${t('Room code')}">${esc(online.room().code)}</span>
+         ${common}
+         <button class="ghost" data-action="leave">${t('Leave')}</button>`
+      : `<button class="ghost" data-action="speed" title="${t('Bot speed')}">🤖 ${this.session.speed?.value() ?? 1}×</button>
+         ${common}
+         <button class="ghost" data-action="new-game">${t('New game')}</button>`;
+  }
+
+  /** Updates the countdown for whoever the game is waiting on. */
   private updateTimer(): void {
     const deadline = this.session.deadline();
     for (const el of this.root.querySelectorAll<HTMLElement>('.turn-timer')) {
@@ -594,19 +999,25 @@ export class GameView {
   private renderIncomingOffer(): string {
     const g = this.g;
     const o = g.tradeOffer;
-    if (!o || g.phase !== 'main' || o.from === this.meId) return '';
+    if (!o || !g.tradeOpen() || o.from === this.meId) return '';
     const from = g.players[o.from];
     const reply = o.responses[this.meId];
     if (reply !== null) {
-      return `<div class="offer-banner quiet" style="--pc:${from.color}">You ${reply === 'accept' ? 'accepted' : 'declined'} ${esc(from.name)}'s offer.</div>`;
+      const text = reply === 'accept' ? t('You accepted {name}’s offer. Waiting for them…', { name: from.name }) : t('You declined {name}’s offer.', { name: from.name });
+      return `<div class="offer-banner quiet" style="--pc:${from.color}"><span class="swatch"></span>${text}</div>`;
     }
     const canAccept = RESOURCES.every((r) => o.get[r] <= this.me.hand[r]);
     return `
       <div class="offer-banner" style="--pc:${from.color}">
-        <div><b>${esc(from.name)}</b> offers you <b>${describeRes(o.give)}</b> for <b>${describeRes(o.get)}</b></div>
+        <div class="offer-who"><span class="swatch"></span><b>${esc(from.name)}</b> ${t('offers a deal')}</div>
+        <div class="offer-deal">
+          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards">${resCards(o.give)}</div></div>
+          <span class="offer-arrow">⇄</span>
+          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards">${resCards(o.get)}</div></div>
+        </div>
         <div class="offer-actions">
-          <button class="primary" data-action="respond" data-arg="yes" ${canAccept ? '' : 'disabled title="You do not have the cards they want"'}>Accept</button>
-          <button data-action="respond" data-arg="no">Decline</button>
+          <button class="primary" data-action="respond" data-arg="yes" ${canAccept ? '' : `disabled title="${t('You do not have the cards they want')}"`}>✓ ${t('Accept')}</button>
+          <button data-action="respond" data-arg="no">✕ ${t('Decline')}</button>
         </div>
       </div>`;
   }
@@ -617,10 +1028,10 @@ export class GameView {
     const main = this.canBuild;
     const hand = RESOURCES.map(
       (r) => `
-        <div class="res-card ${me.hand[r] ? '' : 'zero'}" style="--c:${RESOURCE_INFO[r].color}" title="${RESOURCE_INFO[r].label}">
-          <span class="icon">${RESOURCE_INFO[r].icon}</span>
+        <div class="res-card ${me.hand[r] ? '' : 'zero'}" style="--c:${RESOURCE_INFO[r].color}" title="${resName(r)}">
+          <span class="icon">${icon(r)}</span>
           <span class="count">${me.hand[r]}</span>
-          <span class="label">${RESOURCE_INFO[r].label}</span>
+          <span class="label">${resName(r)}</span>
         </div>`,
     ).join('');
 
@@ -632,38 +1043,55 @@ export class GameView {
       .map(([c, n]) => {
         const info = CARD_INFO[c];
         const can = playable.includes(c) && n.ready > 0;
-        return `<button class="dev-card ${c === 'landmark' ? 'passive' : ''}" ${can ? '' : 'disabled'} data-action="play" data-arg="${c}" title="${esc(info.text)}${n.fresh ? ' (new cards can be played next turn)' : ''}">
-          <span class="icon">${info.icon}</span><span>${info.label}</span><span class="n">×${n.ready + n.fresh}</span>${n.fresh ? '<span class="new">new</span>' : ''}
+        const note = n.fresh ? ` ${t('(new cards can be played next turn)')}` : '';
+        return `<button class="dev-card ${c === 'landmark' ? 'passive' : ''} ${can ? 'ready' : ''}" ${can ? '' : 'disabled'} data-action="play" data-arg="${c}" title="${cardText(c)}${note}">
+          <span class="icon">${info.icon}</span><span class="dev-name">${cardName(c)}</span><span class="n">×${n.ready + n.fresh}</span>${n.fresh ? `<span class="new">${t('new')}</span>` : ''}
         </button>`;
       })
       .join('');
 
-    const btn = (kind: Exclude<Mode, null>, label: string, spots: number) => {
+    const btn = (kind: BuildMode, label: string, emoji: string) => {
+      const spots = main ? this.modeSpots(kind).length : 0;
       const ok = main && g.canAfford(this.meId, kind) && spots > 0;
       return `<button class="build ${this.mode === kind ? 'active' : ''}" data-action="mode" data-arg="${kind}" ${ok ? '' : 'disabled'}>
-        <span>${label}</span><span class="costs">${costChips(kind)}</span></button>`;
+        <span class="b-name">${emoji} ${label}</span><span class="costs">${costChips(kind)}</span></button>`;
     };
     const canBuy = main && g.canAfford(this.meId, 'card') && g.deckSize > 0;
-    const rollBtn =
-      this.myTurn && g.phase === 'roll'
-        ? '<button class="primary big" data-action="roll">🎲 Roll</button>'
-        : `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>End turn</button>`;
+    let turnBtn: string;
+    if (this.myTurn && g.phase === 'roll' && !g.rules.rushMode) turnBtn = `<button class="primary big roll-btn" data-action="roll">🎲 ${t('Roll')}</button>`;
+    else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>${t('End turn')}</button>`;
     const offerOpen = g.tradeOffer && g.tradeOffer.from === this.meId;
+    const tradeOk = main || (g.tradeOpen() && g.mayOffer(this.meId));
+
+    let guards = '';
+    if (g.rules.raiders) {
+      const chase = this.modeSpots('chase').length > 0;
+      guards = `<div class="action-group guards">
+        ${btn('guard', t('Guard'), '🛡️')}
+        ${btn('promote', t('Promote'), '⭐')}
+        ${btn('activate', t('Ready'), '🔥')}
+        ${btn('palisade', t('Palisade'), '🪵')}
+        ${chase ? `<button class="build chase ${this.mode === 'chase' ? 'active' : ''}" data-action="mode" data-arg="chase"><span class="b-name">⚔️ ${t('Chase')}</span><span class="costs">${t('free')}</span></button>` : ''}
+      </div>`;
+    }
 
     return `
-      <section class="dock">
-        <div class="hand">${hand}</div>
-        <div class="cards">${cards || '<span class="muted">No development cards yet</span>'}</div>
-        <div class="actions">
-          ${btn('road', 'Road', main ? g.validRoadSpots(this.meId).length : 0)}
-          ${g.board.seafaring ? btn('ship', 'Ship', main ? g.validShipSpots(this.meId).length : 0) : ''}
-          ${btn('outpost', 'Outpost', main ? g.validOutpostSpots(this.meId).length : 0)}
-          ${btn('stronghold', 'Stronghold', main ? g.validStrongholdSpots(this.meId).length : 0)}
-          <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="Buy a development card"><span>Dev card</span><span class="costs">${costChips('card')}</span></button>
-          <button class="build trade ${offerOpen ? 'active' : ''}" data-action="trade-open" ${main ? '' : 'disabled'}><span>Trade</span><span class="costs">${offerOpen ? 'offer open' : '⇄'}</span></button>
-          ${rollBtn}
+      <div class="hand">${hand}</div>
+      <div class="cards">${cards || `<span class="muted">${t('No development cards yet')}</span>`}</div>
+      <div class="actions">
+        <div class="action-group">
+          ${btn('road', t('Road'), '🛤️')}
+          ${g.board.seafaring ? btn('ship', t('Ship'), '⛵') : ''}
+          ${btn('outpost', t('Outpost'), '🏠')}
+          ${btn('stronghold', t('Stronghold'), '🏰')}
+          <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">🎴 ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
         </div>
-      </section>`;
+        ${guards}
+        <div class="action-group">
+          <button class="build trade ${offerOpen ? 'active' : ''}" data-action="trade-open" ${tradeOk ? '' : 'disabled'}><span class="b-name">🤝 ${t('Trade')}</span><span class="costs">${offerOpen ? t('offer open') : '⇄'}</span></button>
+          ${turnBtn}
+        </div>
+      </div>`;
   }
 
   private renderPlayers(): string {
@@ -672,44 +1100,47 @@ export class GameView {
     const rows = g.players
       .map((p) => {
         const isMe = p.id === this.meId;
-        const vp = isMe ? g.vp(p.id) : g.publicVp(p.id);
+        const vp = isMe || g.phase === 'over' ? g.vp(p.id) : g.publicVp(p.id);
         const seat = seats?.[p.id];
         const tags = [
-          isMe ? '<em>(you)</em>' : '',
-          seat?.kind === 'bot' ? '<span class="tag">bot</span>' : '',
-          seat?.kind === 'human' && !seat.connected ? '<span class="tag warn">offline</span>' : '',
-          seat?.kind === 'human' && p.isBot ? '<span class="tag">autopilot</span>' : '',
+          isMe ? `<em>${t('(you)')}</em>` : '',
+          seat?.kind === 'bot' || (!seats && p.isBot) ? `<span class="tag">${t('bot')}</span>` : '',
+          seat?.kind === 'human' && !seat.connected ? `<span class="tag warn">${t('offline')}</span>` : '',
+          seat?.kind === 'human' && p.isBot ? `<span class="tag">${t('autopilot')}</span>` : '',
         ].join(' ');
         const badges = [
-          g.longestRoadHolder === p.id ? '<span class="badge">🛤️ Longest Road</span>' : '',
-          g.wardenHolder === p.id ? '<span class="badge">🧭 Warden</span>' : '',
+          g.longestRoadHolder === p.id ? `<span class="badge">🛤️ ${t('Longest Road')}</span>` : '',
+          g.wardenHolder === p.id ? `<span class="badge">🧭 ${t('Warden')}</span>` : '',
+          p.defender ? `<span class="badge">🛡️ ${t('Defender')}${p.defender > 1 ? ` ×${p.defender}` : ''}</span>` : '',
         ].join('');
+        const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         return `
-          <div class="player ${g.current === p.id && g.phase !== 'over' ? 'active' : ''}" style="--pc:${p.color}">
+          <div class="player ${g.current === p.id && g.phase !== 'over' ? 'active' : ''} ${waiting ? 'waiting' : ''}" style="--pc:${p.color}">
             <div class="player-head">
-              <span class="swatch"></span>
+              <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
               <span class="name">${esc(p.name)} ${tags}</span>
-              <span class="vp" title="Victory points${isMe ? '' : ' (hidden Landmarks not shown)'}">${vp}<small>VP</small></span>
+              <span class="vp" title="${isMe ? t('Victory points') : t('Victory points (hidden VP cards not shown)')}">${vp}<small>${t('VP')}</small></span>
             </div>
             <div class="stats">
-              <span title="Resource cards">🂠 ${handSize(p)}</span>
-              <span title="Development cards">🎴 ${cardTotal(p)}</span>
-              <span title="${g.board.seafaring ? 'Longest route (roads and ships)' : 'Longest road'}">🛤️ ${p.longestRoad}</span>
-              ${g.board.seafaring ? `<span title="Landfalls: new islands settled, +1 VP each">🏝️ ${p.landfalls.length}</span>` : ''}
-              <span title="Scouts played">🧭 ${p.scoutsPlayed}</span>
+              <span title="${t('Resource cards')}">🂠 ${handSize(p)}</span>
+              <span title="${t('Development cards')}">🎴 ${cardTotal(p)}</span>
+              <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">🛤️ ${p.longestRoad}</span>
+              <span title="${t('Scouts played')}">🧭 ${p.scoutsPlayed}</span>
+              ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">🏝️ ${p.landfalls.length}</span>` : ''}
+              ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">🛡️ ${g.defenseOf(p.id)}</span>` : ''}
             </div>
             ${badges ? `<div class="badges">${badges}</div>` : ''}
           </div>`;
       })
       .join('');
-    return `<section class="panel"><h3>Players</h3>${rows}</section>`;
+    return `<section class="panel"><h3>${t('Players')}</h3>${rows}</section>`;
   }
 
   private renderBank(): string {
     const g = this.g;
-    return `<section class="panel bank"><h3>Bank</h3><div class="bank-row">
-      ${RESOURCES.map((r) => `<span title="${RESOURCE_INFO[r].label}">${RESOURCE_INFO[r].icon} ${g.bank[r]}</span>`).join('')}
-      <span title="Development cards left">🎴 ${g.deckSize}</span></div></section>`;
+    return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row">
+      ${RESOURCES.map((r) => `<span title="${resName(r)}">${icon(r)} ${g.bank[r]}</span>`).join('')}
+      <span title="${t('Development cards left')}">🎴 ${g.deckSize}</span></div></section>`;
   }
 
   private renderLog(): string {
@@ -718,10 +1149,10 @@ export class GameView {
       .slice(-80)
       .map((e) => {
         const color = e.player !== undefined ? g.players[e.player].color : 'transparent';
-        return `<li class="log-${e.kind}"><span class="dot" style="background:${color}"></span>${esc(e.text)}</li>`;
+        return `<li class="log-${e.kind}"><span class="dot" style="background:${color}"></span>${logHtml(e)}</li>`;
       })
       .join('');
-    return `<section class="panel log"><h3>Log</h3><ul class="log-list">${items}</ul></section>`;
+    return `<section class="panel log"><h3>${t('Log')}</h3><ul class="log-list">${items}</ul></section>`;
   }
 
   // ------------------------------------------------------------ modals
@@ -729,14 +1160,14 @@ export class GameView {
   private renderModal(): string {
     const g = this.g;
     if (g.phase === 'over') {
-      return this.overDismissed ? '<button class="primary floating" data-action="show-result">Show results</button>' : this.modalOver();
+      return this.overDismissed ? `<button class="primary floating" data-action="show-result">${t('Show results')}</button>` : this.modalOver();
     }
     if (g.phase === 'discard' && g.pendingDiscard[this.meId] > 0) return this.modalDiscard();
     if (this.me.goldOwed > 0) return this.modalGold();
     if (g.phase === 'steal' && this.myTurn) return this.modalSteal();
     switch (this.modal) {
       case 'trade':
-        return this.canBuild ? this.modalTrade() : '';
+        return this.modalTrade();
       case 'windfall':
         return this.modalWindfall();
       case 'embargo':
@@ -757,15 +1188,15 @@ export class GameView {
     const picked = resCount(this.discardSel);
     const rows = RESOURCES.filter((r) => this.me.hand[r] > 0)
       .map(
-        (r) => `<div class="stepper-row"><span>${RESOURCE_INFO[r].icon} ${RESOURCE_INFO[r].label} <small>(have ${this.me.hand[r]})</small></span>
+        (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(have {n})', { n: this.me.hand[r] })}</small></span>
           <span class="stepper"><button data-action="discard-dec" data-arg="${r}">−</button><b>${this.discardSel[r]}</b><button data-action="discard-inc" data-arg="${r}">+</button></span></div>`,
       )
       .join('');
     return this.wrapModal(`
-      <h2>⛈️ The Storm hits!</h2>
-      <p>You hold more than ${this.g.rules.discardLimit} cards. Discard ${need} (${picked}/${need} chosen).</p>
+      <h2>⛈️ ${t('The Storm hits!')}</h2>
+      <p>${t('You hold more cards than your discard limit ({limit}). Discard {n} ({picked}/{n} chosen).', { limit: this.g.discardLimitFor(this.meId), n: need, picked })}</p>
       ${rows}
-      <div class="modal-actions"><button class="primary" data-action="discard-confirm" ${picked === need ? '' : 'disabled'}>Discard</button></div>`);
+      <div class="modal-actions"><button class="primary" data-action="discard-confirm" ${picked === need ? '' : 'disabled'}>${t('Discard')}</button></div>`);
   }
 
   private modalGold(): string {
@@ -774,19 +1205,19 @@ export class GameView {
     const picked = resCount(this.goldSel);
     if (due === 0) {
       return this.wrapModal(`
-        <h2>🪙 Gold!</h2><p>You struck gold, but the bank has nothing left to pay you with.</p>
-        <div class="modal-actions"><button class="primary" data-action="gold-confirm">OK</button></div>`);
+        <h2>🪙 ${t('Gold!')}</h2><p>${t('You struck gold, but the bank has nothing left to pay you with.')}</p>
+        <div class="modal-actions"><button class="primary" data-action="gold-confirm">${t('OK')}</button></div>`);
     }
     const rows = RESOURCES.map(
-      (r) => `<div class="stepper-row"><span>${RESOURCE_INFO[r].icon} ${RESOURCE_INFO[r].label} <small>(bank ${g.bank[r]})</small></span>
+      (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(bank {n})', { n: g.bank[r] })}</small></span>
         <span class="stepper"><button data-action="gold-dec" data-arg="${r}">−</button><b>${this.goldSel[r]}</b><button data-action="gold-inc" data-arg="${r}" ${g.bank[r] > this.goldSel[r] && picked < due ? '' : 'disabled'}>+</button></span></div>`,
     ).join('');
     return this.wrapModal(
       `
-      <h2>🪙 Gold!</h2>
-      <p>Your gold vein pays <b>${due}</b> resource${due === 1 ? '' : 's'} of your choice (${picked}/${due} chosen).</p>
+      <h2>🪙 ${t('Gold!')}</h2>
+      <p>${tn('Your gold vein pays {n} resource of your choice ({picked}/{n} chosen).', 'Your gold vein pays {n} resources of your choice ({picked}/{n} chosen).', due, { picked })}</p>
       ${rows}
-      <div class="modal-actions"><button class="primary" data-action="gold-confirm" ${picked === due ? '' : 'disabled'}>Take them</button></div>`,
+      <div class="modal-actions"><button class="primary" data-action="gold-confirm" ${picked === due ? '' : 'disabled'}>${t('Take them')}</button></div>`,
       'gold-modal',
     );
   }
@@ -797,165 +1228,210 @@ export class GameView {
       .stealTargets()
       .map(
         (pid) => `<button class="choice" data-action="steal" data-arg="${pid}" style="--pc:${g.players[pid].color}">
-          <span class="swatch"></span>${esc(g.players[pid].name)} <small>${handSize(g.players[pid])} cards</small></button>`,
+          <span class="avatar">${esc(g.players[pid].name.slice(0, 1).toUpperCase())}</span>${esc(g.players[pid].name)} <small>${tn('{n} card', '{n} cards', handSize(g.players[pid]))}</small></button>`,
       )
       .join('');
     const sea = g.raider === 'maelstrom';
     return this.wrapModal(
-      `<h2>${sea ? '🌀 Raid a ship' : 'Rob a neighbor'}</h2><p>Take 1 random card from${sea ? ' a player sailing beside the Maelstrom' : ''}:</p><div class="choices">${buttons}</div>`,
+      `<h2>${sea ? `🏴‍☠️ ${t('Raid a ship')}` : `🗿 ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
     );
   }
 
   private modalTrade(): string {
+    const tab = this.tradeTab;
+    const tabs = `<div class="tabs">
+      <button class="${tab === 'players' ? 'sel' : ''}" data-action="trade-tab" data-arg="players">🤝 ${t('Players')}</button>
+      <button class="${tab === 'bank' ? 'sel' : ''}" data-action="trade-tab" data-arg="bank">🏦 ${t('Bank & harbors')}</button></div>`;
+    return this.wrapModal(
+      `<div class="modal-head"><h2>${t('Trade')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
+      ${tabs}
+      ${tab === 'players' ? this.tradePlayers() : this.tradeBank()}`,
+      'wide trade-modal',
+    );
+  }
+
+  private tradePlayers(): string {
     const g = this.g;
     const d = this.draft;
-    const giveChips = RESOURCES.map((r) => {
-      const ratio = g.tradeRatio(this.meId, r);
-      const ok = this.me.hand[r] >= ratio;
-      return `<button class="chip ${d.bankGive === r ? 'sel' : ''}" data-action="bank-give" data-arg="${r}" ${ok ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}<small>${ratio}:1</small></button>`;
-    }).join('');
-    const getChips = RESOURCES.map((r) => {
-      const ok = g.bank[r] > 0 && d.bankGive !== r;
-      return `<button class="chip ${d.bankGet === r ? 'sel' : ''}" data-action="bank-get" data-arg="${r}" ${ok ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}</button>`;
-    }).join('');
-    const bankReady = !!d.bankGive && !!d.bankGet && this.me.hand[d.bankGive] >= g.tradeRatio(this.meId, d.bankGive);
-
-    const o = g.tradeOffer && g.tradeOffer.from === this.meId ? g.tradeOffer : null;
-    let players: string;
-    if (!(this.myTurn && g.phase === 'main')) {
-      players = `
-        <h3>Offer to players</h3>
-        <p class="muted">Deals with other players happen on your own turn. The bank and your harbors trade any time in Rush mode.</p>`;
-    } else if (o) {
+    const own = g.tradeOffer && g.tradeOffer.from === this.meId ? g.tradeOffer : null;
+    if (own) {
       const rows = g.players
         .filter((p) => p.id !== this.meId)
         .map((p) => {
-          const r = o.responses[p.id];
+          const r = own.responses[p.id];
           const status =
             r === 'accept'
-              ? `<button class="primary small" data-action="confirm-trade" data-arg="${p.id}">Trade</button>`
+              ? `<button class="primary small" data-action="confirm-trade" data-arg="${p.id}">✓ ${t('Trade with {name}', { name: p.name })}</button>`
               : r === 'decline'
-                ? '<span class="resp no">✖ declined</span>'
-                : '<span class="resp wait">… thinking</span>';
-          return `<li style="--pc:${p.color}"><span class="swatch"></span><span class="seat-name">${esc(p.name)}</span>${status}</li>`;
+                ? `<span class="resp no">✕ ${t('declined')}</span>`
+                : `<span class="resp wait"><span class="spinner"></span> ${t('thinking…')}</span>`;
+          return `<li style="--pc:${p.color}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(p.name)}</span>${status}</li>`;
         })
         .join('');
-      players = `
-        <h3>Your offer</h3>
-        <p>You give <b>${describeRes(o.give)}</b> and get <b>${describeRes(o.get)}</b>.</p>
+      return `
+        <div class="offer-summary">
+          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards">${resCards(own.give)}</div></div>
+          <span class="offer-arrow">⇄</span>
+          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards">${resCards(own.get)}</div></div>
+        </div>
         <ul class="offer-responses">${rows}</ul>
-        <button data-action="cancel-offer">Withdraw offer</button>`;
-    } else {
-      const stepper = (side: 'give' | 'get') =>
-        RESOURCES.map(
-          (r) => `<div class="mini-stepper"><span>${RESOURCE_INFO[r].icon}</span>
-            <button data-action="trade-step" data-arg="${side}:-:${r}">−</button><b>${d[side][r]}</b><button data-action="trade-step" data-arg="${side}:+:${r}">+</button></div>`,
-        ).join('');
-      players = `
-        <h3>Offer to players</h3>
-        <p class="muted">You give</p><div class="steppers">${stepper('give')}</div>
-        <p class="muted">You want</p><div class="steppers">${stepper('get')}</div>
-        <button class="primary" data-action="offer">Send offer to everyone</button>`;
+        <div class="modal-actions"><button data-action="cancel-offer">${t('Withdraw offer')}</button></div>`;
     }
+    const other = g.tradeOffer && g.tradeOffer.from !== this.meId ? g.players[g.tradeOffer.from] : null;
+    const canOffer = g.tradeOpen() && g.mayOffer(this.meId) && !other && (g.rules.rushMode || this.myTurn);
+    let note = '';
+    if (other) note = t('{name}’s offer is on the table. Answer it first.', { name: other.name });
+    else if (!canOffer) note = g.rules.rushMode ? t('Deals can be made once the dice are rolled.') : t('Deals with other players happen on your own turn, after the roll.');
 
-    return this.wrapModal(
-      `
-      <h2>Trade</h2>
-      <div class="trade-grid">
-        <section>
-          <h3>Bank &amp; harbors</h3>
-          <p class="muted">Give</p><div class="chips">${giveChips}</div>
-          <p class="muted">Get 1</p><div class="chips">${getChips}</div>
-          <button class="primary" data-action="bank-confirm" ${bankReady ? '' : 'disabled'}>Trade with bank</button>
-        </section>
-        <section>${players}</section>
-      </div>
-      <div class="modal-actions"><button data-action="close">Done</button></div>`,
-      'wide',
-    );
+    const side = (which: 'give' | 'get') =>
+      RESOURCES.map((r) => {
+        const n = d[which][r];
+        const have = this.me.hand[r];
+        const off = which === 'give' && have === 0;
+        return `<div class="trade-card ${n ? 'picked' : ''} ${off ? 'off' : ''}" style="--c:${RESOURCE_INFO[r].color}">
+          <button class="tc-face" data-action="trade-step" data-arg="${which}:+:${r}" ${off ? 'disabled' : ''} title="${resName(r)}">
+            <span class="icon">${icon(r)}</span>${which === 'give' ? `<small>${t('have {n}', { n: have })}</small>` : `<small>${resName(r)}</small>`}
+          </button>
+          ${n ? `<span class="tc-count">${n}</span><button class="tc-minus" data-action="trade-step" data-arg="${which}:-:${r}" aria-label="−">−</button>` : ''}
+        </div>`;
+      }).join('');
+    const ready = resCount(d.give) > 0 && resCount(d.get) > 0;
+    return `
+      <p class="muted">${t('Click cards to add them to the deal. Everyone sees your offer; you choose who to trade with.')}</p>
+      <div class="trade-row"><h4>${t('You give')}</h4><div class="trade-cards">${side('give')}</div></div>
+      <div class="trade-row"><h4>${t('You get')}</h4><div class="trade-cards">${side('get')}</div></div>
+      ${note ? `<p class="hint">${note}</p>` : ''}
+      <div class="modal-actions">
+        <button data-action="trade-clear" ${resCount(d.give) + resCount(d.get) ? '' : 'disabled'}>${t('Clear')}</button>
+        <button class="primary" data-action="offer" ${ready && canOffer ? '' : 'disabled'}>📣 ${t('Offer to everyone')}</button>
+      </div>`;
+  }
+
+  private tradeBank(): string {
+    const g = this.g;
+    const d = this.draft;
+    const can = this.canBuild;
+    const give = RESOURCES.map((r) => {
+      const ratio = g.tradeRatio(this.meId, r);
+      const ok = can && this.me.hand[r] >= ratio;
+      return `<button class="bank-card ${d.bankGive === r ? 'sel' : ''} ratio-${ratio}" style="--c:${RESOURCE_INFO[r].color}" data-action="bank-give" data-arg="${r}" ${ok ? '' : 'disabled'}>
+        <span class="icon">${icon(r)}</span><b class="ratio">${ratio}:1</b><small>${t('have {n}', { n: this.me.hand[r] })}</small></button>`;
+    }).join('');
+    const get = RESOURCES.map((r) => {
+      const ok = can && g.bank[r] > 0 && d.bankGive !== r;
+      return `<button class="bank-card ${d.bankGet === r ? 'sel' : ''}" style="--c:${RESOURCE_INFO[r].color}" data-action="bank-get" data-arg="${r}" ${ok ? '' : 'disabled'}>
+        <span class="icon">${icon(r)}</span><small>${t('bank {n}', { n: g.bank[r] })}</small></button>`;
+    }).join('');
+    const max = this.bankMax();
+    const qty = Math.min(d.bankQty, Math.max(1, max));
+    let summary = `<span class="muted">${t('Pick what to give and what to get.')}</span>`;
+    if (d.bankGive && d.bankGet && max > 0) {
+      const ratio = g.tradeRatio(this.meId, d.bankGive);
+      summary = `<div class="bank-deal">
+        <div class="mini-cards">${resCards({ [d.bankGive]: ratio * qty })}</div><span class="offer-arrow">→</span><div class="mini-cards">${resCards({ [d.bankGet]: qty })}</div>
+        <span class="stepper"><button data-action="bank-qty" data-arg="-" ${qty > 1 ? '' : 'disabled'}>−</button><b>×${qty}</b><button data-action="bank-qty" data-arg="+" ${qty < max ? '' : 'disabled'}>+</button></span></div>`;
+    }
+    return `
+      ${can ? '' : `<p class="hint">${t('You can trade with the bank on your turn after the roll (any time in Rush mode).')}</p>`}
+      <p class="muted">${t('Harbors you have settled improve your rates: 3:1 for any resource, 2:1 for their own.')}</p>
+      <div class="trade-row"><h4>${t('Give')}</h4><div class="bank-cards">${give}</div></div>
+      <div class="trade-row"><h4>${t('Get')}</h4><div class="bank-cards">${get}</div></div>
+      <div class="bank-summary">${summary}</div>
+      <div class="modal-actions"><button class="primary" data-action="bank-confirm" ${d.bankGive && d.bankGet && max > 0 ? '' : 'disabled'}>🏦 ${t('Trade with the bank')}</button></div>`;
   }
 
   private modalWindfall(): string {
     const picks = this.windfallPicks;
     const chips = RESOURCES.map(
-      (r) => `<button class="chip" data-action="windfall-pick" data-arg="${r}" ${picks.length < 2 && this.g.bank[r] > picks.filter((p) => p === r).length ? '' : 'disabled'}>${RESOURCE_INFO[r].icon}<small>${RESOURCE_INFO[r].label}</small></button>`,
+      (r) => `<button class="chip" data-action="windfall-pick" data-arg="${r}" ${picks.length < 2 && this.g.bank[r] > picks.filter((p) => p === r).length ? '' : 'disabled'}>${icon(r)}<small>${resName(r)}</small></button>`,
     ).join('');
     return this.wrapModal(`
-      <h2>🎁 Windfall</h2><p>Pick any 2 resources from the bank.</p>
+      <h2>${CARD_INFO.windfall.icon} ${cardName('windfall')}</h2><p>${t('Pick any 2 resources from the bank.')}</p>
       <div class="chips">${chips}</div>
-      <p class="picks">${picks.map((r) => RESOURCE_INFO[r].icon).join(' ') || '&nbsp;'}</p>
+      <p class="picks">${picks.map((r) => icon(r)).join(' ') || '&nbsp;'}</p>
       <div class="modal-actions">
-        <button data-action="close">Cancel</button>
-        <button data-action="windfall-reset" ${picks.length ? '' : 'disabled'}>Clear</button>
-        <button class="primary" data-action="windfall-confirm" ${picks.length === 2 ? '' : 'disabled'}>Take them</button>
+        <button data-action="close">${t('Cancel')}</button>
+        <button data-action="windfall-reset" ${picks.length ? '' : 'disabled'}>${t('Clear')}</button>
+        <button class="primary" data-action="windfall-confirm" ${picks.length === 2 ? '' : 'disabled'}>${t('Take them')}</button>
       </div>`);
   }
 
   private modalEmbargo(): string {
-    const chips = RESOURCES.map(
-      (r) => `<button class="chip" data-action="embargo" data-arg="${r}">${RESOURCE_INFO[r].icon}<small>${RESOURCE_INFO[r].label}</small></button>`,
-    ).join('');
+    const chips = RESOURCES.map((r) => `<button class="chip" data-action="embargo" data-arg="${r}">${icon(r)}<small>${resName(r)}</small></button>`).join('');
     return this.wrapModal(`
-      <h2>⚓ Embargo</h2><p>Name a resource. Every opponent hands you up to 2 of it.</p>
+      <h2>${CARD_INFO.embargo.icon} ${cardName('embargo')}</h2><p>${cardText('embargo')}</p>
       <div class="chips">${chips}</div>
-      <div class="modal-actions"><button data-action="close">Cancel</button></div>`);
+      <div class="modal-actions"><button data-action="close">${t('Cancel')}</button></div>`);
   }
 
   private modalRules(): string {
     const g = this.g;
     const r = g.rules;
-    const cards = (Object.keys(CARD_INFO) as CardType[])
-      .map((c) => `<li>${CARD_INFO[c].icon} <b>${CARD_INFO[c].label}</b>: ${CARD_INFO[c].text}</li>`)
-      .join('');
+    const cards = (Object.keys(CARD_INFO) as CardType[]).map((c) => `<li>${CARD_INFO[c].icon} <b>${cardName(c)}</b>: ${cardText(c)}</li>`).join('');
     const sea = g.board.seafaring;
     const fog = g.board.hexes.some((h) => h.kind === 'fog') || g.board.map === 'cloudbank';
     const gold = fog || g.board.hexes.some((h) => h.terrain === 'gold');
     const timer = (this.session.online?.room().options.turnTimer ?? this.session.turnTimer ?? 0) > 0;
     const chips = [
       this.mapLabel(),
-      r.rushMode ? '⚡ Rush mode' : '',
-      `${r.targetVp} VP to win`,
-      `Discard over ${r.discardLimit} cards`,
-      `${r.dice === 'balanced' ? 'Balanced' : 'Random'} dice`,
-      r.gentleStorm ? 'Gentle Storm' : '',
-      r.luckyDoubles ? 'Lucky doubles' : '',
-      timer ? '⏱ Timed turns' : '',
+      r.rushMode ? `⚡ ${t('Rush mode')}` : '',
+      r.raiders ? `🛡️ ${t('Guards & Raiders')}` : '',
+      t('{n} VP to win', { n: r.targetVp }),
+      t('Discard limit: {n}', { n: r.discardLimit }),
+      r.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
+      r.gentleStorm ? t('Gentle Storm') : '',
+      r.luckyDoubles ? t('Lucky doubles') : '',
+      timer ? `⏱ ${t('Timed turns')}` : '',
     ].filter(Boolean);
-    const gentle = r.gentleStorm ? ` <i>Gentle Storm:</i> players with ${GENTLE_STORM_VP} VP or less can't be targeted or robbed.` : '';
-    const maelstrom = sea
-      ? ' On a sea map the roller may instead stir up the <b>🌀 Maelstrom</b> on a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.'
-      : '';
+    const li = (title: string, body: string) => `<li><b>${title}</b> ${body}</li>`;
+    const row = (kind: BuildKind, name: string, note: string) => `<tr><td>${name}</td><td>${costChips(kind)}</td><td>${note}</td></tr>`;
     return this.wrapModal(
       `
-      <h2>How to play</h2>
-      <p>Every match is a freshly grown island. First to <b>${g.targetVp} victory points</b> ${r.rushMode ? 'wins the moment they reach it' : 'on their own turn wins'}.</p>
+      <div class="modal-head"><h2>${t('How to play')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
+      <p>${r.rushMode ? t('Every match is a freshly grown island. First to {n} victory points wins the moment they reach it.', { n: r.targetVp }) : t('Every match is a freshly grown island. First to {n} victory points on their own turn wins.', { n: r.targetVp })}</p>
       <div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
-      <ul>
-        ${r.rushMode ? '<li><b>⚡ Rush mode:</b> everyone may build, buy development cards and trade with the bank or their harbors at any time, without waiting for their turn. Your turn is just the roll, the Storm, playing development cards and deals with other players.</li>' : ''}
-        <li><b>Setup:</b> each player places an outpost and a road, then again in reverse order. Your second outpost pays out at once.</li>
-        <li><b>Rolling:</b> every tile showing the dice total pays its resource to each touching outpost (1) and stronghold (2).</li>
-        <li><b>Lucky doubles${r.luckyDoubles ? '' : ' (off this game)'}:</b> roll doubles and every producing tile pays out twice.</li>
-        <li><b>A 7 brings the Storm:</b> anyone holding more than ${r.discardLimit} cards discards half; the roller moves the Storm to a land tile (it stops producing) and robs a neighbor.${maelstrom}${gentle}</li>
-        ${gold ? '<li><b>🪙 Gold Vein:</b> pays out like any tile, but you pick which resource each card is.</li>' : ''}
-        ${r.dice === 'balanced' ? '<li><b>Balanced dice:</b> rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.</li>' : ''}
-        <li><b>Building:</b> outposts need a free corner on your road${sea ? ' or ship' : ''}, at least two steps from any other building.</li>
-        <li><b>Trading:</b> 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer a deal to everyone and pick who to trade with.</li>
-        <li><b>Bonuses:</b> Longest Road (5+ ${sea ? 'roads and ships' : 'roads'} in a chain) and Warden (3+ Scouts played) are worth 2 VP each.</li>
-        ${sea ? '<li><b>Ships</b> sail on open water from your coastal buildings or your other ships. A chain switches between roads and ships only at your own building.</li>' : ''}
-        ${sea ? "<li><b>Landfall:</b> your first outpost on each island you didn't start on is worth +1 VP.</li>" : ''}
-        ${fog ? '<li><b>Clouds:</b> build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick).</li>' : ''}
-        ${timer ? '<li><b>Timed turns:</b> when the clock runs out, the game plays your move for you.</li>' : ''}
+      <ul class="rules-list">
+        ${r.rushMode ? li(`⚡ ${t('Rush mode:')}`, t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Windfall and Embargo can be played even on other players’ turns.')) : ''}
+        ${li(t('Setup:'), t('each player places an outpost and a road, then again in reverse order. Your second outpost pays out at once.'))}
+        ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching outpost (1) and stronghold (2).'))}
+        ${r.luckyDoubles ? li(t('Lucky doubles:'), t('roll doubles and every producing tile pays out twice.')) : ''}
+        ${li(t('A 7 brings the Storm:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Storm statue to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
+        ${sea ? li(`🏴‍☠️ ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
+        ${r.gentleStorm ? li(t('Gentle Storm:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
+        ${gold ? li(`🪙 ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
+        ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
+        ${li(t('Building:'), sea ? t('outposts need a free corner on your road or ship, at least two steps from any other building.') : t('outposts need a free corner on your road, at least two steps from any other building.'))}
+        ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
+        ${li(t('Bonuses:'), t('Longest Road (5+ in a chain) and Warden (3+ Scouts played) are worth 2 VP each.'))}
+        ${sea ? li(t('Ships'), t('sail on open water from your coastal buildings or your other ships. A chain switches between roads and ships only at your own building.')) : ''}
+        ${sea ? li(t('Landfall:'), t('your first outpost on each island you didn’t start on is worth +1 VP.')) : ''}
+        ${fog ? li(t('Clouds:'), t('build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick).')) : ''}
+        ${timer ? li(t('Timed turns:'), t('when the clock runs out, the game plays your move for you.')) : ''}
       </ul>
-      <h3>Costs</h3>
+      ${
+        r.raiders
+          ? `<h3>🛡️ ${t('Guards & Raiders')}</h3><ul class="rules-list">
+          ${li(t('The fleet:'), t('an event die rolls with the dice. Half its faces move the raider fleet one step; when it reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
+          ${li(t('Strength and defense:'), t('the raiders are as strong as the number of strongholds on the board. The defense is the total rank of all ready guards.'))}
+          ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a development card.'))}
+          ${li(t('Defeat:'), t('the weakest defenders who own strongholds lose one: a palisade breaks instead if they have one, otherwise the stronghold falls back to an outpost.'))}
+          ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs a stronghold) and ready them with grain. After an attack every guard must be readied again.'))}
+          ${li(t('Chase:'), t('on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.'))}
+          ${li(t('Palisades:'), t('around a stronghold they raise your discard limit by {n} and take one defeat for it.', { n: RAID.palisadeLimit }))}
+          </ul>`
+          : ''
+      }
+      <h3>${t('Costs')}</h3>
       <table class="costs-table">
-        <tr><td>Road</td><td>${costChips('road')}</td><td>Connects your network</td></tr>
-        ${sea ? `<tr><td>Ship</td><td>${costChips('ship')}</td><td>Carries your network across water</td></tr>` : ''}
-        <tr><td>Outpost</td><td>${costChips('outpost')}</td><td>1 VP</td></tr>
-        <tr><td>Stronghold</td><td>${costChips('stronghold')}</td><td>Upgrades an outpost: 2 VP, double yield</td></tr>
-        <tr><td>Development card</td><td>${costChips('card')}</td><td>Draw from the development deck</td></tr>
+        ${row('road', t('Road'), t('Connects your network'))}
+        ${sea ? row('ship', t('Ship'), t('Carries your network across water')) : ''}
+        ${row('outpost', t('Outpost'), t('1 VP'))}
+        ${row('stronghold', t('Stronghold'), t('Upgrades an outpost: 2 VP, double yield'))}
+        ${row('card', t('Development card'), t('Draw from the development deck'))}
+        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Storm')) + row('palisade', t('Palisade'), t('Around a stronghold')) : ''}
       </table>
-      <h3>Development cards</h3><ul>${cards}</ul>
-      <div class="modal-actions"><button class="primary" data-action="close">Got it</button></div>`,
+      <h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>
+      <div class="modal-actions"><button class="primary" data-action="close">${t('Got it')}</button></div>`,
       'wide',
     );
   }
@@ -964,29 +1440,109 @@ export class GameView {
     const g = this.g;
     const winner = g.players[g.winner!];
     const online = this.session.online;
-    const standings = [...g.players]
-      .sort((a, b) => g.vp(b.id) - g.vp(a.id))
-      .map((p) => `<li style="--pc:${p.color}"><span class="swatch"></span>${esc(p.name)}<b>${g.vp(p.id)} VP</b></li>`)
+    const tab = this.overTab;
+    const title = winner.id === this.meId ? `🏆 ${t('Victory!')}` : `👑 ${t('{name} wins', { name: winner.name })}`;
+    let buttons = `<button data-action="view-board">${t('View board')}</button>`;
+    if (!online) buttons += `<button class="primary" data-action="new-game">${t('New game')}</button>`;
+    else if (online.room().host === online.room().you) buttons += `<button class="primary" data-action="lobby">${t('Back to lobby')}</button>`;
+    else buttons += `<span class="muted">${t('Waiting for the host to start another round…')}</span><button data-action="leave">${t('Leave')}</button>`;
+    const tabs = (['score', 'stats', 'dice'] as const)
+      .map((id) => `<button class="${tab === id ? 'sel' : ''}" data-action="over-tab" data-arg="${id}">${{ score: `🏅 ${t('Score')}`, stats: `📊 ${t('Statistics')}`, dice: `🎲 ${t('Dice')}` }[id]}</button>`)
       .join('');
-    const max = Math.max(1, ...g.rollCounts);
+    const body = tab === 'score' ? this.overScore() : tab === 'stats' ? this.overStats() : this.overDice();
+    return this.wrapModal(
+      `<div class="over-hero" style="--pc:${winner.color}"><h2>${title}</h2><p>${tn('The island is claimed after {n} turn.', 'The island is claimed after {n} turns.', g.turn)}</p></div>
+      <div class="tabs">${tabs}</div>
+      <div class="over-body">${body}</div>
+      <div class="modal-actions">${buttons}</div>`,
+      'wide over-modal',
+    );
+  }
+
+  private ranked() {
+    const g = this.g;
+    return [...g.players].sort((a, b) => g.vp(b.id) - g.vp(a.id) || (a.id === g.winner ? -1 : b.id === g.winner ? 1 : 0));
+  }
+
+  private overScore(): string {
+    const g = this.g;
+    const cols: Array<{ key: keyof ReturnType<typeof g.vpBreakdown>; head: string; title: string; show: boolean }> = [
+      { key: 'outposts', head: '🏠', title: t('Outposts'), show: true },
+      { key: 'strongholds', head: '🏰', title: t('Strongholds'), show: true },
+      { key: 'landmarks', head: '🗿', title: t('VP cards'), show: true },
+      { key: 'longestRoad', head: '🛤️', title: t('Longest Road'), show: true },
+      { key: 'warden', head: '🧭', title: t('Warden'), show: true },
+      { key: 'landfalls', head: '🏝️', title: t('Landfalls'), show: g.board.seafaring },
+      { key: 'defender', head: '🛡️', title: t('Defender'), show: g.rules.raiders },
+    ];
+    const shown = cols.filter((c) => c.show);
+    const head = shown.map((c) => `<th title="${c.title}"><span class="th-icon">${c.head}</span><small>${c.title}</small></th>`).join('');
+    const rows = this.ranked()
+      .map((p, i) => {
+        const b = g.vpBreakdown(p.id);
+        const cells = shown.map((c) => `<td class="${b[c.key] ? '' : 'zero'}">${b[c.key]}</td>`).join('');
+        return `<tr class="${p.id === g.winner ? 'winner' : ''}" style="--pc:${p.color}">
+          <td class="rank">${p.id === g.winner ? '👑' : i + 1}</td>
+          <td class="who"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>${esc(p.name)}${p.id === this.meId ? ` <em>${t('(you)')}</em>` : ''}</td>
+          ${cells}<td class="total">${b.total}</td></tr>`;
+      })
+      .join('');
+    return `<div class="table-scroll"><table class="score-table">
+      <thead><tr><th></th><th>${t('Player')}</th>${head}<th class="total">${t('Total')}</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+  }
+
+  private overStats(): string {
+    const g = this.g;
+    const players = this.ranked();
+    const s = (p: { id: number }) => g.stats[p.id];
+    const sum = (m: ResourceMap) => resCount(m);
+    const rows: Array<[string, (p: (typeof players)[number]) => string]> = [
+      [`🎲 ${t('Dice rolls (7s)')}`, (p) => `${s(p).rolls} <small>(${s(p).sevens})</small>`],
+      [`🌾 ${t('Cards from dice')}`, (p) => `<b>${sum(s(p).produced)}</b>`],
+      [t('…by resource'), (p) => `<span class="res-line">${bundle(s(p).produced)}</span>`],
+      [`🎁 ${t('Other cards gained')}`, (p) => String(s(p).received)],
+      [`🗡️ ${t('Cards stolen')}`, (p) => String(s(p).stolen)],
+      [`💀 ${t('Cards lost to robbers')}`, (p) => String(s(p).lost)],
+      [`⛈️ ${t('Cards discarded')}`, (p) => String(s(p).discarded)],
+      [`🏦 ${t('Bank trades')}`, (p) => String(s(p).bankTrades)],
+      [`🤝 ${t('Player trades')}`, (p) => String(s(p).playerTrades)],
+      [`🎴 ${t('Dev cards bought')}`, (p) => String(s(p).cardsBought)],
+      [`🃏 ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
+      [`🛤️ ${t('Roads built')}`, (p) => String(s(p).built.road)],
+      ...(g.board.seafaring ? [[`⛵ ${t('Ships built')}`, (p: (typeof players)[number]) => String(s(p).built.ship)] as [string, (p: (typeof players)[number]) => string]] : []),
+      [`🏠 ${t('Outposts founded')}`, (p) => String(s(p).built.outpost)],
+      [`🏰 ${t('Strongholds raised')}`, (p) => String(s(p).built.stronghold)],
+      ...(g.rules.raiders ? [[`🛡️ ${t('Guards recruited')}`, (p: (typeof players)[number]) => String(s(p).built.guard)] as [string, (p: (typeof players)[number]) => string]] : []),
+    ];
+    // The highest number in each row stands out.
+    const body = rows
+      .map(([label, cell]) => {
+        const values = players.map((p) => cell(p));
+        const nums = values.map((v) => Number(v.replace(/<[^>]+>/g, '').split(' ')[0]));
+        const top = Math.max(...nums.filter((n) => !Number.isNaN(n)));
+        return `<tr><th>${label}</th>${values.map((v, i) => `<td class="${top > 0 && nums[i] === top ? 'best' : ''}">${v}</td>`).join('')}</tr>`;
+      })
+      .join('');
+    const head = players.map((p) => `<th style="--pc:${p.color}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span><small>${esc(p.name)}</small></th>`).join('');
+    return `<div class="table-scroll"><table class="stats-table"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  private overDice(): string {
+    const g = this.g;
+    const total = g.rollCounts.reduce((a, b) => a + b, 0);
+    const max = Math.max(1, ...g.rollCounts, ...WAYS.map((w) => (total * w) / 36));
     const bars = g.rollCounts
       .slice(2)
-      .map(
-        (n, i) =>
-          `<div class="bar"><div class="col"><div class="fill" style="height:${(n / max) * 100}%"></div></div><span>${i + 2}</span><small>${n}</small></div>`,
-      )
+      .map((n, i) => {
+        const sum = i + 2;
+        const expected = (total * WAYS[sum]) / 36;
+        return `<div class="bar ${sum === 7 ? 'seven' : ''}" title="${t('{n} rolled {count} times (expected {exp})', { n: sum, count: n, exp: expected.toFixed(1) })}">
+          <div class="col"><div class="fill" style="height:${(n / max) * 100}%"></div><div class="expect" style="bottom:${(expected / max) * 100}%"></div></div>
+          <span>${sum}</span><small>${n}</small></div>`;
+      })
       .join('');
-    const title = winner.id === this.meId ? 'Victory! 🏆' : `${esc(winner.name)} wins`;
-    let buttons = '<button data-action="view-board">View board</button>';
-    if (!online) buttons += '<button class="primary" data-action="new-game">New game</button>';
-    else if (online.room().host === online.room().you) buttons += '<button class="primary" data-action="lobby">Back to lobby</button>';
-    else buttons += '<span class="muted">Waiting for the host to start another round…</span><button data-action="leave">Leave</button>';
-    return this.wrapModal(`
-      <h2>${title}</h2>
-      <p>The island is claimed after ${g.turn} turns.</p>
-      <ol class="standings">${standings}</ol>
-      <h3>Dice rolls</h3>
-      <div class="histogram">${bars}</div>
-      <div class="modal-actions">${buttons}</div>`);
+    return `<div class="histogram">${bars}</div>
+      <p class="muted center">${tn('{n} roll in all.', '{n} rolls in all.', total)} <span class="legend-expect"></span> ${t('expected')}</p>`;
   }
 }

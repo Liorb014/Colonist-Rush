@@ -35,6 +35,7 @@ describe('rules', () => {
       dice: 'random',
       luckyDoubles: false,
       rushMode: false,
+      raiders: false,
       customMap: null,
     });
     // Saves from before the rename.
@@ -45,7 +46,13 @@ describe('rules', () => {
     expect(cleanRules({ targetVp: 12.5 }).targetVp).toBe(10);
     expect(cleanRoomOptions({ turnTimer: 90 }).turnTimer).toBe(90);
     expect(cleanRoomOptions({ turnTimer: 45 }).turnTimer).toBe(45);
-    expect(cleanRoomOptions({ turnTimer: 50 }).turnTimer).toBe(0);
+    // Any whole number of seconds from 10 to 600 (or 0 for no limit).
+    expect(cleanRoomOptions({ turnTimer: 50 }).turnTimer).toBe(50);
+    expect(cleanRoomOptions({ turnTimer: 600 }).turnTimer).toBe(600);
+    expect(cleanRoomOptions({ turnTimer: 5 }).turnTimer).toBe(0);
+    expect(cleanRoomOptions({ turnTimer: 601 }).turnTimer).toBe(0);
+    expect(cleanRoomOptions({ turnTimer: 42.5 }).turnTimer).toBe(0);
+    expect(cleanRules({ raiders: true }).raiders).toBe(true);
   });
 
   it('gives longer games more pieces and a bigger bank', () => {
@@ -153,7 +160,7 @@ describe('maps', () => {
       const { board } = game;
       expect(board.map).toBe(map);
       expect(board.size).toBe(effectiveSize(size, n));
-      expect(board.seafaring).toBe(map !== 'heartland');
+      expect(board.seafaring).toBe(map !== 'heartland' && map !== 'classic');
 
       const land = board.hexes.filter((h) => h.kind === 'land');
       expect(land.every((h) => h.terrain !== null)).toBe(true);

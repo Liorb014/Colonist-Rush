@@ -1,7 +1,12 @@
 import type { Game } from './game';
 
-/** Seconds a player gets per turn; 0 means no limit. */
-export const TURN_TIMERS = [0, 30, 45, 60, 90, 120, 180, 300] as const;
+/** Seconds a player may get per turn, any whole number in this range; 0 means no limit. */
+export const TIMER_RANGE = { min: 10, max: 600 } as const;
+/** Quick picks shown next to the free choice. */
+export const TIMER_PRESETS = [30, 60, 90, 120, 180, 300] as const;
+
+export const isTurnTimer = (v: unknown): v is number =>
+  v === 0 || (Number.isInteger(v) && (v as number) >= TIMER_RANGE.min && (v as number) <= TIMER_RANGE.max);
 
 /**
  * The turn timer, for online rooms and games against bots alike. Each turn

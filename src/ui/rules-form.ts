@@ -1,8 +1,11 @@
-import { MAP_INFO, SIZE_INFO, customProblems, effectiveSize } from '../game/maps';
+import { TIMER_PRESETS, TIMER_RANGE } from '../game/clock';
+import { MAP_INFO, customProblems, effectiveSize } from '../game/maps';
 import { DISCARD_RANGE, MAP_IDS, MAP_SIZES, VP_RANGE } from '../game/types';
-import { TURN_TIMERS, cleanRoomOptions, type RoomOptions } from '../net/protocol';
+import { cleanRoomOptions, type RoomOptions } from '../net/protocol';
 import { esc } from './html';
+import { errHtml, mapBlurb, mapName, sizeName, sizeNote, t } from './i18n';
 import { loadMaps } from './map-library';
+import { mapPreview } from './map-preview';
 
 export interface RulesFormView {
   /** How many will play: 5–6 players rule out the standard size. */
@@ -12,33 +15,51 @@ export interface RulesFormView {
   timer: boolean;
 }
 
-export const timerLabel = (s: number) => (s === 0 ? 'Off' : s < 60 || s % 60 ? `${s}s` : `${s / 60} min`);
+/** A turn length for people: "Off", "45s", "2 min" or "2 min 30s". */
+export function timerLabel(s: number): string {
+  if (s === 0) return t('Off');
+  if (s < 60) return t('{n}s', { n: s });
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? t('{m} min {s}s', { m, s: r }) : t('{n} min', { n: m });
+}
 
-const mapName = (o: RoomOptions) =>
-  o.map === 'custom' ? `${MAP_INFO.custom.icon} ${esc(o.customMap?.name ?? 'Custom map')}` : `${MAP_INFO[o.map].icon} ${MAP_INFO[o.map].name}`;
+/** The default length when the timer is switched on. */
+const TIMER_DEFAULT = 90;
+
+const mapTitle = (o: RoomOptions) =>
+  o.map === 'custom' ? `${MAP_INFO.custom.icon} ${esc(o.customMap?.name ?? t('Custom map'))}` : `${MAP_INFO[o.map].icon} ${mapName(o.map)}`;
 
 /** The game options: an editable form for whoever sets up the game, a summary for everyone else. */
 export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
   const size = effectiveSize(o.size, v.players);
   const problem = o.map === 'custom' ? customProblems(o.customMap, v.players)[0] : undefined;
+  const problemHtml = problem ? `<p class="hint">${errHtml(problem)}</p>` : '';
+
   if (!v.editable) {
     const chips = [
-      o.map === 'custom' ? mapName(o) : `${mapName(o)} · ${SIZE_INFO[size].name}`,
-      o.rushMode ? '⚡ Rush mode' : '',
-      `${o.targetVp} VP to win`,
-      `Discard over ${o.discardLimit} cards`,
-      `${o.dice === 'balanced' ? 'Balanced' : 'Random'} dice`,
-      o.gentleStorm ? 'Gentle Storm' : '',
-      o.luckyDoubles ? 'Lucky doubles' : '',
-      v.timer && o.turnTimer ? `${timerLabel(o.turnTimer)} turns` : '',
+      o.map === 'custom' ? '' : sizeName(size),
+      o.rushMode ? `⚡ ${t('Rush mode')}` : '',
+      o.raiders ? `🛡️ ${t('Guards & Raiders')}` : '',
+      t('{n} VP to win', { n: o.targetVp }),
+      t('Discard limit: {n}', { n: o.discardLimit }),
+      o.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
+      o.gentleStorm ? t('Gentle Storm') : '',
+      o.luckyDoubles ? t('Lucky doubles') : '',
+      v.timer && o.turnTimer ? `⏱ ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
     ].filter(Boolean);
-    return `<div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
-      ${problem ? `<p class="hint">${esc(problem)}</p>` : ''}`;
+    return `<div class="map-showcase">
+        <div class="map-preview big">${mapPreview(o.map, size, o.customMap)}</div>
+        <div><h4>${mapTitle(o)}</h4><p class="muted">${o.map === 'custom' ? mapBlurb('custom') : mapBlurb(o.map)}</p></div>
+      </div>
+      <div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
+      ${problemHtml}`;
   }
 
   const maps = MAP_IDS.map(
     (id) => `<button type="button" class="map-card ${id === 'custom' ? 'custom' : ''} ${o.map === id ? 'sel' : ''}" data-rule="map" data-val="${id}">
-      <span class="map-icon">${MAP_INFO[id].icon}</span><b>${MAP_INFO[id].name}</b><small>${MAP_INFO[id].blurb}</small></button>`,
+      <span class="map-preview">${mapPreview(id, size, id === 'custom' ? o.customMap : null)}</span>
+      <b>${MAP_INFO[id].icon} ${mapName(id)}</b><small>${mapBlurb(id)}</small></button>`,
   ).join('');
 
   let mapDetail: string;
@@ -49,54 +70,70 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ...(current && !saved.some((m) => m.name === current.name) ? [`<option value="current" selected>${esc(current.name)}</option>`] : []),
       ...saved.map((m, i) => `<option value="${i}" ${m.name === current?.name ? 'selected' : ''}>${esc(m.name)}</option>`),
     ];
-    mapDetail = `<div class="field custom-pick"><span>Map</span>
-        ${options.length ? `<select data-rule="customMap" aria-label="Custom map">${options.join('')}</select>` : '<span class="muted">None drawn yet</span>'}
-        <button type="button" data-action="edit-map" ${current ? '' : 'class="primary"'}>${current ? 'Edit' : 'Draw a map'}</button>
-        ${current ? '<button type="button" data-action="new-map">New</button>' : ''}</div>
-      ${problem ? `<p class="hint">${esc(problem)}</p>` : ''}`;
+    mapDetail = `<div class="field custom-pick"><span>${t('Map')}</span>
+        ${options.length ? `<select data-rule="customMap" aria-label="${t('Custom map')}">${options.join('')}</select>` : `<span class="muted">${t('None drawn yet')}</span>`}
+        <button type="button" data-action="edit-map" ${current ? '' : 'class="primary"'}>${current ? `✏️ ${t('Edit')}` : `✏️ ${t('Draw a map')}`}</button>
+        ${current ? `<button type="button" data-action="new-map">${t('New')}</button>` : ''}</div>
+      ${problemHtml}`;
   } else {
     const sizes = MAP_SIZES.map((s) => {
       const off = s === 'standard' && v.players > 4;
-      return `<button type="button" data-rule="size" data-val="${s}" class="${size === s ? 'sel' : ''}" ${off ? 'disabled title="5–6 players need a Large or Huge map"' : ''}>
-        ${SIZE_INFO[s].name}<small>${SIZE_INFO[s].note}</small></button>`;
+      return `<button type="button" data-rule="size" data-val="${s}" class="${size === s ? 'sel' : ''}" ${off ? `disabled title="${t('5–6 players need a Large or Huge map')}"` : ''}>
+        ${sizeName(s)}<small>${sizeNote(s)}</small></button>`;
     }).join('');
-    mapDetail = `<div class="field"><span>Map size</span><div class="seg sizes">${sizes}</div></div>`;
+    mapDetail = `<div class="field"><span>${t('Map size')}</span><div class="seg sizes">${sizes}</div></div>`;
   }
 
-  const slider = (key: 'targetVp' | 'discardLimit', label: string, range: { min: number; max: number }) => `
+  const slider = (key: 'targetVp' | 'discardLimit', label: string, range: { min: number; max: number }, note = '') => `
     <div class="field slider"><span>${label} <output data-out="${key}">${o[key]}</output></span>
-      <input type="range" min="${range.min}" max="${range.max}" value="${o[key]}" data-rule="${key}" aria-label="${label}" /></div>`;
-  const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'rushMode', label: string, note: string) => `
-    <label class="toggle"><input type="checkbox" data-rule="${key}" ${o[key] ? 'checked' : ''} /> <span>${label} <small>${note}</small></span></label>`;
+      <input type="range" min="${range.min}" max="${range.max}" value="${o[key]}" data-rule="${key}" aria-label="${label}" />
+      ${note ? `<small class="muted">${note}</small>` : ''}</div>`;
+  const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'rushMode' | 'raiders', label: string, note: string) => `
+    <label class="toggle ${o[key] ? 'on' : ''}"><input type="checkbox" data-rule="${key}" ${o[key] ? 'checked' : ''} /> <span>${label} <small>${note}</small></span></label>`;
   const seg = (key: string, items: Array<[string | number, string, string?]>, current: string | number) =>
     `<div class="seg">${items
       .map(([val, label, title]) => `<button type="button" data-rule="${key}" data-val="${val}" class="${current === val ? 'sel' : ''}" ${title ? `title="${title}"` : ''}>${label}</button>`)
       .join('')}</div>`;
   const tooBig = o.targetVp >= 15 && size === 'standard' && o.map !== 'custom';
-  const timerIndex = Math.max(0, TURN_TIMERS.indexOf(o.turnTimer as (typeof TURN_TIMERS)[number]));
+
+  const timerOn = o.turnTimer > 0;
+  const timer = v.timer
+    ? `<div class="field timer-field"><span>${t('Time per turn')}</span>
+        <div class="timer-row">
+          <label class="switch"><input type="checkbox" data-rule="timerOn" ${timerOn ? 'checked' : ''} /><span></span></label>
+          ${
+            timerOn
+              ? `<input type="number" class="timer-input" min="${TIMER_RANGE.min}" max="${TIMER_RANGE.max}" step="1" value="${o.turnTimer}" data-rule="turnTimer" aria-label="${t('Seconds per turn')}" />
+                 <span class="muted">${t('seconds')}</span>
+                 <div class="seg presets">${TIMER_PRESETS.map((s) => `<button type="button" data-rule="turnTimer" data-val="${s}" class="${o.turnTimer === s ? 'sel' : ''}">${timerLabel(s)}</button>`).join('')}</div>`
+              : `<span class="muted">${t('No time limit')}</span>`
+          }
+        </div>
+        ${timerOn ? `<small class="muted">${t('Any length from {min} to {max} seconds.', { min: TIMER_RANGE.min, max: TIMER_RANGE.max })}</small>` : ''}</div>`
+    : '';
 
   return `
     <div class="rules-form">
       <div class="map-cards">${maps}</div>
       ${mapDetail}
-      ${toggle('rushMode', '⚡ Rush mode', 'everyone builds, buys and trades with the bank any time; a turn is just the roll and the Storm')}
-      ${slider('targetVp', 'Victory points to win', VP_RANGE)}
-      ${tooBig ? '<p class="hint">High targets play best on a Large or Huge map.</p>' : ''}
-      ${slider('discardLimit', 'A 7 costs half your hand above', DISCARD_RANGE)}
-      <div class="field"><span>Dice</span>${seg('dice', [
-        ['random', 'Random', 'Every roll is independent'],
-        ['balanced', 'Balanced', 'Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds'],
+      <div class="mode-toggles">
+        ${toggle('rushMode', `⚡ ${t('Rush mode')}`, t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
+        ${toggle('raiders', `🛡️ ${t('Guards & Raiders')}`, t('recruit guards to defend your strongholds from a raider fleet'))}
+      </div>
+      ${slider('targetVp', t('Victory points to win'), VP_RANGE)}
+      ${tooBig ? `<p class="hint">${t('High targets play best on a Large or Huge map.')}</p>` : ''}
+      ${slider('discardLimit', t('Discard limit'), DISCARD_RANGE, t('Hold more cards than this when a 7 is rolled and you lose half.'))}
+      <div class="field"><span>${t('Dice')}</span>${seg('dice', [
+        ['random', t('Random'), t('Every roll is independent')],
+        ['balanced', t('Balanced'), t('Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds')],
       ], o.dice)}</div>
-      ${
-        v.timer
-          ? `<div class="field slider"><span>Time per turn <output data-out="turnTimer">${timerLabel(o.turnTimer)}</output></span>
-              <input type="range" min="0" max="${TURN_TIMERS.length - 1}" value="${timerIndex}" data-rule="turnTimer" aria-label="Time per turn" /></div>`
-          : ''
-      }
-      ${toggle('gentleStorm', 'Gentle Storm', 'spares players with 2 VP or less')}
-      ${toggle('luckyDoubles', 'Lucky doubles', 'doubles pay out twice')}
+      ${timer}
+      ${toggle('gentleStorm', t('Gentle Storm'), t('spares players with 2 VP or less'))}
+      ${toggle('luckyDoubles', t('Lucky doubles'), t('doubles pay out twice'))}
     </div>`;
 }
+
+const clampTimer = (v: number) => (Number.isFinite(v) ? Math.min(TIMER_RANGE.max, Math.max(TIMER_RANGE.min, Math.round(v))) : TIMER_DEFAULT);
 
 /**
  * Reads an option change from a click or change event inside the form.
@@ -111,10 +148,13 @@ export function readRuleChange(target: EventTarget | null, current: RoomOptions)
     const map = value === 'current' ? current.customMap : loadMaps()[Number(value)];
     return map ? { ...current, map: 'custom', customMap: map } : null;
   }
+  if (key === 'timerOn' && el instanceof HTMLInputElement) {
+    return cleanRoomOptions({ ...current, turnTimer: el.checked ? current.turnTimer || TIMER_DEFAULT : 0 }, current);
+  }
   let value: unknown;
-  if (key === 'turnTimer' && el instanceof HTMLInputElement) value = TURN_TIMERS[Number(el.value)];
+  if (key === 'turnTimer') value = clampTimer(Number(el instanceof HTMLInputElement ? el.value : el.dataset.val));
   else if (el instanceof HTMLInputElement) value = el.type === 'checkbox' ? el.checked : Number(el.value);
-  else value = key === 'turnTimer' ? Number(el.dataset.val) : el.dataset.val;
+  else value = el.dataset.val;
   return cleanRoomOptions({ ...current, [key]: value }, current);
 }
 
@@ -123,5 +163,5 @@ export function syncSliderLabel(target: EventTarget | null): void {
   const input = target as HTMLInputElement | null;
   if (!input || input.type !== 'range' || !input.dataset.rule) return;
   const out = input.closest('.field')?.querySelector('output');
-  if (out) out.textContent = input.dataset.rule === 'turnTimer' ? timerLabel(TURN_TIMERS[Number(input.value)]) : input.value;
+  if (out) out.textContent = input.value;
 }

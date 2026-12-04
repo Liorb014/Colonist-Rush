@@ -10,8 +10,10 @@ import {
   BOT_NAMES,
   DEFAULT_ROOM_OPTIONS,
   MAX_SEATS,
-  PALETTE,
+  cleanColor,
   cleanRoomOptions,
+  freePaletteColor,
+  tooClose,
   type ChatEntry,
   type ClientMsg,
   type RoomOptions,
@@ -51,7 +53,6 @@ interface Conn {
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-const COLORS: string[] = PALETTE.map((c) => c.value);
 const CHAT_LIMIT = 60;
 
 function check(cond: unknown, msg: string): asserts cond {
@@ -112,15 +113,17 @@ class Room {
     return this.seats.find((s) => s.kind === 'human' && s.socket);
   }
 
+  /** The color a new seat asked for, if it stands apart from everyone else's; otherwise a free one. */
   private freeColor(preferred?: unknown): string {
-    const used = new Set(this.seats.map((s) => s.color));
-    if (typeof preferred === 'string' && COLORS.includes(preferred) && !used.has(preferred)) return preferred;
-    return COLORS.find((c) => !used.has(c)) ?? COLORS[0];
+    const used = this.seats.map((s) => s.color);
+    const wanted = cleanColor(preferred);
+    if (wanted && !tooClose(wanted, used)) return wanted;
+    return freePaletteColor(used);
   }
 
-  private uniqueName(name: string): string {
+  private uniqueName(name: string, except?: Seat): string {
     let out = name;
-    for (let n = 2; this.seats.some((s) => s.name === out); n++) out = `${name} ${n}`;
+    for (let n = 2; this.seats.some((s) => s !== except && s.name === out); n++) out = `${name} ${n}`;
     return out;
   }
 
@@ -151,9 +154,16 @@ class Room {
   }
 
   setColor(seat: Seat, color: unknown): void {
-    check(typeof color === 'string' && COLORS.includes(color), 'Unknown color');
-    check(!this.seats.some((s) => s !== seat && s.color === color), 'Someone already has that color');
-    seat.color = color;
+    const c = cleanColor(color);
+    check(c, 'Unknown color');
+    check(!tooClose(c, this.seats.filter((s) => s !== seat).map((s) => s.color)), 'That color is too close to another player’s');
+    seat.color = c;
+  }
+
+  setName(seat: Seat, name: unknown): void {
+    const clean = cleanName(name);
+    check(clean, 'Type a name first');
+    seat.name = this.uniqueName(clean, seat);
   }
 
   view(seat: Seat): RoomView {
@@ -319,7 +329,7 @@ class Room {
     const p = g.players[this.seats.indexOf(seat)];
     if (p.isBot) return;
     p.isBot = true;
-    g.announce(`${seat.name} is away. A bot plays for them until they return.`, p.id);
+    g.announce('away', { name: seat.name }, p.id);
     this.afterChange();
   }
 
@@ -334,7 +344,7 @@ class Room {
       const p = g.players[this.seats.indexOf(seat)];
       if (p.isBot) {
         p.isBot = false;
-        g.announce(`${seat.name} is back.`, p.id);
+        g.announce('back', { name: seat.name }, p.id);
       }
     }
     this.broadcastRoom();
@@ -515,6 +525,11 @@ export class GameServer {
       case 'setColor':
         lobbyOnly();
         room.setColor(seat, msg.color);
+        room.broadcastRoom();
+        return;
+      case 'setName':
+        lobbyOnly();
+        room.setName(seat, msg.name);
         room.broadcastRoom();
         return;
       case 'start':
