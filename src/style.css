@@ -1053,11 +1053,14 @@ label.toggle small {
   margin: 0 12px;
   border-radius: 22px;
   overflow: hidden;
-  cursor: grab;
   touch-action: none;
   box-shadow:
     inset 0 0 0 1px rgba(120, 170, 230, 0.15),
     inset 0 0 60px rgba(0, 0, 0, 0.45);
+}
+/* The board only moves when zoomed in. */
+.board-wrap.zoomed {
+  cursor: grab;
 }
 .board-wrap.dragging {
   cursor: grabbing;
@@ -1754,7 +1757,13 @@ svg.board {
   padding-inline-start: 10px;
   border-inline-start: 1px solid var(--line);
 }
-.action-group:last-child {
+.build-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.turn-group {
   margin-inline-start: auto;
 }
 .build {
@@ -2803,9 +2812,11 @@ svg.board {
   color: var(--bad);
 }
 .editor-board {
+  position: relative;
   min-width: 0;
   min-height: 0;
   padding: 10px;
+  touch-action: none;
   background: radial-gradient(ellipse at 50% 40%, #12345e, #091428);
 }
 .editor-svg {
@@ -2889,6 +2900,99 @@ svg.board {
   color: var(--gold);
 }
 
+/* ------------------------------------------------------------ robbery alert */
+
+.rob-alert {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  cursor: pointer;
+  background: radial-gradient(ellipse at center, rgba(110, 14, 34, 0.55), rgba(5, 8, 18, 0.3) 70%);
+}
+.rob-alert[hidden] {
+  display: none;
+}
+.rob-alert.show {
+  animation: fade 0.3s ease-out;
+}
+.rob-card {
+  width: 92px;
+  height: 124px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 75%, white) 0%, var(--c) 45%, color-mix(in srgb, var(--c) 70%, black) 100%);
+  border: 3px solid rgba(255, 255, 255, 0.75);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow:
+    0 8px 0 rgba(0, 0, 0, 0.35),
+    0 22px 44px rgba(0, 0, 0, 0.55);
+  animation: rob-card 0.9s ease-out;
+}
+.rob-card.unknown {
+  --c: #4a3a6e;
+}
+.rob-card .icon {
+  font-size: 2.7rem;
+  filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.35));
+}
+.rob-card .label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #0b1220;
+  background: rgba(255, 255, 255, 0.78);
+  border-radius: 5px;
+  padding: 1px 7px;
+}
+.rob-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 20px;
+  border-radius: 14px;
+  background: rgba(46, 8, 18, 0.94);
+  border: 1px solid color-mix(in srgb, var(--pc) 60%, #ff6b6b);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+.rob-title {
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+.rob-text small {
+  color: #ffc9c9;
+  font-size: 0.9rem;
+}
+@keyframes rob-card {
+  0% {
+    opacity: 0;
+    transform: translateY(-40px) rotate(-16deg) scale(0.6);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(6px) rotate(4deg) scale(1.06);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Only the phone layout uses these. */
+.players-strip,
+.sheet-head,
+.sheet-backdrop,
+.menu-btn,
+.board-hud,
+.phone-only {
+  display: none;
+}
+
 /* ------------------------------------------------------------ small screens */
 
 @media (max-width: 1100px) {
@@ -2900,56 +3004,14 @@ svg.board {
   }
 }
 @media (max-width: 900px) {
-  html,
-  body {
-    overflow: auto;
-  }
-  .game {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
-  .stage {
-    height: 100vh;
-  }
-  .sidebar,
-  [dir='rtl'] .sidebar {
-    padding: 0 12px 12px;
-  }
   .start-cols {
     grid-template-columns: 1fr;
-  }
-  .editor-body {
-    grid-template-columns: 130px minmax(0, 1fr);
-  }
-  .tool-options {
-    grid-column: 1 / -1;
-    border-inline-start: none;
-    border-top: 1px solid var(--line);
-    max-height: 200px;
-  }
-  .logo {
-    display: none;
   }
 }
 @media (max-width: 640px) {
   .choice-cards,
   .mode-toggles {
     grid-template-columns: 1fr;
-  }
-  .dock {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      'hand'
-      'cards'
-      'actions';
-  }
-  .res-card {
-    width: 46px;
-    height: 60px;
-  }
-  .build {
-    min-width: 64px;
-    padding: 5px 7px;
   }
   .trade-cards,
   .bank-cards {
@@ -2966,4 +3028,649 @@ svg.board {
   .start {
     padding-top: 64px;
   }
+}
+
+/* ------------------------------------------------------------------ phones */
+/* Narrow screens, and phones on their side. Keep in step with PHONE_QUERY in html.ts. */
+
+@media (max-width: 900px), (max-height: 520px) {
+  .game {
+    grid-template-columns: minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+  }
+  .stage {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  /* top bar: one row */
+  .logo,
+  .top-info .map-chip:not(.rush),
+  .wide-only {
+    display: none;
+  }
+  .topbar {
+    gap: 6px;
+    padding: 6px 8px 4px;
+    min-height: 0;
+    flex-wrap: nowrap;
+  }
+  .top-info {
+    gap: 5px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .turn {
+    font-size: 0.72rem;
+    flex: none;
+  }
+  .turn-goal {
+    display: none;
+  }
+  .raid-isle {
+    display: none;
+  }
+  .raid-steps {
+    padding-inline-end: 12px;
+  }
+  .raid-vs small {
+    display: none;
+  }
+  .top-info .map-chip.rush {
+    font-size: 0.7rem;
+    padding: 2px 6px;
+  }
+  .chip-text,
+  .top-info .raid-track {
+    display: none;
+  }
+  .board-hud {
+    display: flex;
+    position: absolute;
+    top: 8px;
+    inset-inline-start: 8px;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .board-hud .raid-track {
+    background: rgba(8, 16, 34, 0.8);
+    backdrop-filter: blur(4px);
+  }
+  .raid-track {
+    gap: 4px;
+    padding: 2px 6px;
+    font-size: 0.68rem;
+  }
+  .raid-step {
+    width: 5px;
+    height: 5px;
+  }
+  .turn-timer {
+    font-size: 0.74rem;
+    padding: 2px 7px;
+  }
+  .dice {
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 10px;
+  }
+  .dice > .dot {
+    display: none;
+  }
+  .die {
+    width: 22px;
+    height: 22px;
+    padding: 3px;
+    border-radius: 6px;
+    gap: 1px;
+  }
+  .sum {
+    font-size: 1.05rem;
+    min-width: 20px;
+  }
+  .event-die {
+    width: 22px;
+    height: 22px;
+    font-size: 0.8rem;
+  }
+  .dice.empty {
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+  .top-actions .icon-btn {
+    padding: 6px 7px;
+  }
+  .menu-btn {
+    display: inline-block;
+    position: relative;
+  }
+  .menu-btn.sel {
+    border-color: var(--gold);
+  }
+  .menu-btn .unread {
+    position: absolute;
+    top: -5px;
+    inset-inline-end: -5px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--bad);
+    color: #fff;
+    font-size: 0.64rem;
+    font-weight: 900;
+    display: grid;
+    place-items: center;
+  }
+
+  /* players in one row */
+  .players-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 8px 6px;
+    flex-shrink: 0;
+    scrollbar-width: none;
+  }
+  .players-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .strip-player {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px 3px 3px;
+    border-radius: 999px;
+    background: rgba(16, 27, 50, 0.88);
+    border: 1px solid var(--line);
+    box-shadow: none;
+    font-size: 0.74rem;
+  }
+  [dir='rtl'] .strip-player {
+    padding: 3px 3px 3px 9px;
+  }
+  .strip-player.active {
+    border-color: var(--pc);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 28%, #101b32), #101b32);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc) 40%, transparent);
+  }
+  .strip-player.waiting .avatar {
+    animation: pulse 1.2s infinite;
+  }
+  .strip-player .avatar {
+    width: 24px;
+    height: 24px;
+    font-size: 0.72rem;
+  }
+  .strip-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.15;
+    text-align: start;
+  }
+  .strip-name {
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 76px;
+  }
+  .strip-player.me .strip-name {
+    color: var(--gold);
+  }
+  .strip-stats {
+    color: var(--muted);
+    font-size: 0.64rem;
+    white-space: nowrap;
+  }
+  .strip-vp {
+    font-weight: 900;
+    font-size: 0.95rem;
+    color: var(--gold);
+    min-width: 16px;
+    text-align: center;
+  }
+
+  /* board */
+  .offer-slot {
+    padding: 0 6px;
+  }
+  .offer-banner {
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 0.84rem;
+    margin: 0 0 6px;
+  }
+  .board-wrap {
+    margin: 0 6px;
+    border-radius: 16px;
+  }
+  .cam-controls {
+    bottom: 8px;
+    inset-inline-end: 8px;
+    gap: 4px;
+  }
+  .cam-controls button {
+    width: 34px;
+    height: 34px;
+    font-size: 1rem;
+  }
+  .turn-banner span {
+    font-size: 1.6rem;
+    padding: 10px 24px;
+  }
+  .rob-card {
+    width: 76px;
+    height: 102px;
+  }
+  .rob-card .icon {
+    font-size: 2.2rem;
+  }
+  .rob-title {
+    font-size: 1.05rem;
+  }
+  .prompt {
+    margin: 5px 8px 0;
+    padding: 5px 12px;
+    font-size: 0.8rem;
+    border-radius: 14px;
+    gap: 6px;
+  }
+  .prompt kbd {
+    display: none;
+  }
+
+  /* dock: cards, one scrolling row of builds, then trade and end turn */
+  .dock {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'hand'
+      'cards'
+      'actions';
+    gap: 6px;
+    padding: 12px 8px 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    margin: 6px;
+    border-radius: 16px;
+  }
+  .hand {
+    gap: 6px;
+  }
+  .res-card {
+    flex: 1 1 0;
+    width: auto;
+    max-width: 66px;
+    height: 50px;
+    border-radius: 8px;
+  }
+  .res-card:hover {
+    transform: none;
+  }
+  .res-card .icon {
+    font-size: 1.15rem;
+  }
+  .res-card .label {
+    font-size: 0.55rem;
+    margin-top: 2px;
+  }
+  .res-card .count {
+    top: -8px;
+    inset-inline-end: -5px;
+    min-width: 20px;
+    height: 20px;
+    font-size: 0.74rem;
+  }
+  .cards {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-top: 6px;
+  }
+  .cards:has(> .muted:only-child) {
+    display: none;
+  }
+  .dev-card {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+  }
+  .actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .build-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .build-row::-webkit-scrollbar {
+    display: none;
+  }
+  .action-group {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .action-group.guards {
+    padding-inline-start: 6px;
+  }
+  .build {
+    flex: 0 0 auto;
+    min-width: 0;
+    padding: 4px 8px;
+  }
+  .b-name {
+    font-size: 0.74rem;
+  }
+  .costs {
+    font-size: 0.62rem;
+  }
+  .turn-group {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  }
+  .turn-group .build.trade {
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+  }
+  .turn-group .build.trade .b-name {
+    font-size: 0.88rem;
+  }
+  .actions .big {
+    min-width: 0;
+    padding: 9px 12px;
+    font-size: 1rem;
+  }
+
+  /* the sheet: players, bank, log and chat slide up from the bottom */
+  .sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: rgba(3, 8, 18, 0.55);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .game.sheet-open .sheet-backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sidebar,
+  [dir='rtl'] .sidebar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 45;
+    height: 84vh;
+    height: 84dvh;
+    padding: 0 10px 10px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    gap: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: linear-gradient(180deg, #172748, #0d1830);
+    border-top: 1px solid var(--line);
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.5);
+    transform: translateY(102%);
+    visibility: hidden;
+    transition:
+      transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s 0.28s;
+  }
+  .game.sheet-open .sidebar {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 16px 2px 8px;
+    background: #172748;
+    flex-wrap: wrap;
+  }
+  .sheet-head::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.25);
+    transform: translateX(-50%);
+  }
+  .sheet-close {
+    margin-inline-start: auto;
+  }
+  .side-dynamic {
+    flex: none;
+  }
+  .log-list {
+    max-height: 34vh;
+  }
+  .chat {
+    max-height: none;
+    flex: none;
+  }
+  .chat-list {
+    max-height: 26vh;
+  }
+
+  /* windows rise from the bottom */
+  .overlay {
+    place-items: end center;
+  }
+  .modal,
+  .modal.wide {
+    width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+    padding: 16px 14px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  .toasts {
+    top: 96px;
+    width: 94vw;
+  }
+  .toast {
+    font-size: 0.82rem;
+    padding: 6px 12px;
+  }
+
+  /* map editor: the board on top, the tools in a strip below it */
+  .editor-overlay {
+    overscroll-behavior: contain;
+  }
+  .editor {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+  .editor-top {
+    gap: 6px 8px;
+    padding: 8px 10px;
+  }
+  .editor-top h2 {
+    display: none;
+  }
+  .editor-name {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .editor-templates {
+    order: 3;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .editor-templates .muted {
+    white-space: nowrap;
+  }
+  .editor-templates button {
+    flex: 0 0 auto;
+  }
+  .editor-actions {
+    margin: 0;
+  }
+  .editor-actions button {
+    padding: 6px 10px;
+  }
+  .editor-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+  .editor-board {
+    order: 1;
+    padding: 4px;
+  }
+  .palette {
+    order: 2;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-inline-end: none;
+    border-top: 1px solid var(--line);
+    padding: 6px 8px;
+    scrollbar-width: none;
+  }
+  .palette h4 {
+    display: none;
+  }
+  .palette .brush {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+  }
+  .tool-options {
+    order: 3;
+    border-inline-start: none;
+    border-top: 1px solid var(--line);
+    max-height: 30vh;
+    padding: 8px 10px;
+  }
+  .tool-options:empty {
+    display: none;
+  }
+  .tool-options .phone-only {
+    display: block;
+    font-size: 0.75rem;
+  }
+  .editor-foot {
+    font-size: 0.72rem;
+    padding: 6px 10px;
+  }
+}
+
+/* A phone on its side: the board on the left, the dock on the right. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'top top'
+      'offer offer'
+      'board dock'
+      'prompt dock';
+  }
+  .topbar {
+    grid-area: top;
+  }
+  .players-strip {
+    display: none;
+  }
+  .offer-slot {
+    grid-area: offer;
+  }
+  .board-wrap {
+    grid-area: board;
+  }
+  .prompt {
+    grid-area: prompt;
+    margin-bottom: 6px;
+  }
+  .dock {
+    grid-area: dock;
+    margin: 0 6px 6px 0;
+    overflow-y: auto;
+    align-content: start;
+  }
+  [dir='rtl'] .dock {
+    margin: 0 0 6px 6px;
+  }
+  .build-row {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .action-group {
+    flex-wrap: wrap;
+  }
+  .editor-body {
+    grid-template-columns: minmax(0, 1fr) 230px;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .editor-board {
+    grid-row: 1 / 3;
+  }
+  .palette {
+    flex-wrap: wrap;
+    overflow-y: auto;
+    border-top: none;
+    border-inline-start: 1px solid var(--line);
+    align-content: start;
+  }
+  .tool-options {
+    border-inline-start: 1px solid var(--line);
+  }
+}
+
+/* -------------------------------------------- bank and deck sizes (game options) */
+
+.amounts .stepper.amount {
+  gap: 4px;
+}
+.stepper.amount button {
+  width: 28px;
+  height: 28px;
+}
+.amount-input {
+  width: 3.6em;
+  text-align: center;
+  font-weight: 700;
+  padding: 4px 2px;
+}
+.deck-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+.deck-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(8, 16, 34, 0.45);
+  font-size: 0.86rem;
 }

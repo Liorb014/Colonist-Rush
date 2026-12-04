@@ -1,6 +1,7 @@
 import { GENTLE_STORM_VP, GameError, cardTotal, handSize, resCount } from '../game/game';
 import {
   CARD_INFO,
+  CARD_TYPES,
   COSTS,
   RAID,
   RESOURCES,
@@ -16,10 +17,11 @@ import {
 import { sound, type Sfx } from './audio';
 import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './board-view';
 import { BoardCamera } from './camera';
-import { esc, setHtml, showToast } from './html';
-import { applyLang, bundle, cardName, cardText, errHtml, logHtml, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
+import { buzz, esc, isPhone, setHtml, showToast } from './html';
+import { applyLang, bundle, cardName, cardText, errHtml, logHtml, logParams, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
 import { onPrefs, prefs } from './prefs';
 import type { Session } from './session';
+import type { ChatEntry } from '../net/protocol';
 import { openSettings } from './settings';
 
 type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold' | 'guard' | 'promote' | 'activate' | 'palisade' | 'chase';
@@ -156,6 +158,12 @@ export class GameView {
   private diceAnimUntil = 0;
   private diceTimer: number | null = null;
   private bannerTimer: number | null = null;
+  private robTimer: number | null = null;
+  /** Phones: the players, log and chat slide up in a sheet. */
+  private sheetOpen = false;
+  /** Chat lines seen so far, and how many arrived while the sheet was closed. */
+  private lastChat: ChatEntry | null = null;
+  private unreadChat = 0;
   private titleFlash: number | null = null;
   private readonly baseTitle = document.title;
   private readonly unsubs: Array<() => void> = [];
@@ -165,8 +173,12 @@ export class GameView {
     dice: HTMLElement;
     topActions: HTMLElement;
     offer: HTMLElement;
+    strip: HTMLElement;
+    hud: HTMLElement;
+    sheetHead: HTMLElement;
     board: HTMLElement;
     banner: HTMLElement;
+    rob: HTMLElement;
     prompt: HTMLElement;
     dock: HTMLElement;
     side: HTMLElement;
@@ -190,6 +202,7 @@ export class GameView {
             <div class="dice-slot"></div>
             <div class="top-actions"></div>
           </header>
+          <div class="players-strip"></div>
           <div class="offer-slot"></div>
           <div class="board-wrap">
             <div class="board-slot"></div>
@@ -198,12 +211,16 @@ export class GameView {
               <button type="button" data-cam="out" aria-label="−">−</button>
               <button type="button" data-cam="reset" aria-label="⟲">⟲</button>
             </div>
+            <div class="board-hud"></div>
             <div class="turn-banner"></div>
+            <div class="rob-alert" data-action="rob-close" hidden></div>
           </div>
           <div class="prompt"></div>
           <section class="dock"></section>
         </main>
+        <div class="sheet-backdrop" data-action="sheet-close"></div>
         <aside class="sidebar">
+          <div class="sheet-head"></div>
           <div class="side-dynamic"></div>
           ${
             online
@@ -221,8 +238,12 @@ export class GameView {
       dice: q('.dice-slot'),
       topActions: q('.top-actions'),
       offer: q('.offer-slot'),
+      strip: q('.players-strip'),
+      hud: q('.board-hud'),
+      sheetHead: q('.sheet-head'),
       board: q('.board-slot'),
       banner: q('.turn-banner'),
+      rob: q('.rob-alert'),
       prompt: q('.prompt'),
       dock: q('.dock'),
       side: q('.side-dynamic'),
@@ -237,6 +258,7 @@ export class GameView {
     this.seenOffer = g.tradeOffer?.id ?? null;
     this.knownCards = this.cardCounts();
     this.alertKey = this.turnKey();
+    this.lastChat = session.online?.chat().at(-1) ?? null;
 
     this.unsubs.push(session.subscribe(() => this.onGameChange()));
     this.unsubs.push(session.onError((m) => this.toast(errHtml(m), 'bad')));
@@ -274,6 +296,7 @@ export class GameView {
     if (this.timerTick !== null) clearInterval(this.timerTick);
     if (this.diceTimer !== null) clearTimeout(this.diceTimer);
     if (this.bannerTimer !== null) clearTimeout(this.bannerTimer);
+    if (this.robTimer !== null) clearTimeout(this.robTimer);
     this.stopTitleFlash();
     this.camera.destroy();
     this.session.destroy();
@@ -396,7 +419,19 @@ export class GameView {
     const s = LOG_SOUNDS[k] ?? (mine ? OWN_SOUNDS[k] : undefined);
     if (s) sounds.add(s);
     const involvesMe = p.victim === myName || p.other === myName;
-    if (k === 'steal' && p.victim === myName) sounds.add('steal');
+    if (k === 'steal') {
+      // Lines from before victims were named by seat only carry the name.
+      const robbedMe = p.vid === undefined ? p.victim === myName : p.vid === this.meId;
+      const res = logParams(e, this.meId).res as Resource | undefined;
+      if (robbedMe) {
+        sounds.add('steal');
+        this.robbedAlert(e.player, res);
+      } else if (mine) {
+        const card = res ? `${icon(res)} <b>${resName(res)}</b>` : t('a card');
+        this.toast(tHtml('You stole {card} from {name}', { card, name: `<b>${esc(String(p.victim ?? ''))}</b>` }), 'good');
+      }
+      return;
+    }
 
     let kind: string | null = null;
     switch (k) {
@@ -415,10 +450,6 @@ export class GameView {
       case 'exploreSea':
       case 'explore':
         if (mine) kind = 'good';
-        break;
-      case 'steal':
-        if (involvesMe) kind = 'bad';
-        else if (mine) kind = 'good';
         break;
       case 'discard':
         if (mine) kind = 'bad';
@@ -455,7 +486,34 @@ export class GameView {
         kind = 'info';
         break;
     }
-    if (kind) this.toast(logHtml(e), kind);
+    if (kind) this.toast(logHtml(e, this.meId), kind);
+  }
+
+  /** A big notice over the board for the player who was just robbed, showing the card they lost. */
+  private robbedAlert(thiefId: number | undefined, res: Resource | undefined): void {
+    const thief = thiefId === undefined ? null : this.g.players[thiefId];
+    const who = thief ? `<b>${esc(thief.name)}</b>` : t('Someone');
+    const card = res
+      ? `<div class="rob-card" style="--c:${RESOURCE_INFO[res].color}"><span class="icon">${icon(res)}</span><span class="label">${resName(res)}</span></div>`
+      : `<div class="rob-card unknown"><span class="icon">🂠</span></div>`;
+    const el = this.el.rob;
+    el.style.setProperty('--pc', thief?.color ?? '#e05a5a');
+    el.innerHTML = `${card}<div class="rob-text"><span class="rob-title">🥷 ${tHtml('{name} robbed you!', { name: who })}</span>
+      <small>${res ? tHtml('You lost {card}', { card: `${icon(res)} ${resName(res)}` }) : t('You lost a card')}</small></div>`;
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    buzz([90, 50, 90]);
+    if (this.robTimer !== null) clearTimeout(this.robTimer);
+    this.robTimer = window.setTimeout(() => this.hideRobbed(), 3600);
+  }
+
+  private hideRobbed(): void {
+    if (this.robTimer !== null) clearTimeout(this.robTimer);
+    this.robTimer = null;
+    this.el.rob.classList.remove('show');
+    this.el.rob.hidden = true;
   }
 
   /** Chime, a banner, and when the tab is in the background a title flash and a notification. */
@@ -470,7 +528,7 @@ export class GameView {
     this.el.banner.classList.add('show');
     if (this.bannerTimer !== null) clearTimeout(this.bannerTimer);
     this.bannerTimer = window.setTimeout(() => this.el.banner.classList.remove('show'), 1800);
-    navigator.vibrate?.([120, 60, 120]);
+    buzz([120, 60, 120]);
     if (document.hidden) {
       this.startTitleFlash(this.el.banner.textContent ?? '');
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -513,6 +571,7 @@ export class GameView {
     if (e.key === 'Escape') {
       this.mode = null;
       this.modal = null;
+      this.setSheet(false);
     } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !g.rules.rushMode && !this.modal) {
       e.preventDefault();
       this.act({ type: 'roll' });
@@ -600,6 +659,15 @@ export class GameView {
     const online = this.session.online;
     const d = this.draft;
     switch (action) {
+      case 'sheet':
+        this.setSheet(!this.sheetOpen);
+        break;
+      case 'sheet-close':
+        this.setSheet(false);
+        break;
+      case 'rob-close':
+        this.hideRobbed();
+        break;
       case 'roll':
         this.act({ type: 'roll' });
         break;
@@ -896,6 +964,10 @@ export class GameView {
     setHtml(this.el.dice, this.renderDice());
     setHtml(this.el.topActions, this.renderTopActions());
     setHtml(this.el.offer, this.renderIncomingOffer());
+    setHtml(this.el.strip, this.renderStrip());
+    // Phones show the raid track over the board, where the top bar has no room for it.
+    setHtml(this.el.hud, g.rules.raiders ? this.renderRaid() : '');
+    setHtml(this.el.sheetHead, this.renderSheetHead());
     setHtml(this.el.board, renderBoard(g, this.highlight(), look, this.camera.viewBox()));
     this.camera.apply();
     setHtml(this.el.prompt, this.prompt());
@@ -916,8 +988,21 @@ export class GameView {
   private renderChat(): void {
     const online = this.session.online;
     if (!online || !this.el.chat) return;
-    this.el.chat.innerHTML = online
-      .chat()
+    const list = online.chat();
+    const at = this.lastChat ? list.indexOf(this.lastChat) : -1;
+    // A reconnect replaces the whole list; only lines after the last one seen are new.
+    const fresh = at >= 0 ? list.slice(at + 1) : this.lastChat ? [] : list;
+    this.lastChat = list.at(-1) ?? null;
+    if (!this.sheetOpen && isPhone()) {
+      const myName = this.me.name;
+      for (const c of fresh) {
+        if (c.name === myName) continue;
+        this.unreadChat++;
+        this.toast(`💬 <b>${esc(c.name)}</b>: ${esc(c.text)}`, 'info');
+      }
+      setHtml(this.el.topActions, this.renderTopActions());
+    }
+    this.el.chat.innerHTML = list
       .map((c) => `<li><span class="dot" style="background:${esc(c.color)}"></span><b>${esc(c.name)}</b> ${esc(c.text)}</li>`)
       .join('');
     this.el.chat.scrollTop = this.el.chat.scrollHeight;
@@ -937,9 +1022,9 @@ export class GameView {
     const g = this.g;
     const turn = g.phase === 'setup' ? t('Settling the island') : t('Turn {n}', { n: g.turn });
     return `
-      <div class="turn">${turn} · ${t('First to {n} VP', { n: g.targetVp })}</div>
+      <div class="turn">${turn}<span class="turn-goal"> · ${t('First to {n} VP', { n: g.targetVp })}</span></div>
       <span class="map-chip">${this.mapLabel()}</span>
-      ${g.rules.rushMode ? `<span class="map-chip rush" title="${t('Rush mode: dice roll by themselves; everyone builds, trades and plays cards any time')}">⚡ ${t('Rush')}</span>` : ''}
+      ${g.rules.rushMode ? `<span class="map-chip rush" title="${t('Rush mode: dice roll by themselves; everyone builds, trades and plays cards any time')}">⚡<span class="chip-text"> ${t('Rush')}</span></span>` : ''}
       ${g.rules.raiders ? this.renderRaid() : ''}
       ${g.phase === 'discard' ? '' : '<span class="turn-timer" hidden></span>'}`;
   }
@@ -974,14 +1059,60 @@ export class GameView {
     const online = this.session.online;
     const common = `<button class="ghost icon-btn" data-action="rules" title="${t('Rules')}">📖</button>
       <button class="ghost icon-btn" data-action="settings" title="${t('Settings')}">⚙️</button>`;
+    const menu = `<button class="ghost icon-btn menu-btn ${this.sheetOpen ? 'sel' : ''}" data-action="sheet" title="${t('Players, log and chat')}" aria-label="${t('Players, log and chat')}">☰${
+      this.unreadChat ? `<span class="unread">${this.unreadChat}</span>` : ''
+    }</button>`;
     return online
       ? `${online.connected() ? '' : `<span class="net-pill">${t('Reconnecting…')}</span>`}
-         <span class="room-chip" title="${t('Room code')}">${esc(online.room().code)}</span>
+         <span class="room-chip wide-only" title="${t('Room code')}">${esc(online.room().code)}</span>
          ${common}
-         <button class="ghost" data-action="leave">${t('Leave')}</button>`
-      : `<button class="ghost" data-action="speed" title="${t('Bot speed')}">🤖 ${this.session.speed?.value() ?? 1}×</button>
+         <button class="ghost wide-only" data-action="leave">${t('Leave')}</button>
+         ${menu}`
+      : `<button class="ghost wide-only" data-action="speed" title="${t('Bot speed')}">🤖 ${this.session.speed?.value() ?? 1}×</button>
          ${common}
-         <button class="ghost" data-action="new-game">${t('New game')}</button>`;
+         <button class="ghost wide-only" data-action="new-game">${t('New game')}</button>
+         ${menu}`;
+  }
+
+  /** Phones: the top of the sheet, with what the top bar has no room for. */
+  private renderSheetHead(): string {
+    const online = this.session.online;
+    const items = online
+      ? `<span class="room-chip" title="${t('Room code')}">${esc(online.room().code)}</span>
+         <button class="ghost small" data-action="leave">${t('Leave')}</button>`
+      : `<button class="ghost small" data-action="speed" title="${t('Bot speed')}">🤖 ${this.session.speed?.value() ?? 1}×</button>
+         <button class="ghost small" data-action="new-game">${t('New game')}</button>`;
+    return `<span class="map-chip">${this.mapLabel()}</span>${items}
+      <button class="ghost icon-btn sheet-close" data-action="sheet-close" aria-label="${t('Close')}">✕</button>`;
+  }
+
+  /** Phones: every player in one row above the board. Tapping it opens the sheet. */
+  private renderStrip(): string {
+    const g = this.g;
+    return g.players
+      .map((p) => {
+        const isMe = p.id === this.meId;
+        const vp = isMe || g.phase === 'over' ? g.vp(p.id) : g.publicVp(p.id);
+        const active = g.current === p.id && g.phase !== 'over';
+        const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
+        const badges = `${g.longestRoadHolder === p.id ? '🛤️' : ''}${g.wardenHolder === p.id ? '🧭' : ''}${p.defender ? '🛡️' : ''}`;
+        return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
+          <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
+          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">🂠${handSize(p)} 🎴${cardTotal(p)}${badges ? ` ${badges}` : ''}</span></span>
+          <span class="strip-vp">${vp}</span></button>`;
+      })
+      .join('');
+  }
+
+  /** Phones: opens or closes the sheet with the players, log and chat. */
+  private setSheet(open: boolean): void {
+    this.sheetOpen = open;
+    if (open) this.unreadChat = 0;
+    this.root.querySelector('.game')?.classList.toggle('sheet-open', open);
+    if (open) {
+      const log = this.el.side.querySelector('.log-list');
+      if (log) log.scrollTop = log.scrollHeight;
+    }
   }
 
   /** Updates the countdown for whoever the game is waiting on. */
@@ -1079,15 +1210,17 @@ export class GameView {
       <div class="hand">${hand}</div>
       <div class="cards">${cards || `<span class="muted">${t('No development cards yet')}</span>`}</div>
       <div class="actions">
-        <div class="action-group">
-          ${btn('road', t('Road'), '🛤️')}
-          ${g.board.seafaring ? btn('ship', t('Ship'), '⛵') : ''}
-          ${btn('outpost', t('Outpost'), '🏠')}
-          ${btn('stronghold', t('Stronghold'), '🏰')}
-          <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">🎴 ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
+        <div class="build-row">
+          <div class="action-group">
+            ${btn('road', t('Road'), '🛤️')}
+            ${g.board.seafaring ? btn('ship', t('Ship'), '⛵') : ''}
+            ${btn('outpost', t('Outpost'), '🏠')}
+            ${btn('stronghold', t('Stronghold'), '🏰')}
+            <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">🎴 ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
+          </div>
+          ${guards}
         </div>
-        ${guards}
-        <div class="action-group">
+        <div class="action-group turn-group">
           <button class="build trade ${offerOpen ? 'active' : ''}" data-action="trade-open" ${tradeOk ? '' : 'disabled'}><span class="b-name">🤝 ${t('Trade')}</span><span class="costs">${offerOpen ? t('offer open') : '⇄'}</span></button>
           ${turnBtn}
         </div>
@@ -1149,7 +1282,7 @@ export class GameView {
       .slice(-80)
       .map((e) => {
         const color = e.player !== undefined ? g.players[e.player].color : 'transparent';
-        return `<li class="log-${e.kind}"><span class="dot" style="background:${color}"></span>${logHtml(e)}</li>`;
+        return `<li class="log-${e.kind}"><span class="dot" style="background:${color}"></span>${logHtml(e, this.meId)}</li>`;
       })
       .join('');
     return `<section class="panel log"><h3>${t('Log')}</h3><ul class="log-list">${items}</ul></section>`;
@@ -1381,6 +1514,8 @@ export class GameView {
       r.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
       r.gentleStorm ? t('Gentle Storm') : '',
       r.luckyDoubles ? t('Lucky doubles') : '',
+      r.bankCards ? t('Bank: {n} of each', { n: r.bankCards }) : '',
+      r.devDeck ? t('{n} development cards', { n: CARD_TYPES.reduce((n, c) => n + r.devDeck![c], 0) }) : '',
       timer ? `⏱ ${t('Timed turns')}` : '',
     ].filter(Boolean);
     const li = (title: string, body: string) => `<li><b>${title}</b> ${body}</li>`;

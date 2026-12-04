@@ -31,7 +31,11 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   discard: (p) => `${str(p, 'name')} loses ${bundle(p, 'res')} to the Storm.`,
   maelstrom: (p) => `${str(p, 'name')} stirs up the Maelstrom at sea.`,
   stormTo: (p) => `${str(p, 'name')} sends the Storm to ${p.num ? p.num : p.dunes ? 'the dunes' : 'a quiet tile'}.`,
-  steal: (p) => `${str(p, 'name')} steals a card from ${str(p, 'victim')}.`,
+  // `res` is there only for the thief and the victim.
+  steal: (p) =>
+    p.res
+      ? `${str(p, 'name')} steals 1 ${RESOURCE_INFO[p.res as Resource].icon} ${RESOURCE_INFO[p.res as Resource].label} from ${str(p, 'victim')}.`
+      : `${str(p, 'name')} steals a card from ${str(p, 'victim')}.`,
   road: (p) => `${str(p, 'name')} builds a road${p.free ? ' (Trailblazer)' : ''}.`,
   ship: (p) => `${str(p, 'name')} builds a ship${p.free ? ' (Trailblazer)' : ''}.`,
   exploreSea: (p) => `${str(p, 'name')} sails into the cloud and finds open sea.`,

@@ -1,9 +1,10 @@
 import { TIMER_PRESETS, TIMER_RANGE } from '../game/clock';
+import { bankSize, deckCounts } from '../game/game';
 import { MAP_INFO, customProblems, effectiveSize } from '../game/maps';
-import { DISCARD_RANGE, MAP_IDS, MAP_SIZES, VP_RANGE } from '../game/types';
+import { BANK_RANGE, CARD_INFO, CARD_TYPES, DECK_MAX, DISCARD_RANGE, MAP_IDS, MAP_SIZES, VP_RANGE, type CardType, type DevDeck } from '../game/types';
 import { cleanRoomOptions, type RoomOptions } from '../net/protocol';
 import { esc } from './html';
-import { errHtml, mapBlurb, mapName, sizeName, sizeNote, t } from './i18n';
+import { cardName, errHtml, mapBlurb, mapName, sizeName, sizeNote, t } from './i18n';
 import { loadMaps } from './map-library';
 import { mapPreview } from './map-preview';
 
@@ -27,6 +28,46 @@ export function timerLabel(s: number): string {
 /** The default length when the timer is switched on. */
 const TIMER_DEFAULT = 90;
 
+const deckTotal = (d: DevDeck) => CARD_TYPES.reduce((n, c) => n + d[c], 0);
+
+/** A number with − and + buttons. `card` marks one kind of development card. */
+function stepper(key: 'bankCards' | 'devDeck', value: number, min: number, max: number, label: string, card?: CardType): string {
+  const c = card ? ` data-card="${card}"` : '';
+  return `<span class="stepper amount">
+    <button type="button" data-rule="${key}"${c} data-val="${value - 1}" ${value <= min ? 'disabled' : ''} aria-label="${t('Fewer')}">−</button>
+    <input type="number" class="amount-input" min="${min}" max="${max}" step="1" value="${value}" data-rule="${key}"${c} aria-label="${label}" />
+    <button type="button" data-rule="${key}"${c} data-val="${value + 1}" ${value >= max ? 'disabled' : ''} aria-label="${t('More')}">+</button></span>`;
+}
+
+/** How many resource and development cards the game starts with: the usual amounts, or the host's. */
+function amountsHtml(o: RoomOptions, players: number): string {
+  const autoBank = bankSize(players, o.targetVp);
+  const autoDeck = deckTotal(deckCounts(players, o.targetVp));
+  const bank = `<div class="field amounts"><span>${t('Resource cards in the bank')}</span>
+      <div class="timer-row">
+        <label class="switch"><input type="checkbox" data-rule="bankOn" ${o.bankCards ? 'checked' : ''} aria-label="${t('Set it yourself')}" /><span></span></label>
+        ${
+          o.bankCards
+            ? `${stepper('bankCards', o.bankCards, BANK_RANGE.min, BANK_RANGE.max, t('Resource cards in the bank'))}<span class="muted">${t('of each resource')}</span>`
+            : `<span class="muted">${t('Auto: {n} of each resource', { n: autoBank })}</span>`
+        }
+      </div></div>`;
+  const d = o.devDeck;
+  const deck = `<div class="field amounts"><span>${t('Development cards')}</span>
+      <div class="timer-row">
+        <label class="switch"><input type="checkbox" data-rule="deckOn" ${d ? 'checked' : ''} aria-label="${t('Set it yourself')}" /><span></span></label>
+        <span class="muted">${d ? t('{n} cards in the deck', { n: deckTotal(d) }) : t('Auto: {n} cards', { n: autoDeck })}</span>
+      </div>
+      ${
+        d
+          ? `<div class="deck-grid">${CARD_TYPES.map(
+              (c) => `<div class="deck-item"><span>${CARD_INFO[c].icon} ${cardName(c)}</span>${stepper('devDeck', d[c], 0, DECK_MAX, cardName(c), c)}</div>`,
+            ).join('')}</div>`
+          : ''
+      }</div>`;
+  return bank + deck;
+}
+
 const mapTitle = (o: RoomOptions) =>
   o.map === 'custom' ? `${MAP_INFO.custom.icon} ${esc(o.customMap?.name ?? t('Custom map'))}` : `${MAP_INFO[o.map].icon} ${mapName(o.map)}`;
 
@@ -46,6 +87,8 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
       o.gentleStorm ? t('Gentle Storm') : '',
       o.luckyDoubles ? t('Lucky doubles') : '',
+      o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
+      o.devDeck ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
       v.timer && o.turnTimer ? `⏱ ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
     ].filter(Boolean);
     return `<div class="map-showcase">
@@ -128,18 +171,21 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
         ['balanced', t('Balanced'), t('Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds')],
       ], o.dice)}</div>
       ${timer}
+      ${amountsHtml(o, v.players)}
       ${toggle('gentleStorm', t('Gentle Storm'), t('spares players with 2 VP or less'))}
       ${toggle('luckyDoubles', t('Lucky doubles'), t('doubles pay out twice'))}
     </div>`;
 }
 
+const clampTo = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v)));
 const clampTimer = (v: number) => (Number.isFinite(v) ? Math.min(TIMER_RANGE.max, Math.max(TIMER_RANGE.min, Math.round(v))) : TIMER_DEFAULT);
 
 /**
  * Reads an option change from a click or change event inside the form.
  * Returns the new options, or null if the event was not on an option control.
+ * `players` sizes the usual bank and deck when the host starts setting them.
  */
-export function readRuleChange(target: EventTarget | null, current: RoomOptions): RoomOptions | null {
+export function readRuleChange(target: EventTarget | null, current: RoomOptions, players: number): RoomOptions | null {
   const el = (target as Element | null)?.closest?.<HTMLElement>('[data-rule]');
   if (!el || (el as HTMLButtonElement).disabled) return null;
   const key = el.dataset.rule!;
@@ -150,6 +196,23 @@ export function readRuleChange(target: EventTarget | null, current: RoomOptions)
   }
   if (key === 'timerOn' && el instanceof HTMLInputElement) {
     return cleanRoomOptions({ ...current, turnTimer: el.checked ? current.turnTimer || TIMER_DEFAULT : 0 }, current);
+  }
+  const num = () => Number(el instanceof HTMLInputElement ? el.value : el.dataset.val);
+  if (key === 'bankOn' && el instanceof HTMLInputElement) {
+    return cleanRoomOptions({ ...current, bankCards: el.checked ? bankSize(players, current.targetVp) : 0 }, current);
+  }
+  if (key === 'bankCards') {
+    const n = num();
+    return Number.isFinite(n) ? cleanRoomOptions({ ...current, bankCards: clampTo(n, BANK_RANGE.min, BANK_RANGE.max) }, current) : null;
+  }
+  if (key === 'deckOn' && el instanceof HTMLInputElement) {
+    return cleanRoomOptions({ ...current, devDeck: el.checked ? deckCounts(players, current.targetVp) : null }, current);
+  }
+  if (key === 'devDeck') {
+    const card = el.dataset.card as CardType | undefined;
+    const n = num();
+    if (!card || !current.devDeck || !Number.isFinite(n)) return null;
+    return cleanRoomOptions({ ...current, devDeck: { ...current.devDeck, [card]: clampTo(n, 0, DECK_MAX) } }, current);
   }
   let value: unknown;
   if (key === 'turnTimer') value = clampTimer(Number(el instanceof HTMLInputElement ? el.value : el.dataset.val));

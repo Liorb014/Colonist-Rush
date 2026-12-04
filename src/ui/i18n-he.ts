@@ -4,6 +4,24 @@ import { esc } from './html';
 
 /** UI text in Hebrew, keyed by the English text. Values may hold simple HTML; {marks} stay as they are. */
 export const HE: Record<string, string> = {
+  "Pinch or use + and − to zoom; move the map with two fingers.": "צביטה או + ו־− לזום; הזזת המפה בשתי אצבעות.",
+  "Auto: {n} cards": "אוטומטי: {n} קלפים",
+  "Auto: {n} of each resource": "אוטומטי: {n} מכל משאב",
+  "Bank: {n} of each": "בנק: {n} מכל משאב",
+  "Fewer": "פחות",
+  "More": "יותר",
+  "Players, log and chat": "שחקנים, יומן וצ׳אט",
+  "Resource cards in the bank": "קלפי משאבים בבנק",
+  "Set it yourself": "קביעה ידנית",
+  "Someone": "מישהו",
+  "You lost a card": "איבדתם קלף",
+  "You lost {card}": "איבדתם {card}",
+  "You stole {card} from {name}": "גנבתם {card} מ־{name}",
+  "a card": "קלף",
+  "of each resource": "מכל משאב",
+  "{name} robbed you!": "נשדדתם על ידי {name}!",
+  "{n} cards in the deck": "{n} קלפים בחפיסה",
+  "{n} development cards": "{n} קלפי פיתוח",
   "(bank {n})": "(בבנק {n})",
   "(have {n})": "(יש לכם {n})",
   "(new cards can be played next turn)": "(קלפים חדשים אפשר לשחק בתור הבא)",
@@ -476,7 +494,10 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
   discard: (p) => `${name(p)}: ${bundle(p, 'res')} אבדו בסערה.`,
   maelstrom: (p) => `${name(p)}: המערבולת מתעוררת בים.`,
   stormTo: (p) => `${name(p)}: הסערה עוברת ל${p.num ? `־${num(p, 'num')}` : p.dunes ? 'דיונות' : 'משבצת שקטה'}.`,
-  steal: (p) => `${name(p)}: קלף גנוב מ־${name(p, 'victim')}.`,
+  steal: (p) =>
+    p.res
+      ? `${name(p)}: ${icon(p.res)} ${heRes(p.res as Resource)} גנוב מ־${name(p, 'victim')}.`
+      : `${name(p)}: קלף גנוב מ־${name(p, 'victim')}.`,
   road: (p) => `${name(p)}: דרך חדשה${p.free ? ` (${heCard('trailblazer')})` : ''}.`,
   ship: (p) => `${name(p)}: ספינה חדשה${p.free ? ` (${heCard('trailblazer')})` : ''}.`,
   exploreSea: (p) => `${name(p)}: הפלגה לתוך הענן — ים פתוח.`,

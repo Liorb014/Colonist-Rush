@@ -205,7 +205,7 @@ function showOffline(): void {
       savePrefs({ options: { ...prefs().options, map: 'custom', customMap: map } });
     });
   const onRule = (target: EventTarget | null) => {
-    const next = readRuleChange(target, prefs().options);
+    const next = readRuleChange(target, prefs().options, prefs().bots + 1);
     if (!next) return;
     if (next.map === 'custom' && !next.customMap) return editMap(true);
     savePrefs({ options: next });
