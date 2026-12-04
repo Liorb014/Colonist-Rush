@@ -1,6 +1,6 @@
-import { describeRes } from '../game/log-text';
+import { describeRes, logTextEn } from '../game/log-text';
 import { MAP_INFO, SIZE_INFO } from '../game/maps';
-import { CARD_INFO, RESOURCE_INFO, TERRAIN_INFO, type CardType, type LogEntry, type MapId, type MapSize, type Resource, type ResourceMap, type Terrain } from '../game/types';
+import { CARD_INFO, RESOURCE_INFO, TERRAIN_INFO, type CardType, type LogEntry, type LogParams, type MapId, type MapSize, type Resource, type ResourceMap, type Terrain } from '../game/types';
 import { esc } from './html';
 import { ERR_HE, ERR_HE_PATTERNS, HE, LOG_HE } from './i18n-he';
 import { prefs, savePrefs, type Lang } from './prefs';
@@ -57,9 +57,16 @@ export const sizeName = (s: MapSize) => t(SIZE_INFO[s].name);
 export const sizeNote = (s: MapSize) => t(SIZE_INFO[s].note);
 export const bundle = (m: Partial<ResourceMap>) => describeRes(m, t('nothing'));
 
-/** A game log line in the player's language, as HTML. */
-export function logHtml(e: LogEntry): string {
-  if (lang() === 'he' && e.k && LOG_HE[e.k]) return LOG_HE[e.k](e.p ?? {});
+/** A log line's values as `viewer` may see them: with its secret part only if it is meant for them. */
+export function logParams(e: LogEntry, viewer: number): LogParams {
+  return e.secret?.to.includes(viewer) ? { ...e.p, ...e.secret.p } : (e.p ?? {});
+}
+
+/** A game log line in the player's language, as HTML, as `viewer` may see it. */
+export function logHtml(e: LogEntry, viewer: number): string {
+  const p = logParams(e, viewer);
+  if (lang() === 'he' && e.k && LOG_HE[e.k]) return LOG_HE[e.k](p);
+  if (e.secret && e.k && p !== e.p) return esc(logTextEn(e.k, p));
   return esc(e.text);
 }
 

@@ -280,12 +280,12 @@ class LobbyView {
       return;
     }
     if (el.matches('[data-name]')) return this.rename(el.value);
-    if (this.room) this.sendOptions(readRuleChange(ev.target, this.room.options));
+    if (this.room) this.sendOptions(readRuleChange(ev.target, this.room.options, this.room.seats.length));
   };
 
   private onKeyDown = (ev: KeyboardEvent): void => {
     const el = ev.target as HTMLInputElement;
-    if (ev.key === 'Enter' && el.matches?.('[data-name], .timer-input')) el.blur();
+    if (ev.key === 'Enter' && el.matches?.('[data-name], .timer-input, .amount-input')) el.blur();
   };
 
   private rename(value: string): void {
@@ -330,7 +330,7 @@ class LobbyView {
     const target = ev.target as Element;
     if (target.closest('button')) sound.play('click');
     if (target.closest('button[data-rule]')) {
-      const next = readRuleChange(ev.target, this.room.options);
+      const next = readRuleChange(ev.target, this.room.options, this.room.seats.length);
       if (next?.map === 'custom' && !next.customMap) return this.editMap(true);
       return this.sendOptions(next);
     }

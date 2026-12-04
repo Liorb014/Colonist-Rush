@@ -20,3 +20,12 @@ export function setHtml(el: Element, html: string): void {
   (el as Element & { __html?: string }).__html = html;
   el.innerHTML = html;
 }
+
+/** Screens that get the phone layout: narrow, or short as a phone on its side. Keep in step with style.css. */
+export const PHONE_QUERY = '(max-width: 900px), (max-height: 520px)';
+export const isPhone = (): boolean => matchMedia(PHONE_QUERY).matches;
+
+/** Vibrates a phone. Browsers refuse (and log an error) until the page has been tapped, so wait for that. */
+export function buzz(pattern: number[]): void {
+  if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(pattern);
+}

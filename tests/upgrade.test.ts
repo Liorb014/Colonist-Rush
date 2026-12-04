@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { SIDE_DIRS, cellKey, type FogTile } from '../src/game/board';
 import { botStep, forceMove } from '../src/game/ai';
-import { Game, GameError, resCount } from '../src/game/game';
+import { Game, GameError, bankSize, deckCounts, resCount } from '../src/game/game';
 import { LOG_EN } from '../src/game/log-text';
 import { customProblems, hexagonCells } from '../src/game/maps';
 import { cleanColor, colorDistance, freePaletteColor, tooClose } from '../src/net/protocol';
 import {
+  BANK_RANGE,
+  DECK_MAX,
+  DEFAULT_RULES,
   RAID,
   RESOURCES,
   cleanCustomMap,
+  cleanRules,
   type CustomCell,
   type CustomMap,
   type GameOptions,
@@ -362,5 +366,65 @@ describe('player colors', () => {
     expect(tooClose('#e5484d', ['#3e7bfa'])).toBe(false);
     const free = freePaletteColor(['#e5484d', '#3e7bfa']);
     expect(tooClose(free, ['#e5484d', '#3e7bfa'])).toBe(false);
+  });
+});
+
+describe('bank and deck sizes', () => {
+  it('uses the usual sizes unless the host sets them', () => {
+    const usual = new Game({ players: bots(4), seed: 3 });
+    expect(usual.bankStart).toBe(bankSize(4, 10));
+    expect(usual.deckSize).toBe(Object.values(deckCounts(4, 10)).reduce((a, b) => a + b, 0));
+
+    const deck = { scout: 3, windfall: 0, trailblazer: 1, embargo: 0, landmark: 2 };
+    const set = new Game({ players: bots(4), seed: 3, bankCards: 12, devDeck: deck });
+    expect(set.bankStart).toBe(12);
+    for (const r of RESOURCES) expect(set.bank[r]).toBe(12);
+    expect(set.deckSize).toBe(6);
+    const drawn = (set as unknown as { deck: string[] }).deck;
+    expect(drawn.filter((c) => c === 'scout')).toHaveLength(3);
+    expect(drawn.filter((c) => c === 'landmark')).toHaveLength(2);
+    expect(drawn).not.toContain('windfall');
+  });
+
+  it('cleans bank and deck sizes from untrusted input', () => {
+    expect(cleanRules({ bankCards: 2 }).bankCards).toBe(DEFAULT_RULES.bankCards);
+    expect(cleanRules({ bankCards: BANK_RANGE.max + 1 }).bankCards).toBe(DEFAULT_RULES.bankCards);
+    expect(cleanRules({ bankCards: 30 }).bankCards).toBe(30);
+    expect(cleanRules({ bankCards: 0 }, { ...DEFAULT_RULES, bankCards: 30 }).bankCards).toBe(0);
+    expect(cleanRules({ devDeck: null }, { ...DEFAULT_RULES, devDeck: deckCounts(4, 10) }).devDeck).toBeNull();
+    const deck = cleanRules({ devDeck: { scout: 5, windfall: -1, trailblazer: 'x', embargo: DECK_MAX + 1, landmark: 2, extra: 9 } }).devDeck;
+    expect(deck).toEqual({ scout: 5, windfall: 0, trailblazer: 0, embargo: 0, landmark: 2 });
+    expect(cleanRules({ devDeck: 'lots' }).devDeck).toBeNull();
+  });
+
+  it('can run out of development cards', () => {
+    const game = pastSetup({ devDeck: { scout: 1, windfall: 0, trailblazer: 0, embargo: 0, landmark: 0 } });
+    give(game, 0, { fiber: 2, grain: 2, iron: 2 });
+    game.apply(0, { type: 'buyCard' });
+    expect(game.deckSize).toBe(0);
+    expect(() => game.apply(0, { type: 'buyCard' })).toThrow(GameError);
+  });
+});
+
+describe('robbery', () => {
+  it('tells only the thief and the victim which card was taken', () => {
+    const game = pastSetup({ players: bots(3), seed: 5 });
+    for (const p of game.players) for (const r of RESOURCES) p.hand[r] = 0;
+    game.players[1].hand.clay = 1;
+    (game as unknown as { doSteal(target: number): void }).doSteal(1);
+    expect(game.players[0].hand.clay).toBe(1);
+
+    const line = game.log.at(-1)!;
+    expect(line.k).toBe('steal');
+    expect(line.text).not.toMatch(/Clay/);
+    expect(line.p?.vid).toBe(1);
+    expect(line.secret).toEqual({ to: [0, 1], p: { res: 'clay' } });
+
+    const seen = (viewer: number) => game.snapshot(viewer).log.at(-1)!;
+    expect(seen(0).secret?.p.res).toBe('clay');
+    expect(seen(1).secret?.p.res).toBe('clay');
+    expect(seen(2).secret).toBeUndefined();
+    expect(JSON.stringify(game.snapshot(2))).not.toMatch(/"res":"clay"/);
+    expect(LOG_EN.steal({ ...line.p, ...line.secret!.p })).toMatch(/Clay/);
   });
 });

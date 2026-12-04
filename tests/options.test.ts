@@ -36,6 +36,8 @@ describe('rules', () => {
       luckyDoubles: false,
       rushMode: false,
       raiders: false,
+      bankCards: 0,
+      devDeck: null,
       customMap: null,
     });
     // Saves from before the rename.

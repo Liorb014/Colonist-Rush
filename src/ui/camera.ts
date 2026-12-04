@@ -27,12 +27,20 @@ export class BoardCamera {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private dragFrom: { x: number; y: number; cx: number; cy: number } | null = null;
   private dragging = false;
-  private pinch: { dist: number; zoom: number } | null = null;
+  private pinch: { dist: number; zoom: number; mid: { x: number; y: number } } | null = null;
   /** Set after a drag so the click that ends it does not build anything. */
   private swallowClick = false;
   private readonly cleanups: Array<() => void> = [];
 
-  constructor(private readonly wrap: HTMLElement) {
+  /**
+   * `svgSelector` finds the SVG inside `wrap` whose viewBox the camera sets.
+   * With `dragToPan` false one finger never moves the view (the map editor paints with it);
+   * two fingers still pinch and move it.
+   */
+  constructor(
+    private readonly wrap: HTMLElement,
+    private readonly opts: { svgSelector?: string; dragToPan?: boolean } = {},
+  ) {
     const on = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       wrap.addEventListener(type, fn as EventListener, opts);
       this.cleanups.push(() => wrap.removeEventListener(type, fn as EventListener, opts));
@@ -43,7 +51,8 @@ export class BoardCamera {
     on('pointerup', (e) => this.onUp(e));
     on('pointercancel', (e) => this.onUp(e));
     on('click', (e) => {
-      if (!this.swallowClick) return;
+      // The zoom buttons always work, even right after a pinch.
+      if (!this.swallowClick || (e.target as Element).closest('.cam-controls')) return;
       this.swallowClick = false;
       e.stopPropagation();
       e.preventDefault();
@@ -106,16 +115,16 @@ export class BoardCamera {
   }
 
   private svg(): SVGSVGElement | null {
-    return this.wrap.querySelector<SVGSVGElement>('svg.board');
+    return this.wrap.querySelector<SVGSVGElement>(this.opts.svgSelector ?? 'svg.board');
   }
 
   private clampCentre(): void {
     const { x, y, w, h } = this.box;
     const vw = w / this.zoom;
     const vh = h / this.zoom;
-    // Let the board slide until its edge reaches the middle of the view.
-    this.cx = clamp(this.cx ?? x + w / 2, x + Math.min(vw / 2, w / 2) - w * 0.25, x + w - Math.min(vw / 2, w / 2) + w * 0.25);
-    this.cy = clamp(this.cy ?? y + h / 2, y + Math.min(vh / 2, h / 2) - h * 0.25, y + h - Math.min(vh / 2, h / 2) + h * 0.25);
+    // The view never leaves the board: at full size it stays put, zoomed in it stops at the edges.
+    this.cx = clamp(this.cx ?? x + w / 2, x + vw / 2, x + w - vw / 2);
+    this.cy = clamp(this.cy ?? y + h / 2, y + vh / 2, y + h - vh / 2);
   }
 
   /** Converts a screen point to board units. */
@@ -147,7 +156,7 @@ export class BoardCamera {
     this.swallowClick = false;
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
-      this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.zoom };
+      this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
       this.dragFrom = null;
       this.dragging = true;
       return;
@@ -163,12 +172,23 @@ export class BoardCamera {
     if (this.pinch && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-      const at = this.toBoard((a.x + b.x) / 2, (a.y + b.y) / 2) ?? undefined;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const at = this.toBoard(mid.x, mid.y) ?? undefined;
       this.zoomBy((this.pinch.zoom * (dist / this.pinch.dist)) / this.zoom, at);
+      // Moving both fingers together slides the view.
+      if (this.zoomed && this.cx !== null && this.cy !== null) {
+        const s = this.scale();
+        this.cx -= (mid.x - this.pinch.mid.x) / s;
+        this.cy -= (mid.y - this.pinch.mid.y) / s;
+        this.clampCentre();
+        this.apply();
+      }
+      this.pinch.mid = mid;
       return;
     }
     const from = this.dragFrom;
-    if (!from) return;
+    // Nothing to move to at full size: the whole board is already in view.
+    if (!from || !this.zoomed || this.opts.dragToPan === false) return;
     const dx = e.clientX - from.x;
     const dy = e.clientY - from.y;
     if (!this.dragging) {

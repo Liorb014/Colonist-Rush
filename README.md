@@ -35,7 +35,11 @@ In a game there is chat, and **Trade** opens the trade window: on the **Players*
 
 **Settings** (⚙️ on the welcome page and in a game): name and color, language, sound and music volume, 3D or flat board, and turn alerts. When it's your turn you hear a chime and see a banner; if the tab is in the background the title flashes and, if you allow it, a notification pops up.
 
-**The board:** scroll or pinch to zoom, drag to move around, or use the + / − / ⟲ buttons in the corner.
+**The board:** scroll or pinch to zoom, or use the + / − / ⟲ buttons in the corner. Once zoomed in, drag to move around; the view stops at the edges of the map.
+
+**On a phone:** the game fits the screen: a one-line top bar, the players in a row above the board, and your cards and buttons below it (the build buttons scroll sideways). ☰ opens a panel with the players, the bank, the log and the chat; new chat messages show as a badge on it. On its side the board sits on the left and your cards on the right.
+
+**Robbery:** everyone sees that a card was stolen, but only the thief and the victim see which one. The victim gets a big notice over the board with the card they lost.
 
 **End of the game:** a window with three tabs: **Score** (outposts, strongholds, VP cards, Longest Road, Warden, Landfalls and Defender each in its own column, then the total), **Statistics** (dice rolls, cards from dice and from everything else, steals, discards, trades, cards bought and played, pieces built) and **Dice** (how often each number came up against its odds).
 
@@ -57,6 +61,8 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | 🛡️ Guards & Raiders | Off by default. Adds guards, palisades and a raider fleet that attacks the island; see the rules below. |
 | Victory points | 8 to 25. Longer games get more pieces, a bigger bank and a bigger development deck. |
 | Discard limit | 7 to 20: when a 7 is rolled, you lose half your hand only if you hold more cards than this. |
+| Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
+| Development cards | Auto (the usual deck for the players and the target), or set how many Scouts, Windfalls, Trailblazers, Embargos and Landmarks the deck holds (0 to 40 each). |
 | Dice | **Random**, or **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds. |
 | Gentle Storm | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
 | Lucky doubles | Doubles make every producing tile pay out twice. |
@@ -72,6 +78,8 @@ Pick **Custom** and draw a map tile by tile. Start from a blank sea, the Classic
 - **Numbers:** give a tile a number token from 2 to 12. Tiles without one get a random number.
 - **Harbors:** click near the side of a coastal land tile that faces the sea and pick the harbor (3:1, a 2:1 for one resource, or Random). A map with no harbors gets them spread at random.
 - **🚩 Starting tiles:** mark where players may settle; with no marks they may start anywhere on land.
+
+On a phone, pinch or use + / − to zoom the editor; one finger paints and two fingers move the map.
 
 Maps are kept in your browser; as host, your map goes to everyone in the room. The lobby shows a preview of every map before you pick it.
 

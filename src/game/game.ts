@@ -4,6 +4,7 @@ import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
 import { makeRng, randInt, shuffle, type Rng } from './rng';
 import {
   CARD_INFO,
+  CARD_TYPES,
   COSTS,
   DEFAULT_RULES,
   RAID,
@@ -19,6 +20,7 @@ import {
   type Building,
   type CardParams,
   type CardType,
+  type DevDeck,
   type FogReveal,
   type GameOptions,
   type GameRules,
@@ -57,9 +59,17 @@ export function pieceCounts(targetVp: number) {
   };
 }
 
-/** Cards of each resource in the bank at the start. */
+/** Cards of each resource in the bank at the start, unless the host sets it. */
 export function bankSize(players: number, targetVp: number): number {
   return 19 + (players > 4 ? 5 : 0) + (targetVp > 15 ? 5 : 0);
+}
+
+/** The usual development deck for this many players and this target, by card. */
+export function deckCounts(players: number, targetVp: number): DevDeck {
+  const counts = {} as DevDeck;
+  for (const c of CARD_TYPES) counts[c] = 0;
+  for (const c of buildDeck(players, targetVp)) counts[c]++;
+  return counts;
 }
 
 function buildDeck(players: number, targetVp: number): CardType[] {
@@ -296,8 +306,9 @@ export class Game {
     this.pendingDiscard = Array(n).fill(0);
     this.lastGains = this.players.map(() => emptyRes());
     this.stats = this.players.map(() => emptyStats());
-    this.deck = shuffle(buildDeck(n, this.rules.targetVp), this.rng);
-    this.bankStart = bankSize(n, this.rules.targetVp);
+    const deck = this.rules.devDeck;
+    this.deck = shuffle(deck ? CARD_TYPES.flatMap((c) => Array<CardType>(deck[c]).fill(c)) : buildDeck(n, this.rules.targetVp), this.rng);
+    this.bankStart = this.rules.bankCards || bankSize(n, this.rules.targetVp);
     this.bank = { timber: this.bankStart, clay: this.bankStart, fiber: this.bankStart, grain: this.bankStart, iron: this.bankStart };
 
     const first = randInt(this.rng, n);
@@ -326,8 +337,9 @@ export class Game {
     for (const fn of this.listeners) fn();
   }
 
-  private addLog(kind: LogKind, k: string, p: LogParams = {}, player?: number): void {
-    this.log.push({ id: ++this.logSeq, text: logTextEn(k, p), kind, player, k, p });
+  /** `secret` adds to the line for some players only; the public `text` leaves it out. */
+  private addLog(kind: LogKind, k: string, p: LogParams = {}, player?: number, secret?: LogEntry['secret']): void {
+    this.log.push({ id: ++this.logSeq, text: logTextEn(k, p), kind, player, k, p, ...(secret ? { secret } : {}) });
     if (this.log.length > 300) this.log.shift();
   }
 
@@ -386,7 +398,12 @@ export class Game {
       longestRoadHolder: this.longestRoadHolder,
       wardenHolder: this.wardenHolder,
       winner: this.winner,
-      log: this.log.slice(-LOG_SYNC),
+      // A secret part of a line goes only to the players it is meant for.
+      log: this.log.slice(-LOG_SYNC).map((e) => {
+        if (!e.secret || viewer === null || e.secret.to.includes(viewer)) return e;
+        const { secret: _hidden, ...rest } = e;
+        return rest;
+      }),
       rollCounts: this.rollCounts,
       lastGains: this.lastGains,
       tradeOffer: this.tradeOffer,
@@ -1178,7 +1195,8 @@ export class Game {
       this.stats[thief.id].stolen++;
       this.stats[thief.id].received++;
       this.stats[target].lost++;
-      this.addLog('storm', 'steal', { name: thief.name, victim: victim.name }, thief.id);
+      // Everyone sees that a card was taken; only the thief and the victim see which.
+      this.addLog('storm', 'steal', { name: thief.name, victim: victim.name, vid: target }, thief.id, { to: [thief.id, target], p: { res: r } });
     }
     this.phase = this.hasRolled ? 'main' : 'roll';
   }

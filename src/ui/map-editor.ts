@@ -16,6 +16,7 @@ import {
   type Terrain,
 } from '../game/types';
 import { sound } from './audio';
+import { BoardCamera } from './camera';
 import { esc } from './html';
 import { errHtml, t, terrainName, tn } from './i18n';
 import { saveMap } from './map-library';
@@ -190,6 +191,11 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
             <g class="ed-cells">${FRAME.map(([q, r]) => cellSvg(q, r)).join('')}</g>
             <g class="ed-harbors"></g>
           </svg>
+          <div class="cam-controls">
+            <button type="button" data-cam="in" aria-label="+">+</button>
+            <button type="button" data-cam="out" aria-label="−">−</button>
+            <button type="button" data-cam="reset" aria-label="⟲">⟲</button>
+          </div>
         </div>
         <aside class="tool-options"></aside>
       </div>
@@ -257,7 +263,7 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
         ).join('')}</div>`;
     } else if (tool === 'home') html = `<h4>🚩 ${t('Starting tile')}</h4><p class="muted">${t('Mark where players may start. No marks: anywhere on land.')}</p>`;
     else if (tool === 'erase') html = `<h4>🧽 ${t('Erase')}</h4><p class="muted">${t('Remove a tile from the map')}</p>`;
-    else html = `<h4>${tileIcon(tool)} ${tool === 'sea' ? t('Sea') : terrainName(tool as Terrain)}</h4><p class="muted">${t('Click or drag to paint.')}</p>`;
+    else html = `<h4>${tileIcon(tool)} ${tool === 'sea' ? t('Sea') : terrainName(tool as Terrain)}</h4><p class="muted">${t('Click or drag to paint.')}</p><p class="muted phone-only">${t('Pinch or use + and − to zoom; move the map with two fingers.')}</p>`;
     options.innerHTML = html;
   };
 
@@ -341,9 +347,23 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     refresh();
   };
 
+  // Wheel or two fingers zoom and move the view; one finger keeps painting.
+  const camera = new BoardCamera(overlay.querySelector<HTMLElement>('.editor-board')!, { svgSelector: '.editor-svg', dragToPan: false });
+  camera.setBox({ x: minX, y: minY, w: maxX - minX, h: maxY - minY });
+  const down = new Set<number>();
+  const lift = (e: PointerEvent) => down.delete(e.pointerId);
+  window.addEventListener('pointerup', lift);
+  window.addEventListener('pointercancel', lift);
+
   svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    down.add(e.pointerId);
+    // A second finger means a pinch, not more paint.
+    if (down.size > 1) {
+      painting = false;
+      return;
+    }
     if (tool === 'harbor') return placeHarbor(e);
     painting = tool !== 'number';
     if (tool === 'home') {
@@ -352,12 +372,15 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     }
     paint(e.target);
   });
-  svg.addEventListener('pointermove', (e) => painting && paint(document.elementFromPoint(e.clientX, e.clientY)));
+  svg.addEventListener('pointermove', (e) => painting && down.size < 2 && paint(document.elementFromPoint(e.clientX, e.clientY)));
   const stop = () => (painting = false);
   window.addEventListener('pointerup', stop);
 
   const close = () => {
     window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointerup', lift);
+    window.removeEventListener('pointercancel', lift);
+    camera.destroy();
     window.removeEventListener('keydown', onKey);
     overlay.remove();
   };
@@ -366,6 +389,13 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
 
   overlay.addEventListener('click', (e) => {
     const el = e.target as Element;
+    const cam = el.closest<HTMLElement>('[data-cam]')?.dataset.cam;
+    if (cam) {
+      if (cam === 'in') camera.zoomBy(1.3);
+      else if (cam === 'out') camera.zoomBy(1 / 1.3);
+      else camera.reset();
+      return;
+    }
     const pickTool = el.closest<HTMLElement>('[data-tool]');
     if (pickTool) {
       tool = pickTool.dataset.tool as Tool;

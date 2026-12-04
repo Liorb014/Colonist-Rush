@@ -213,6 +213,13 @@ export function cleanCustomMap(input: unknown): CustomMap | null {
 
 export const VP_RANGE = { min: 8, max: 25 } as const;
 export const DISCARD_RANGE = { min: 7, max: 20 } as const;
+/** Cards of each resource the bank may start with, when the host sets it. */
+export const BANK_RANGE = { min: 5, max: 60 } as const;
+/** Cards of one kind the development deck may hold, when the host sets it. */
+export const DECK_MAX = 40;
+
+/** How many of each development card the deck holds. */
+export type DevDeck = Record<CardType, number>;
 
 /** Everything chosen before a game starts. */
 export interface GameRules {
@@ -234,6 +241,10 @@ export interface GameRules {
   rushMode: boolean;
   /** Guards & Raiders: guards on the board defend strongholds from a raider fleet. */
   raiders: boolean;
+  /** Cards of each resource in the bank at the start; 0 sizes the bank by the players and the target. */
+  bankCards: number;
+  /** The development deck; null uses the usual deck for the players and the target. */
+  devDeck: DevDeck | null;
   /** The hand-drawn map, when `map` is 'custom'. */
   customMap: CustomMap | null;
 }
@@ -248,6 +259,8 @@ export const DEFAULT_RULES: GameRules = {
   luckyDoubles: true,
   rushMode: false,
   raiders: false,
+  bankCards: 0,
+  devDeck: null,
   customMap: null,
 };
 
@@ -268,13 +281,26 @@ export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES):
     luckyDoubles: typeof (o.luckyDoubles ?? o.rushRolls) === 'boolean' ? ((o.luckyDoubles ?? o.rushRolls) as boolean) : fallback.luckyDoubles,
     rushMode: typeof o.rushMode === 'boolean' ? o.rushMode : fallback.rushMode,
     raiders: typeof o.raiders === 'boolean' ? o.raiders : fallback.raiders,
+    bankCards: o.bankCards === 0 || intIn(o.bankCards, BANK_RANGE.min, BANK_RANGE.max) ? (o.bankCards as number) : fallback.bankCards,
+    devDeck: o.devDeck === undefined ? fallback.devDeck : cleanDeck(o.devDeck, fallback.devDeck),
     customMap: o.customMap === undefined ? fallback.customMap : cleanCustomMap(o.customMap),
   };
 }
 
+/** Reads a development deck from untrusted input: null for the usual deck, counts of 0 to DECK_MAX each otherwise. */
+function cleanDeck(v: unknown, fallback: DevDeck | null): DevDeck | null {
+  if (v === null) return null;
+  if (!v || typeof v !== 'object') return fallback;
+  const o = v as Record<string, unknown>;
+  const out = {} as DevDeck;
+  for (const c of CARD_TYPES) out[c] = intIn(o[c], 0, DECK_MAX) ? (o[c] as number) : 0;
+  return out;
+}
+
 // ------------------------------------------------------------- cards & costs
 
-export type CardType = 'scout' | 'windfall' | 'trailblazer' | 'embargo' | 'landmark';
+export const CARD_TYPES = ['scout', 'windfall', 'trailblazer', 'embargo', 'landmark'] as const;
+export type CardType = (typeof CARD_TYPES)[number];
 
 export const CARD_INFO: Record<CardType, { label: string; icon: string; text: string }> = {
   scout: {
@@ -436,6 +462,8 @@ export interface LogEntry {
   /** Which line this is and what fills it, so viewers can show it in their own language. */
   k?: string;
   p?: LogParams;
+  /** More of the line that only these players may see, such as which card was stolen. Left out of snapshots for everyone else. */
+  secret?: { to: number[]; p: LogParams };
 }
 
 export type CardParams = { resources?: [Resource, Resource]; resource?: Resource };
