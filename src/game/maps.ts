@@ -1,9 +1,10 @@
-import { HEX_DIRS, assembleBoard, axialDist, cellKey, growBlob, harborTypes, terrainMix, type BoardSpec, type CellSpec, type MapBuild } from './board';
+import { HEX_DIRS, assembleBoard, axialDist, cellKey, growBlob, harborTypes, terrainMix, type BoardSpec, type CellSpec, type FixedHarbor, type MapBuild } from './board';
 import { shuffle, type Rng } from './rng';
-import type { CustomMap, CustomTile, MapId, MapSize, Terrain } from './types';
+import { TERRAINS, type CustomMap, type CustomTile, type HarborType, type MapId, type MapSize, type Terrain } from './types';
 
 export const MAP_INFO: Record<MapId, { name: string; icon: string; blurb: string; seafaring: boolean }> = {
-  heartland: { name: 'Heartland', icon: '🏝️', blurb: 'One big island. The classic race.', seafaring: false },
+  classic: { name: 'Classic', icon: '⬢', blurb: 'A perfect hexagon island with harbors all around. The timeless layout.', seafaring: false },
+  heartland: { name: 'Heartland', icon: '🏝️', blurb: 'One big island in a new shape every game.', seafaring: false },
   'outer-isles': {
     name: 'Outer Isles',
     icon: '⛵',
@@ -43,7 +44,7 @@ export function effectiveSize(size: MapSize, players: number): MapSize {
 
 /** The cells of a generated map, before numbers and harbors (the map editor starts from these too). */
 export function mapSpec(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng): BoardSpec {
-  const make = { heartland, 'outer-isles': outerIsles, cloudbank, shattered }[map];
+  const make = { classic, heartland, 'outer-isles': outerIsles, cloudbank, shattered }[map];
   return make(size, rng);
 }
 
@@ -64,6 +65,11 @@ function withGold(terrains: Terrain[], n: number, rng: Rng): Terrain[] {
 
 export const isLandTile = (t: CustomTile) => t !== 'sea' && t !== 'fog';
 
+/** Tiles the random area must hold, as one list. */
+export function poolList(map: CustomMap): Terrain[] {
+  return TERRAINS.flatMap((t) => Array<Terrain>(map.pool?.[t] ?? 0).fill(t));
+}
+
 /** Why a hand-drawn map cannot host this many players; empty when it can. */
 export function customProblems(map: CustomMap | null, players: number): string[] {
   if (!map) return ['Draw a map in the map editor first.'];
@@ -74,27 +80,80 @@ export function customProblems(map: CustomMap | null, players: number): string[]
   if (start.length < need) {
     return [`${players} players need at least ${need} ${homes.length ? 'starting' : 'land'} tiles to settle on (this map has ${start.length}).`];
   }
+  const random = map.cells.filter((c) => c.t === 'random').length;
+  const required = poolList(map).length;
+  if (required > random) {
+    return [`The random area has ${random} tile${random === 1 ? '' : 's'}, but the tiles it must hold add up to ${required}.`];
+  }
   return [];
 }
 
-/** Turns a hand-drawn map into cells. About half of each cloud hides land, some of it gold. */
+/**
+ * Turns a hand-drawn map into cells. Random tiles get the map's required
+ * tiles first, then a usual mix. Clouds hide the land picked for them, or a
+ * random land tile (one in eight is gold).
+ */
 export function customSpec(map: CustomMap, rng: Rng): BoardSpec {
   const anyHome = map.cells.some((c) => c.home && isLandTile(c.t));
-  const fog = map.cells.filter((c) => c.t === 'fog').length;
-  const hiddenLand = Math.round(fog * 0.5);
-  const hidden: Array<Terrain | null> = shuffle(
-    [...withGold(terrainMix(hiddenLand, rng), Math.ceil(hiddenLand / 8), rng), ...Array<null>(fog - hiddenLand).fill(null)],
-    rng,
-  );
-  let k = 0;
-  const cells: CellSpec[] = map.cells.map(({ q, r, t, home }) => {
+  const randomCount = map.cells.filter((c) => c.t === 'random').length;
+  const required = poolList(map).slice(0, randomCount);
+  const randomTerrains = shuffle([...required, ...terrainMix(randomCount - required.length, rng)], rng);
+  const fogCount = map.cells.filter((c) => c.t === 'fog' && !c.under).length;
+  const fogTerrains = withGold(terrainMix(fogCount, rng), Math.ceil(fogCount / 8), rng);
+  let ri = 0;
+  let fi = 0;
+  const cells: CellSpec[] = map.cells.map(({ q, r, t, home, under, num }) => {
+    const number = num ?? null;
     if (t === 'sea') return { q, r, kind: 'sea', terrain: null, home: false };
-    if (t === 'fog') return { q, r, kind: 'fog', terrain: null, home: false, hidden: hidden[k++] };
-    return { q, r, kind: 'land', terrain: t, home: anyHome ? !!home : true };
+    if (t === 'fog') return { q, r, kind: 'fog', terrain: null, home: false, hidden: under ?? fogTerrains[fi++], number };
+    const terrain = t === 'random' ? randomTerrains[ri++] : t;
+    return { q, r, kind: 'land', terrain, home: anyHome ? !!home : true, number: terrain === 'wasteland' ? null : number };
   });
   const land = cells.filter((c) => c.kind === 'land').length;
   const size: MapSize = land <= 22 ? 'standard' : land <= 34 ? 'large' : 'huge';
-  return { map: 'custom', size, seafaring: cells.some((c) => c.kind !== 'land'), harbors: harborTypes(size), cells };
+  // Hand-placed harbors marked "random" share out a usual set of harbor types.
+  let fixedHarbors: FixedHarbor[] | undefined;
+  if (map.harbors?.length) {
+    const randomTypes = shuffle(harborTypes('huge'), rng);
+    let hi = 0;
+    fixedHarbors = map.harbors.map((h) => ({ q: h.q, r: h.r, side: h.side, type: h.type === 'random' ? (randomTypes[hi++ % randomTypes.length] as HarborType) : h.type }));
+  }
+  return { map: 'custom', size, seafaring: cells.some((c) => c.kind !== 'land'), harbors: harborTypes(size), fixedHarbors, cells };
+}
+
+// --------------------------------------------------------------- Classic
+
+/** Rows of a hexagon-shaped island, top to bottom. */
+const CLASSIC_ROWS: Record<MapSize, number[]> = {
+  standard: [3, 4, 5, 4, 3],
+  large: [3, 4, 5, 6, 5, 4, 3],
+  huge: [4, 5, 6, 7, 6, 5, 4],
+};
+
+/** The cells of a hexagon with these row lengths, centred on the origin. */
+export function hexagonCells(rows: number[]): Array<[number, number]> {
+  const mid = Math.floor(rows.length / 2);
+  const centre = ((rows[mid] - 1) / 2) % 1; // 0, or 0.5 when the middle row is even
+  const out: Array<[number, number]> = [];
+  rows.forEach((len, i) => {
+    const r = i - mid;
+    const q0 = Math.round(centre - (len - 1) / 2 - r / 2);
+    for (let k = 0; k < len; k++) out.push([q0 + k, r]);
+  });
+  return out;
+}
+
+function classic(size: MapSize, rng: Rng): BoardSpec {
+  const cells = hexagonCells(CLASSIC_ROWS[size]);
+  const waste = size === 'standard' ? 1 : 2;
+  const terrains = shuffle([...terrainMix(cells.length - waste, rng), ...wastes(waste)], rng);
+  return {
+    map: 'classic',
+    size,
+    seafaring: false,
+    harbors: harborTypes(size),
+    cells: cells.map(([q, r], i) => ({ q, r, kind: 'land', terrain: terrains[i], home: true })),
+  };
 }
 
 // ------------------------------------------------------------- Heartland
@@ -231,7 +290,7 @@ function cloudbank(size: MapSize, rng: Rng): BoardSpec {
     if (home.length < p.home && attempt < 20) continue;
     land.add(home);
 
-    // The cloud starts one sea tile past the home island's eastern tip, and covers about half land.
+    // The cloud bank starts one sea tile past the home island's eastern tip. Clouds hang over land only.
     const fogMin = Math.max(...home.map(([q, r]) => f.col(q, r))) + 2;
     const inFog = (q: number, r: number) => f.interior(q, r) && f.col(q, r) >= fogMin;
     const fogCells = f.cells.filter(([q, r]) => inFog(q, r));
@@ -246,9 +305,10 @@ function cloudbank(size: MapSize, rng: Rng): BoardSpec {
     const terrains = shuffle([...terrainMix(home.length - p.waste, rng), ...wastes(p.waste)], rng);
     const spec = seaSpec('cloudbank', size, f, [{ cells: home, home: true }], terrains);
     for (const c of spec.cells) {
-      if (!inFog(c.q, c.r)) continue;
+      const under = hiddenTerrain.get(cellKey(c.q, c.r));
+      if (!under) continue;
       c.kind = 'fog';
-      c.hidden = hiddenTerrain.get(cellKey(c.q, c.r)) ?? null;
+      c.hidden = under;
     }
     return spec;
   }

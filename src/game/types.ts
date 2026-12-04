@@ -14,6 +14,9 @@ export const RESOURCE_INFO: Record<Resource, { label: string; icon: string; colo
   iron: { label: 'Iron', icon: '⛏️', color: '#7b8798' },
 };
 
+/** Every kind of land, in the order the map editor lists them. */
+export const TERRAINS: readonly Terrain[] = ['timber', 'clay', 'fiber', 'grain', 'iron', 'gold', 'wasteland'];
+
 export const TERRAIN_INFO: Record<Terrain, { label: string; icon: string; color: string; dark: string }> = {
   timber: { label: 'Pinewood', icon: '🌲', color: '#2f7d4a', dark: '#1f5a34' },
   clay: { label: 'Clay Pits', icon: '🧱', color: '#c8643b', dark: '#9a4826' },
@@ -104,7 +107,7 @@ export interface FogReveal {
 
 // ------------------------------------------------------------------ rules
 
-export const MAP_IDS = ['heartland', 'outer-isles', 'cloudbank', 'shattered', 'custom'] as const;
+export const MAP_IDS = ['classic', 'heartland', 'outer-isles', 'cloudbank', 'shattered', 'custom'] as const;
 export type MapId = (typeof MAP_IDS)[number];
 
 export const MAP_SIZES = ['standard', 'large', 'huge'] as const;
@@ -114,9 +117,15 @@ export type DiceMode = 'random' | 'balanced';
 
 // ------------------------------------------------------------ custom maps
 
-/** What a cell of a hand-drawn map holds. Fog hides a random tile (land, gold or sea) until someone explores it. */
-export const CUSTOM_TILES = ['timber', 'clay', 'fiber', 'grain', 'iron', 'wasteland', 'gold', 'sea', 'fog'] as const;
+/**
+ * What a cell of a hand-drawn map holds. Fog hides a land tile until someone
+ * explores it; a random tile is land drawn from the map's random pool.
+ */
+export const CUSTOM_TILES = ['timber', 'clay', 'fiber', 'grain', 'iron', 'wasteland', 'gold', 'sea', 'fog', 'random'] as const;
 export type CustomTile = (typeof CUSTOM_TILES)[number];
+
+/** Number tokens a tile can carry. */
+export const TOKEN_NUMBERS = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12] as const;
 
 export interface CustomCell {
   q: number;
@@ -124,35 +133,82 @@ export interface CustomCell {
   t: CustomTile;
   /** Land marked as a starting tile. If no tile is marked, all land counts. */
   home?: boolean;
+  /** Fog only: the land under the cloud. Left out, it is picked at random. */
+  under?: Terrain;
+  /** A fixed number token. Left out, the game places one. */
+  num?: number;
+}
+
+/** A harbor drawn on one side of a land tile (sides 0–5 run clockwise from the east). */
+export interface CustomHarbor {
+  q: number;
+  r: number;
+  side: number;
+  type: HarborType | 'random';
 }
 
 export interface CustomMap {
   name: string;
   cells: CustomCell[];
+  /** Hand-placed harbors. With none, the game places them along the coast. */
+  harbors?: CustomHarbor[];
+  /** Tiles the random area must contain; any left over are drawn at random. */
+  pool?: Partial<Record<Terrain, number>>;
 }
 
-export const CUSTOM_LIMITS = { cells: 400, coord: 40, name: 24 } as const;
+export const CUSTOM_LIMITS = { cells: 400, coord: 40, name: 24, harbors: 40, pool: 99 } as const;
+
+const HARBOR_TYPES: readonly string[] = ['any', ...RESOURCES];
 
 /** Reads a hand-drawn map from untrusted input; null if it is not a usable map. */
 export function cleanCustomMap(input: unknown): CustomMap | null {
   if (!input || typeof input !== 'object') return null;
-  const o = input as { name?: unknown; cells?: unknown };
+  const o = input as { name?: unknown; cells?: unknown; harbors?: unknown; pool?: unknown };
   if (!Array.isArray(o.cells) || o.cells.length === 0 || o.cells.length > CUSTOM_LIMITS.cells) return null;
+  const inRange = (v: unknown) => Number.isInteger(v) && Math.abs(v as number) <= CUSTOM_LIMITS.coord;
   const seen = new Set<string>();
   const cells: CustomCell[] = [];
   for (const c of o.cells as unknown[]) {
     const x = (c ?? {}) as Record<string, unknown>;
-    const inRange = (v: unknown) => Number.isInteger(v) && Math.abs(v as number) <= CUSTOM_LIMITS.coord;
     if (!inRange(x.q) || !inRange(x.r) || !(CUSTOM_TILES as readonly unknown[]).includes(x.t)) return null;
     const key = `${x.q},${x.r}`;
     if (seen.has(key)) return null;
     seen.add(key);
-    const cell: CustomCell = { q: x.q as number, r: x.r as number, t: x.t as CustomTile };
-    if (x.home === true) cell.home = true;
+    const t = x.t as CustomTile;
+    const cell: CustomCell = { q: x.q as number, r: x.r as number, t };
+    const land = t !== 'sea' && t !== 'fog';
+    if (x.home === true && land) cell.home = true;
+    if (t === 'fog' && (TERRAINS as readonly unknown[]).includes(x.under)) cell.under = x.under as Terrain;
+    if ((TOKEN_NUMBERS as readonly unknown[]).includes(x.num) && t !== 'sea' && t !== 'wasteland') cell.num = x.num as number;
     cells.push(cell);
   }
+  const out: CustomMap = { name: '', cells };
+  if (Array.isArray(o.harbors)) {
+    const sides = new Set<string>();
+    const harbors: CustomHarbor[] = [];
+    for (const h of o.harbors.slice(0, CUSTOM_LIMITS.harbors) as unknown[]) {
+      const x = (h ?? {}) as Record<string, unknown>;
+      const side = x.side as number;
+      if (!inRange(x.q) || !inRange(x.r) || !Number.isInteger(side) || side < 0 || side > 5) continue;
+      if (x.type !== 'random' && !HARBOR_TYPES.includes(x.type as string)) continue;
+      const key = `${x.q},${x.r},${side}`;
+      if (sides.has(key)) continue;
+      sides.add(key);
+      harbors.push({ q: x.q as number, r: x.r as number, side, type: x.type as CustomHarbor['type'] });
+    }
+    if (harbors.length) out.harbors = harbors;
+  }
+  if (o.pool && typeof o.pool === 'object') {
+    const pool: Partial<Record<Terrain, number>> = {};
+    for (const t of TERRAINS) {
+      const n = (o.pool as Record<string, unknown>)[t];
+      if (Number.isInteger(n) && (n as number) > 0 && (n as number) <= CUSTOM_LIMITS.pool) pool[t] = n as number;
+    }
+    if (Object.keys(pool).length) out.pool = pool;
+  }
   const name = typeof o.name === 'string' ? o.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, CUSTOM_LIMITS.name) : '';
-  return { name: name || 'My map', cells };
+  out.name = name || 'My map';
+  return out;
 }
 
 export const VP_RANGE = { min: 8, max: 25 } as const;
@@ -171,8 +227,13 @@ export interface GameRules {
   dice: DiceMode;
   /** Doubles make every producing tile pay out twice. */
   luckyDoubles: boolean;
-  /** Everyone may build, buy and trade with the bank at any time; a turn is just the roll and the Storm. */
+  /**
+   * Everyone may build, buy, trade and play development cards at any time;
+   * the dice roll by themselves, so a turn is just the Storm and the deals.
+   */
   rushMode: boolean;
+  /** Guards & Raiders: guards on the board defend strongholds from a raider fleet. */
+  raiders: boolean;
   /** The hand-drawn map, when `map` is 'custom'. */
   customMap: CustomMap | null;
 }
@@ -186,6 +247,7 @@ export const DEFAULT_RULES: GameRules = {
   dice: 'random',
   luckyDoubles: true,
   rushMode: false,
+  raiders: false,
   customMap: null,
 };
 
@@ -205,6 +267,7 @@ export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES):
     // Saves from before the rename call it rushRolls.
     luckyDoubles: typeof (o.luckyDoubles ?? o.rushRolls) === 'boolean' ? ((o.luckyDoubles ?? o.rushRolls) as boolean) : fallback.luckyDoubles,
     rushMode: typeof o.rushMode === 'boolean' ? o.rushMode : fallback.rushMode,
+    raiders: typeof o.raiders === 'boolean' ? o.raiders : fallback.raiders,
     customMap: o.customMap === undefined ? fallback.customMap : cleanCustomMap(o.customMap),
   };
 }
@@ -236,7 +299,15 @@ export interface Building {
   type: BuildingType;
 }
 
-export type BuildKind = 'road' | 'ship' | 'outpost' | 'stronghold' | 'card';
+/** Guards & Raiders: a guard on a corner. Active guards defend against the raiders. */
+export interface Guard {
+  owner: number;
+  /** 1 to 3. */
+  rank: number;
+  active: boolean;
+}
+
+export type BuildKind = 'road' | 'ship' | 'outpost' | 'stronghold' | 'card' | 'guard' | 'promote' | 'activate' | 'palisade';
 
 export const COSTS: Record<BuildKind, Partial<ResourceMap>> = {
   road: { timber: 1, clay: 1 },
@@ -244,7 +315,56 @@ export const COSTS: Record<BuildKind, Partial<ResourceMap>> = {
   outpost: { timber: 1, clay: 1, fiber: 1, grain: 1 },
   stronghold: { grain: 2, iron: 3 },
   card: { fiber: 1, grain: 1, iron: 1 },
+  guard: { fiber: 1, iron: 1 },
+  promote: { fiber: 1, iron: 1 },
+  activate: { grain: 1 },
+  palisade: { clay: 2 },
 };
+
+/** Guards & Raiders numbers. */
+export const RAID = {
+  /** The fleet strikes when its track reaches this. */
+  track: 7,
+  /** Event-die faces (of 6) that move the fleet one step closer. */
+  shipFaces: 3,
+  guards: 6,
+  palisades: 3,
+  /** Extra cards a palisade lets its owner hold before a 7 costs them half. */
+  palisadeLimit: 2,
+} as const;
+
+/** What happened in a game, for the table at the end. */
+export interface PlayerStats {
+  /** Resource cards paid out by the dice. */
+  produced: ResourceMap;
+  /** Resource cards from everything else: setup, gold, clouds, cards, steals, trades. */
+  received: number;
+  stolen: number;
+  lost: number;
+  discarded: number;
+  bankTrades: number;
+  playerTrades: number;
+  cardsBought: number;
+  cardsPlayed: number;
+  rolls: number;
+  sevens: number;
+  built: { road: number; ship: number; outpost: number; stronghold: number; guard: number };
+}
+
+export const emptyStats = (): PlayerStats => ({
+  produced: emptyRes(),
+  received: 0,
+  stolen: 0,
+  lost: 0,
+  discarded: 0,
+  bankTrades: 0,
+  playerTrades: 0,
+  cardsBought: 0,
+  cardsPlayed: 0,
+  rolls: 0,
+  sevens: 0,
+  built: { road: 0, ship: 0, outpost: 0, stronghold: 0, guard: 0 },
+});
 
 export interface Player {
   id: number;
@@ -252,15 +372,20 @@ export interface Player {
   color: string;
   isBot: boolean;
   hand: ResourceMap;
-  /** Cards owned since before this turn: playable. */
+  /** Cards that can be played. */
   cards: CardType[];
-  /** Cards bought this turn: not playable until next turn. */
+  /** Cards bought this turn: not playable until next turn (outside Rush mode). */
   freshCards: CardType[];
   scoutsPlayed: number;
   roadsLeft: number;
   shipsLeft: number;
   outpostsLeft: number;
   strongholdsLeft: number;
+  /** Guards & Raiders: guards and palisades still in the supply. */
+  guardsLeft: number;
+  palisadesLeft: number;
+  /** Guards & Raiders: times this player led the defence against the raiders (+1 VP each). */
+  defender: number;
   /** Longest chain of roads and ships. */
   longestRoad: number;
   /** One land tile from each island this player started on. */
@@ -296,14 +421,21 @@ export interface GameOptions extends Partial<GameRules> {
   seed?: number;
 }
 
-export type LogKind = 'roll' | 'build' | 'trade' | 'storm' | 'card' | 'info' | 'win' | 'lucky' | 'explore' | 'gold';
+export type LogKind = 'roll' | 'build' | 'trade' | 'storm' | 'card' | 'info' | 'win' | 'lucky' | 'explore' | 'gold' | 'raid';
+
+/** Values filled into a log line. Resource bundles are shown as icons; keys (card, terrain, res) are translated by the viewer. */
+export type LogParams = Record<string, string | number | Partial<ResourceMap>>;
 
 export interface LogEntry {
   /** Increases by one with every entry, so viewers can tell which entries are new. */
   id: number;
+  /** The line in English. */
   text: string;
   kind: LogKind;
   player?: number;
+  /** Which line this is and what fills it, so viewers can show it in their own language. */
+  k?: string;
+  p?: LogParams;
 }
 
 export type CardParams = { resources?: [Resource, Resource]; resource?: Resource };
@@ -328,6 +460,11 @@ export type Action =
   | { type: 'respondTrade'; accept: boolean }
   | { type: 'confirmTrade'; with: number }
   | { type: 'cancelTrade' }
+  | { type: 'recruitGuard'; vertex: number }
+  | { type: 'promoteGuard'; vertex: number }
+  | { type: 'activateGuard'; vertex: number }
+  | { type: 'chaseStorm'; vertex: number }
+  | { type: 'buildPalisade'; vertex: number }
   | { type: 'endTurn' };
 
 export type TradeResponse = 'accept' | 'decline' | null;
@@ -350,6 +487,11 @@ export interface Snapshot {
   buildings: (Building | null)[];
   roads: (number | null)[];
   ships: (number | null)[];
+  guards: (Guard | null)[];
+  palisades: boolean[];
+  /** Guards & Raiders: how close the raider fleet is, and the last event die (true: a ship). */
+  raidTrack: number;
+  eventShip: boolean | null;
   /** Fog tiles explored so far, in order. */
   revealed: FogReveal[];
   storm: number;
@@ -357,6 +499,8 @@ export interface Snapshot {
   maelstrom: number | null;
   /** Which robber moved last, so steals come from the right neighbours. */
   raider: 'storm' | 'maelstrom';
+  /** A guard is chasing the Storm: it must go to another land tile. */
+  chasing: boolean;
   phase: Phase;
   current: number;
   turn: number;
@@ -368,6 +512,8 @@ export interface Snapshot {
   lastRoller: number | null;
   hasRolled: boolean;
   cardPlayed: boolean;
+  /** Rush mode: players who played a development card outside their turn during this one. */
+  offTurnPlayed: number[];
   pendingDiscard: number[];
   freeRoads: number;
   deckCount: number;
@@ -379,4 +525,5 @@ export interface Snapshot {
   rollCounts: number[];
   lastGains: ResourceMap[];
   tradeOffer: TradeOffer | null;
+  stats: PlayerStats[];
 }

@@ -25,6 +25,16 @@ export function hexCorner(x: number, y: number, i: number): { x: number; y: numb
   return { x: x + Math.cos(a), y: y + Math.sin(a) };
 }
 
+/** The neighbour across each side of a hex: side i is the edge from corner i to corner i + 1, starting east and going clockwise. */
+export const SIDE_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [0, -1],
+  [1, -1],
+];
+
 export const axialDist = (q: number, r: number) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
 export const cellKey = (q: number, r: number) => `${q},${r}`;
 
@@ -43,6 +53,16 @@ export interface CellSpec {
   home: boolean;
   /** Fog only: the terrain underneath, or null for open sea. */
   hidden?: Terrain | null;
+  /** A number token chosen in advance (land or fog). */
+  number?: number | null;
+}
+
+/** A harbor on side `side` of the land tile at (q, r). */
+export interface FixedHarbor {
+  q: number;
+  r: number;
+  side: number;
+  type: HarborType;
 }
 
 export interface BoardSpec {
@@ -50,7 +70,10 @@ export interface BoardSpec {
   size: MapSize;
   seafaring: boolean;
   cells: CellSpec[];
+  /** Harbor types to spread along the coast. */
   harbors: HarborType[];
+  /** Harbors placed by hand. When given, they replace the spread ones. */
+  fixedHarbors?: FixedHarbor[];
 }
 
 /** A finished island, plus what lies under its fog (kept by the rules engine, never sent to players). */
@@ -138,17 +161,19 @@ export function growBlob(start: readonly [number, number], count: number, allowe
 function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
   const terrainOf = (c: CellSpec) => (c.kind === 'fog' ? c.hidden ?? null : c.terrain);
   const producing = cells.flatMap((c, i) => (terrainOf(c) && terrainOf(c) !== 'wasteland' ? [i] : []));
+  const fixed = new Map(producing.flatMap((i) => (cells[i].number ? [[i, cells[i].number!] as const] : [])));
   const at = new Map(cells.map((c, i) => [cellKey(c.q, c.r), i]));
   const near = cells.map((c) => HEX_DIRS.flatMap(([dq, dr]) => at.get(cellKey(c.q + dq, c.r + dr)) ?? []));
-  const tokens = numberTokens(producing.length);
+  const open = producing.filter((i) => !fixed.has(i));
+  const tokens = numberTokens(open.length);
   const isHot = (n: number | null) => n === 6 || n === 8;
   const isGold = (i: number) => terrainOf(cells[i]) === 'gold';
 
   let best: (number | null)[] = cells.map(() => null);
   let bestBad = Infinity;
   for (let attempt = 0; attempt < 400 && bestBad > 0; attempt++) {
-    const nums: (number | null)[] = cells.map(() => null);
-    const order = shuffle([...producing], rng);
+    const nums: (number | null)[] = cells.map((_, i) => fixed.get(i) ?? null);
+    const order = shuffle([...open], rng);
     const free = new Set(order);
     // Hot numbers first, each on a non-gold tile with no hot neighbour if one is left.
     for (const t of tokens.filter(isHot)) {
@@ -252,7 +277,9 @@ export function assembleBoard(spec: BoardSpec, rng: Rng): MapBuild {
     }
   }
 
-  const harbors = placeHarbors(hexes, vertices, edges, spec.harbors, rng);
+  const harbors = spec.fixedHarbors?.length
+    ? fixedHarbors(hexes, vertices, edges, spec.fixedHarbors)
+    : placeHarbors(hexes, vertices, edges, spec.harbors, rng);
   const id = Math.random().toString(36).slice(2, 10);
   return { board: { id, map: spec.map, size: spec.size, seafaring: spec.seafaring, hexes, vertices, edges, harbors, sea }, fog };
 }
@@ -306,15 +333,32 @@ function placeHarbors(hexes: Hex[], vertices: Vertex[], edges: Edge[], types: Ha
   }
 
   const kinds = shuffle([...types], rng);
-  return chosen.map((e, i) => {
-    const type = kinds[i];
-    vertices[e.a].harbor = type;
-    vertices[e.b].harbor = type;
-    const m = mid(e);
-    const shore = hexes[e.hexes.find((h) => hexes[h].kind === 'land')!];
-    const dx = m.x - shore.x;
-    const dy = m.y - shore.y;
-    const len = Math.hypot(dx, dy);
-    return { edge: e.id, type, x: m.x + (dx / len) * 0.62, y: m.y + (dy / len) * 0.62 };
-  });
+  return chosen.map((e, i) => harborOn(hexes, vertices, e, kinds[i]));
+}
+
+/** Puts a harbor of `type` on coast edge `e` and works out where its dock is drawn. */
+function harborOn(hexes: Hex[], vertices: Vertex[], e: Edge, type: HarborType): Harbor {
+  vertices[e.a].harbor = type;
+  vertices[e.b].harbor = type;
+  const m = { x: (vertices[e.a].x + vertices[e.b].x) / 2, y: (vertices[e.a].y + vertices[e.b].y) / 2 };
+  const shore = hexes[e.hexes.find((h) => hexes[h].kind === 'land')!];
+  const dx = m.x - shore.x;
+  const dy = m.y - shore.y;
+  const len = Math.hypot(dx, dy);
+  return { edge: e.id, type, x: m.x + (dx / len) * 0.62, y: m.y + (dy / len) * 0.62 };
+}
+
+/** Hand-placed harbors: each must face open water from a land tile, away from fog, on corners no other harbor uses. */
+function fixedHarbors(hexes: Hex[], vertices: Vertex[], edges: Edge[], list: FixedHarbor[]): Harbor[] {
+  const at = new Map(hexes.map((h) => [cellKey(h.q, h.r), h]));
+  const out: Harbor[] = [];
+  for (const f of list) {
+    const h = at.get(cellKey(f.q, f.r));
+    if (!h || h.kind !== 'land') continue;
+    const e = edges[h.edges[f.side]];
+    if (!e || e.hexes.some((x) => x !== h.id && hexes[x].kind !== 'sea')) continue;
+    if ([e.a, e.b].some((v) => vertices[v].harbor || vertices[v].hexes.some((x) => hexes[x].kind === 'fog'))) continue;
+    out.push(harborOn(hexes, vertices, e, f.type));
+  }
+  return out;
 }

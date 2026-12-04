@@ -1,11 +1,27 @@
-import { hexCorner, hexToPixel } from '../game/board';
-import { customProblems, isLandTile, mapSpec } from '../game/maps';
+import { PIPS, SIDE_DIRS, hexCorner, hexToPixel } from '../game/board';
+import { customProblems, isLandTile, mapSpec, poolList } from '../game/maps';
 import { makeRng } from '../game/rng';
-import { TERRAIN_INFO, type CustomCell, type CustomMap, type CustomTile } from '../game/types';
+import {
+  RESOURCES,
+  RESOURCE_INFO,
+  TERRAINS,
+  TERRAIN_INFO,
+  TOKEN_NUMBERS,
+  cleanCustomMap,
+  type CustomCell,
+  type CustomHarbor,
+  type CustomMap,
+  type CustomTile,
+  type HarborType,
+  type Terrain,
+} from '../game/types';
+import { sound } from './audio';
 import { esc } from './html';
+import { errHtml, t, terrainName, tn } from './i18n';
 import { saveMap } from './map-library';
 
-type Brush = CustomTile | 'home' | 'erase';
+type Tool = CustomTile | 'home' | 'number' | 'harbor' | 'erase';
+type HarborPick = HarborType | 'random' | 'remove';
 
 /** The editor's canvas: a rectangle of hex cells, `W` columns by `H` rows. */
 const W = 21;
@@ -16,33 +32,27 @@ const FRAME: Array<[number, number]> = [];
 for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) FRAME.push(at(col, row));
 const IN_FRAME = new Set(FRAME.map(([q, r]) => key(q, r)));
 
-const TILE_LOOK: Record<CustomTile, { label: string; icon: string; color: string }> = {
-  timber: TERRAIN_INFO.timber,
-  clay: TERRAIN_INFO.clay,
-  fiber: TERRAIN_INFO.fiber,
-  grain: TERRAIN_INFO.grain,
-  iron: TERRAIN_INFO.iron,
-  wasteland: TERRAIN_INFO.wasteland,
-  gold: TERRAIN_INFO.gold,
-  sea: { label: 'Sea', icon: '🌊', color: '#1d5582' },
-  fog: { label: 'Cloud', icon: '☁️', color: '#c9d3e6' },
-};
+const SEA = '#1d5582';
+const FOG = '#c9d3e6';
+const RANDOM = '#8e7cc3';
 
-const BRUSHES: Array<{ brush: Brush; label: string; icon: string; color?: string; note?: string }> = [
-  ...(['timber', 'clay', 'fiber', 'grain', 'iron', 'gold', 'wasteland'] as const).map((t) => ({ brush: t, ...TILE_LOOK[t] })),
-  { brush: 'sea', ...TILE_LOOK.sea, note: 'Ships sail here' },
-  { brush: 'fog', ...TILE_LOOK.fog, note: 'Hides a random tile: land, gold or sea' },
-  { brush: 'home', label: 'Starting tile', icon: '🚩', note: 'Mark where players may start. No marks: anywhere on land.' },
-  { brush: 'erase', label: 'Erase', icon: '🧽', note: 'Remove a tile from the map' },
-];
+const LAND_TOOLS = ['timber', 'clay', 'fiber', 'grain', 'iron', 'gold', 'wasteland'] as const;
+
+const tileColor = (t: CustomTile) => (t === 'sea' ? SEA : t === 'fog' ? FOG : t === 'random' ? RANDOM : TERRAIN_INFO[t].color);
+const tileIcon = (t: CustomTile) => (t === 'sea' ? '🌊' : t === 'fog' ? '☁️' : t === 'random' ? '🎲' : TERRAIN_INFO[t].icon);
+
+/** Tiles that can hold a number token. */
+const takesNumber = (t: CustomTile) => t !== 'sea' && t !== 'wasteland';
 
 const TEMPLATES = [
   { id: 'sea', label: 'Open sea' },
+  { id: 'classic', label: 'Classic' },
   { id: 'heartland', label: 'Island' },
   { id: 'outer-isles', label: 'Isles' },
   { id: 'cloudbank', label: 'Cloudbank' },
   { id: 'clear', label: 'Clear' },
 ] as const;
+type TemplateId = (typeof TEMPLATES)[number]['id'];
 
 const f = (v: number) => +v.toFixed(3);
 const hexPoints = (x: number, y: number, scale = 0.96) =>
@@ -68,16 +78,21 @@ function centered(cells: CustomCell[]): CustomCell[] {
     .filter((c) => IN_FRAME.has(key(c.q, c.r)));
 }
 
-function template(id: (typeof TEMPLATES)[number]['id']): CustomCell[] {
+function template(id: TemplateId): CustomCell[] {
   if (id === 'clear') return [];
   if (id === 'sea') return FRAME.map(([q, r]) => ({ q, r, t: 'sea' }));
   const spec = mapSpec(id, 'standard', makeRng(Math.floor(Math.random() * 2 ** 31)));
+  const everywhere = id === 'heartland' || id === 'classic';
   const cells: CustomCell[] = spec.cells.map((c) => {
-    const t: CustomTile = c.kind === 'land' ? c.terrain! : c.kind;
-    return c.kind === 'land' && c.home && id !== 'heartland' ? { q: c.q, r: c.r, t, home: true } : { q: c.q, r: c.r, t };
+    if (c.kind === 'sea') return { q: c.q, r: c.r, t: 'sea' };
+    if (c.kind === 'fog') return c.hidden ? { q: c.q, r: c.r, t: 'fog', under: c.hidden } : { q: c.q, r: c.r, t: 'fog' };
+    return c.home && !everywhere ? { q: c.q, r: c.r, t: c.terrain!, home: true } : { q: c.q, r: c.r, t: c.terrain! };
   });
   return centered(cells);
 }
+
+/** Which side of a hex a point (relative to its centre) is nearest: side i faces SIDE_DIRS[i]. */
+const sideAt = (dx: number, dy: number) => (((Math.round((Math.atan2(dy, dx) * 180) / Math.PI / 60) % 6) + 6) % 6);
 
 /**
  * Opens the map editor over the page. `onSave` gets the finished map, which is
@@ -85,100 +100,255 @@ function template(id: (typeof TEMPLATES)[number]['id']): CustomCell[] {
  */
 export function openMapEditor(initial: CustomMap | null, players: number, onSave: (map: CustomMap) => void): void {
   const cells = new Map<string, CustomCell>();
-  const load = (list: CustomCell[]) => {
+  let harbors: CustomHarbor[] = [];
+  let pool: Partial<Record<Terrain, number>> = {};
+  const load = (list: CustomCell[], hs: CustomHarbor[] = [], p: Partial<Record<Terrain, number>> = {}) => {
     cells.clear();
     for (const c of list) if (IN_FRAME.has(key(c.q, c.r))) cells.set(key(c.q, c.r), { ...c });
+    harbors = hs.filter((h) => IN_FRAME.has(key(h.q, h.r))).map((h) => ({ ...h }));
+    pool = { ...p };
   };
-  load(initial?.cells ?? template('sea'));
-  let brush: Brush = 'timber';
+  load(initial?.cells ?? template('sea'), initial?.harbors, initial?.pool);
+  let tool: Tool = 'timber';
+  let under: Terrain | 'random' = 'random';
+  let num = 8;
+  let harborPick: HarborPick = 'any';
   let painting = false;
   let homeTo = true;
 
   const pts = FRAME.map(([q, r]) => hexToPixel(q, r));
-  const minX = Math.min(...pts.map((p) => p.x)) - 1;
-  const minY = Math.min(...pts.map((p) => p.y)) - 1;
-  const maxX = Math.max(...pts.map((p) => p.x)) + 1;
-  const maxY = Math.max(...pts.map((p) => p.y)) + 1;
+  const minX = Math.min(...pts.map((p) => p.x)) - 1.3;
+  const minY = Math.min(...pts.map((p) => p.y)) - 1.3;
+  const maxX = Math.max(...pts.map((p) => p.x)) + 1.3;
+  const maxY = Math.max(...pts.map((p) => p.y)) + 1.3;
 
   const cellSvg = (q: number, r: number): string => {
     const { x, y } = hexToPixel(q, r);
     const c = cells.get(key(q, r));
     if (!c) return `<g class="ed-cell empty" data-cell="${q},${r}"><polygon points="${hexPoints(x, y)}" /></g>`;
-    const look = TILE_LOOK[c.t];
-    return `<g class="ed-cell ${c.t}" data-cell="${q},${r}">
-      <polygon points="${hexPoints(x, y)}" fill="${look.color}" />
-      ${c.t === 'sea' ? '' : `<text x="${f(x)}" y="${f(y + 0.05)}" font-size="0.62">${look.icon}</text>`}
-      ${c.home && isLandTile(c.t) ? `<text x="${f(x + 0.45)}" y="${f(y - 0.5)}" font-size="0.42">🚩</text>` : ''}
-    </g>`;
+    const parts = [`<polygon points="${hexPoints(x, y)}" fill="${tileColor(c.t)}" />`];
+    const hasNum = c.num !== undefined;
+    const iy = hasNum ? y - 0.36 : y + 0.05;
+    const size = hasNum ? 0.46 : 0.62;
+    if (c.t === 'random') parts.push(`<text x="${f(x)}" y="${f(iy)}" font-size="${size}" class="ed-q">?</text>`);
+    else if (c.t === 'fog') {
+      parts.push(`<text x="${f(x)}" y="${f(iy)}" font-size="${size}">☁️</text>`);
+      const u = c.under ? TERRAIN_INFO[c.under].icon : '🎲';
+      parts.push(`<text x="${f(x + 0.5)}" y="${f(y + (hasNum ? 0.05 : 0.45))}" font-size="0.32" class="ed-under">${u}</text>`);
+    } else if (c.t !== 'sea') parts.push(`<text x="${f(x)}" y="${f(iy)}" font-size="${size}">${tileIcon(c.t)}</text>`);
+    if (hasNum) {
+      const hot = c.num === 6 || c.num === 8;
+      parts.push(`<circle cx="${f(x)}" cy="${f(y + 0.22)}" r="0.34" class="ed-token" />`);
+      parts.push(`<text x="${f(x)}" y="${f(y + 0.25)}" font-size="0.34" class="ed-num ${hot ? 'hot' : ''}">${c.num}</text>`);
+      parts.push(`<text x="${f(x)}" y="${f(y + 0.45)}" font-size="0.14" class="ed-pips ${hot ? 'hot' : ''}">${'•'.repeat(PIPS[c.num!])}</text>`);
+    }
+    if (c.home && isLandTile(c.t)) parts.push(`<text x="${f(x + 0.45)}" y="${f(y - 0.5)}" font-size="0.42">🚩</text>`);
+    return `<g class="ed-cell ${c.t}" data-cell="${q},${r}">${parts.join('')}</g>`;
+  };
+
+  const harborSvg = (h: CustomHarbor): string => {
+    const { x, y } = hexToPixel(h.q, h.r);
+    const a = hexCorner(x, y, h.side);
+    const b = hexCorner(x, y, (h.side + 1) % 6);
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const ox = x + (mx - x) * 1.55;
+    const oy = y + (my - y) * 1.55;
+    const icon = h.type === 'random' ? '🎲' : h.type === 'any' ? '⚓' : RESOURCE_INFO[h.type].icon;
+    const rate = h.type === 'random' ? '?' : h.type === 'any' ? '3:1' : '2:1';
+    return `<g class="ed-harbor">
+      <line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(ox)}" y2="${f(oy)}" /><line x1="${f(b.x)}" y1="${f(b.y)}" x2="${f(ox)}" y2="${f(oy)}" />
+      <circle cx="${f(ox)}" cy="${f(oy)}" r="0.3" /><text x="${f(ox)}" y="${f(oy - 0.02)}" font-size="0.26">${icon}</text>
+      <text x="${f(ox)}" y="${f(oy + 0.2)}" font-size="0.13" class="ed-rate">${rate}</text></g>`;
+  };
+
+  /** Harbors only stand on land that faces water or the edge of the map. */
+  const harborFits = (h: CustomHarbor) => {
+    const c = cells.get(key(h.q, h.r));
+    if (!c || !isLandTile(c.t)) return false;
+    const [dq, dr] = SIDE_DIRS[h.side];
+    const n = cells.get(key(h.q + dq, h.r + dr));
+    return !n || n.t === 'sea';
   };
 
   const overlay = document.createElement('div');
   overlay.className = 'editor-overlay';
   overlay.innerHTML = `
-    <div class="editor" role="dialog" aria-label="Map editor">
+    <div class="editor" role="dialog" aria-label="${t('Map editor')}">
       <header class="editor-top">
-        <h2>Map editor</h2>
-        <input class="editor-name" maxlength="24" placeholder="Map name" aria-label="Map name" value="${esc(initial?.name ?? 'My map')}" />
-        <div class="editor-templates"><span class="muted">Start from</span>${TEMPLATES.map(
-          (t) => `<button type="button" data-tpl="${t.id}">${t.label}</button>`,
+        <h2>✏️ ${t('Map editor')}</h2>
+        <input class="editor-name" maxlength="24" placeholder="${t('Map name')}" aria-label="${t('Map name')}" value="${esc(initial?.name ?? t('My map'))}" />
+        <div class="editor-templates"><span class="muted">${t('Start from')}</span>${TEMPLATES.map(
+          (tp) => `<button type="button" data-tpl="${tp.id}">${t(tp.label)}</button>`,
         ).join('')}</div>
-        <div class="editor-actions"><button type="button" data-ed="cancel">Cancel</button><button type="button" class="primary" data-ed="save">Save map</button></div>
+        <div class="editor-actions"><button type="button" data-ed="cancel">${t('Cancel')}</button><button type="button" class="primary" data-ed="save">💾 ${t('Save map')}</button></div>
       </header>
       <div class="editor-body">
-        <aside class="palette">${BRUSHES.map(
-          (b) => `<button type="button" class="brush" data-brush="${b.brush}" title="${esc(b.note ?? b.label)}">
-            <span class="brush-icon" ${b.color ? `style="background:${b.color}"` : ''}>${b.icon}</span><span>${b.label}</span></button>`,
-        ).join('')}</aside>
+        <aside class="palette"></aside>
         <div class="editor-board">
           <svg class="editor-svg" viewBox="${f(minX)} ${f(minY)} ${f(maxX - minX)} ${f(maxY - minY)}" xmlns="http://www.w3.org/2000/svg">
-            ${FRAME.map(([q, r]) => cellSvg(q, r)).join('')}
+            <g class="ed-cells">${FRAME.map(([q, r]) => cellSvg(q, r)).join('')}</g>
+            <g class="ed-harbors"></g>
           </svg>
         </div>
+        <aside class="tool-options"></aside>
       </div>
-      <footer class="editor-foot"><span class="editor-stats"></span><span class="editor-problems"></span>
-        <span class="muted">Numbers and harbors are placed when a game starts. Click or drag to paint.</span></footer>
+      <footer class="editor-foot"><span class="editor-stats"></span><span class="editor-problems"></span></footer>
     </div>`;
   document.body.append(overlay);
 
   const svg = overlay.querySelector<SVGSVGElement>('.editor-svg')!;
+  const cellLayer = svg.querySelector<SVGGElement>('.ed-cells')!;
+  const harborLayer = svg.querySelector<SVGGElement>('.ed-harbors')!;
   const nameInput = overlay.querySelector<HTMLInputElement>('.editor-name')!;
+  const palette = overlay.querySelector<HTMLElement>('.palette')!;
+  const options = overlay.querySelector<HTMLElement>('.tool-options')!;
 
-  const current = (): CustomMap => ({ name: nameInput.value.trim() || 'My map', cells: [...cells.values()] });
+  const current = (): CustomMap => {
+    const list = [...cells.values()];
+    const map: CustomMap = { name: nameInput.value.trim() || t('My map'), cells: list };
+    const hs = harbors.filter(harborFits);
+    if (hs.length) map.harbors = hs;
+    if (Object.values(pool).some((n) => (n ?? 0) > 0)) map.pool = { ...pool };
+    return map;
+  };
+
+  const renderPalette = () => {
+    const brush = (id: Tool, label: string, emoji: string, color?: string, note?: string) =>
+      `<button type="button" class="brush ${tool === id ? 'sel' : ''}" data-tool="${id}" title="${note ?? label}">
+        <span class="brush-icon" ${color ? `style="background:${color}"` : ''}>${emoji}</span><span>${label}</span></button>`;
+    palette.innerHTML = `
+      <h4>${t('Tiles')}</h4>
+      ${LAND_TOOLS.map((x) => brush(x, terrainName(x), TERRAIN_INFO[x].icon, TERRAIN_INFO[x].color)).join('')}
+      ${brush('sea', t('Sea'), '🌊', SEA, t('Ships sail here'))}
+      ${brush('random', t('Random'), '🎲', RANDOM, t('A random land tile, picked when the game starts'))}
+      ${brush('fog', t('Cloud'), '☁️', FOG, t('Hides a land tile until someone sails or builds next to it'))}
+      <h4>${t('Extras')}</h4>
+      ${brush('number', t('Number'), '🔢', '#f3e6c4', t('Put a number token on a tile'))}
+      ${brush('harbor', t('Harbor'), '⚓', '#c79a5b', t('Put a harbor on a coast'))}
+      ${brush('home', t('Starting tile'), '🚩', undefined, t('Mark where players may start. No marks: anywhere on land.'))}
+      ${brush('erase', t('Erase'), '🧽', undefined, t('Remove a tile from the map'))}`;
+  };
+
+  const renderOptions = () => {
+    let html = '';
+    if (tool === 'fog') {
+      const pick = (v: Terrain | 'random', label: string, emoji: string) =>
+        `<button type="button" class="opt ${under === v ? 'sel' : ''}" data-under="${v}">${emoji} ${label}</button>`;
+      html = `<h4>☁️ ${t('Under the cloud')}</h4><p class="muted">${t('What players find when they uncover it. Clouds always hide land.')}</p>
+        <div class="opt-list">${pick('random', t('Random'), '🎲')}${TERRAINS.map((x) => pick(x, terrainName(x), TERRAIN_INFO[x].icon)).join('')}</div>`;
+    } else if (tool === 'number') {
+      html = `<h4>🔢 ${t('Number token')}</h4><p class="muted">${t('Click tiles to give them this number. Tiles without one get a random number.')}</p>
+        <div class="opt-grid">${TOKEN_NUMBERS.map((n) => `<button type="button" class="opt num ${num === n ? 'sel' : ''} ${n === 6 || n === 8 ? 'hot' : ''}" data-num="${n}">${n}<small>${'•'.repeat(PIPS[n])}</small></button>`).join('')}
+        <button type="button" class="opt num ${num === 0 ? 'sel' : ''}" data-num="0" title="${t('Remove')}">✕</button></div>`;
+    } else if (tool === 'harbor') {
+      const pick = (v: HarborPick, label: string) => `<button type="button" class="opt ${harborPick === v ? 'sel' : ''}" data-harbor="${v}">${label}</button>`;
+      html = `<h4>⚓ ${t('Harbor')}</h4><p class="muted">${t('Click near the coast side of a land tile that faces the sea. Maps without harbors get them spread at random.')}</p>
+        <div class="opt-list">${pick('any', `⚓ 3:1 ${t('Any')}`)}${RESOURCES.map((r) => pick(r, `${RESOURCE_INFO[r].icon} 2:1 ${t(RESOURCE_INFO[r].label)}`)).join('')}
+        ${pick('random', `🎲 ${t('Random')}`)}${pick('remove', `✕ ${t('Remove')}`)}</div>`;
+    } else if (tool === 'random') {
+      const randomCount = [...cells.values()].filter((c) => c.t === 'random').length;
+      const required = TERRAINS.reduce((s, x) => s + (pool[x] ?? 0), 0);
+      html = `<h4>🎲 ${t('Random area')}</h4><p class="muted">${t('Paint an area with random tiles, then say which tiles it must hold. The rest is a usual mix.')}</p>
+        <p class="pool-count ${required > randomCount ? 'bad' : ''}">${tn('{n} random tile', '{n} random tiles', randomCount)} · ${t('{n} required', { n: required })}</p>
+        <div class="pool">${TERRAINS.map(
+          (x) => `<div class="pool-row"><span>${TERRAIN_INFO[x].icon} ${terrainName(x)}</span>
+          <span class="stepper"><button type="button" data-pool="${x}:-" ${pool[x] ? '' : 'disabled'}>−</button><b>${pool[x] ?? 0}</b><button type="button" data-pool="${x}:+">+</button></span></div>`,
+        ).join('')}</div>`;
+    } else if (tool === 'home') html = `<h4>🚩 ${t('Starting tile')}</h4><p class="muted">${t('Mark where players may start. No marks: anywhere on land.')}</p>`;
+    else if (tool === 'erase') html = `<h4>🧽 ${t('Erase')}</h4><p class="muted">${t('Remove a tile from the map')}</p>`;
+    else html = `<h4>${tileIcon(tool)} ${tool === 'sea' ? t('Sea') : terrainName(tool as Terrain)}</h4><p class="muted">${t('Click or drag to paint.')}</p>`;
+    options.innerHTML = html;
+  };
 
   const refresh = () => {
-    overlay.querySelectorAll('.brush').forEach((b) => b.classList.toggle('sel', (b as HTMLElement).dataset.brush === brush));
+    renderPalette();
+    renderOptions();
+    harborLayer.innerHTML = harbors.filter(harborFits).map(harborSvg).join('');
     const list = [...cells.values()];
     const count = (pred: (c: CustomCell) => boolean) => list.filter(pred).length;
     const land = count((c) => isLandTile(c.t));
-    overlay.querySelector('.editor-stats')!.textContent =
-      `${land} land · ${count((c) => c.t === 'gold')} gold · ${count((c) => c.t === 'sea')} sea · ${count((c) => c.t === 'fog')} cloud · ${count((c) => !!c.home && isLandTile(c.t))} starting`;
-    const problems = customProblems(list.length ? current() : null, players);
-    overlay.querySelector('.editor-problems')!.textContent = problems[0] ?? '';
+    overlay.querySelector('.editor-stats')!.innerHTML = [
+      t('{n} land', { n: land }),
+      t('{n} random', { n: count((c) => c.t === 'random') }),
+      t('{n} gold', { n: count((c) => c.t === 'gold') }),
+      t('{n} sea', { n: count((c) => c.t === 'sea') }),
+      t('{n} cloud', { n: count((c) => c.t === 'fog') }),
+      t('{n} numbers', { n: count((c) => c.num !== undefined) }),
+      t('{n} harbors', { n: harbors.filter(harborFits).length }),
+      t('{n} starting', { n: count((c) => !!c.home && isLandTile(c.t)) }),
+    ].join(' · ');
+    const problems = list.length ? customProblems(current(), players) : [];
+    overlay.querySelector('.editor-problems')!.innerHTML = problems[0] ? errHtml(problems[0]) : '';
+  };
+
+  const redrawCell = (q: number, r: number) => {
+    const g = cellLayer.querySelector(`[data-cell="${q},${r}"]`);
+    if (g) g.outerHTML = cellSvg(q, r);
+  };
+
+  const cellAt = (target: EventTarget | null) => {
+    const g = (target as Element | null)?.closest?.<SVGGElement>('[data-cell]');
+    if (!g) return null;
+    const [q, r] = g.dataset.cell!.split(',').map(Number);
+    return { q, r, k: key(q, r) };
   };
 
   const paint = (target: EventTarget | null) => {
-    const g = (target as Element | null)?.closest?.<SVGGElement>('[data-cell]');
-    if (!g) return;
-    const [q, r] = g.dataset.cell!.split(',').map(Number);
-    const k = key(q, r);
+    const hit = cellAt(target);
+    if (!hit) return;
+    const { q, r, k } = hit;
     const c = cells.get(k);
-    if (brush === 'erase') cells.delete(k);
-    else if (brush === 'home') {
+    if (tool === 'erase') {
+      cells.delete(k);
+    } else if (tool === 'home') {
       if (!c || !isLandTile(c.t)) return;
       if (homeTo) c.home = true;
       else delete c.home;
-    } else cells.set(k, { q, r, t: brush, ...(c?.home && isLandTile(brush) ? { home: true } : {}) });
-    g.outerHTML = cellSvg(q, r);
+    } else if (tool === 'number') {
+      if (!c || !takesNumber(c.t)) return;
+      if (num === 0) delete c.num;
+      else c.num = num;
+    } else if (tool !== 'harbor') {
+      const next: CustomCell = { q, r, t: tool };
+      if (c?.home && isLandTile(tool)) next.home = true;
+      if (tool === 'fog' && under !== 'random') next.under = under;
+      if (c?.num !== undefined && takesNumber(tool)) next.num = c.num;
+      cells.set(k, next);
+    }
+    redrawCell(q, r);
+    refresh();
+  };
+
+  const placeHarbor = (e: PointerEvent) => {
+    const hit = cellAt(e.target);
+    const m = svg.getScreenCTM();
+    if (!hit || !m) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const centre = hexToPixel(hit.q, hit.r);
+    const side = sideAt(p.x - centre.x, p.y - centre.y);
+    harbors = harbors.filter((h) => !(h.q === hit.q && h.r === hit.r && h.side === side));
+    if (harborPick !== 'remove') {
+      const h: CustomHarbor = { q: hit.q, r: hit.r, side, type: harborPick };
+      if (!harborFits(h)) {
+        overlay.querySelector('.editor-problems')!.innerHTML = t('Harbors go on a land tile, on a side that faces the sea.');
+        sound.play('bad');
+        return;
+      }
+      harbors.push(h);
+    }
+    sound.play('build');
     refresh();
   };
 
   svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    painting = true;
-    if (brush === 'home') {
-      const g = (e.target as Element).closest<SVGGElement>('[data-cell]');
-      homeTo = !(g && cells.get(g.dataset.cell!)?.home);
+    if (tool === 'harbor') return placeHarbor(e);
+    painting = tool !== 'number';
+    if (tool === 'home') {
+      const hit = cellAt(e.target);
+      homeTo = !(hit && cells.get(hit.k)?.home);
     }
     paint(e.target);
   });
@@ -196,22 +366,51 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
 
   overlay.addEventListener('click', (e) => {
     const el = e.target as Element;
-    const b = el.closest<HTMLElement>('[data-brush]');
-    if (b) {
-      brush = b.dataset.brush as Brush;
+    const pickTool = el.closest<HTMLElement>('[data-tool]');
+    if (pickTool) {
+      tool = pickTool.dataset.tool as Tool;
+      sound.play('click');
+      return refresh();
+    }
+    const u = el.closest<HTMLElement>('[data-under]');
+    if (u) {
+      under = u.dataset.under as Terrain | 'random';
+      return refresh();
+    }
+    const n = el.closest<HTMLElement>('[data-num]');
+    if (n) {
+      num = Number(n.dataset.num);
+      return refresh();
+    }
+    const hb = el.closest<HTMLElement>('[data-harbor]');
+    if (hb) {
+      harborPick = hb.dataset.harbor as HarborPick;
+      return refresh();
+    }
+    const pl = el.closest<HTMLElement>('[data-pool]');
+    if (pl) {
+      const [terrain, dir] = pl.dataset.pool!.split(':') as [Terrain, '+' | '-'];
+      const next = Math.max(0, Math.min(99, (pool[terrain] ?? 0) + (dir === '+' ? 1 : -1)));
+      if (next) pool[terrain] = next;
+      else delete pool[terrain];
       return refresh();
     }
     const tpl = el.closest<HTMLElement>('[data-tpl]');
     if (tpl) {
-      load(template(tpl.dataset.tpl as (typeof TEMPLATES)[number]['id']));
-      svg.innerHTML = FRAME.map(([q, r]) => cellSvg(q, r)).join('');
+      load(template(tpl.dataset.tpl as TemplateId));
+      cellLayer.innerHTML = FRAME.map(([q, r]) => cellSvg(q, r)).join('');
       return refresh();
     }
     const action = el.closest<HTMLElement>('[data-ed]')?.dataset.ed;
     if (action === 'cancel') close();
     else if (action === 'save') {
-      if (!cells.size) return void overlay.querySelector('.editor-problems')!.replaceChildren('Paint at least one tile first.');
-      const map = current();
+      const map = cleanCustomMap(current());
+      if (!map) {
+        overlay.querySelector('.editor-problems')!.innerHTML = t('Paint at least one tile first.');
+        return;
+      }
+      const missing = poolList(map).length - map.cells.filter((c) => c.t === 'random').length;
+      if (missing > 0 && !confirm(t('The random area is smaller than the tiles it must hold. Save anyway?'))) return;
       saveMap(map);
       close();
       onSave(map);

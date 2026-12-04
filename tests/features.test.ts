@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FogTile } from '../src/game/board';
-import { botStep } from '../src/game/ai';
+import { botStep, forceMove } from '../src/game/ai';
 import { TurnClock } from '../src/game/clock';
 import { Game, GameError, resCount } from '../src/game/game';
 import { customProblems } from '../src/game/maps';
@@ -29,7 +29,7 @@ const fogOf = (g: Game) => (g as unknown as { fogHidden: Map<number, FogTile> })
 /** Plays bots until setup is over, then hands the turn to player 0 in the main phase. */
 function pastSetup(opts: Partial<GameOptions> & { players?: PlayerSetup[] }): Game {
   const game = new Game({ players: bots(3), ...opts });
-  while (game.phase === 'setup') botStep(game);
+  while (game.phase === 'setup') if (!botStep(game)) forceMove(game, game.current);
   game.current = 0;
   game.phase = 'main';
   game.hasRolled = true;
@@ -75,7 +75,7 @@ describe('Rush mode', () => {
 
     give(game, 1, { iron: 1, fiber: 1, grain: 1, timber: 4 });
     game.apply(1, { type: 'buyCard' });
-    expect(game.players[1].freshCards).toHaveLength(1);
+    expect(game.players[1].cards).toHaveLength(1); // playable at once
     game.apply(1, { type: 'bankTrade', give: 'timber', get: 'clay' });
     expect(game.players[1].hand.clay).toBeGreaterThanOrEqual(1);
 
@@ -98,14 +98,69 @@ describe('Rush mode', () => {
     }
   });
 
-  it('makes cards bought off-turn playable after the current turn ends', () => {
+  it('makes bought cards playable at once, and Windfall and Embargo even off-turn', () => {
     const game = pastSetup({ seed: 5, rushMode: true });
     give(game, 2, { iron: 1, fiber: 1, grain: 1 });
     const card = game.buyCard(2);
-    expect(game.players[2].freshCards).toEqual([card]);
-    game.endTurn();
     expect(game.players[2].freshCards).toEqual([]);
-    expect(game.players[2].cards).toContain(card);
+    expect(game.players[2].cards).toEqual([card]);
+
+    game.players[2].cards.push('windfall', 'embargo', 'scout');
+    expect(game.playableCards(2).sort()).toEqual(['embargo', 'windfall']);
+    const before = resCount(game.players[2].hand);
+    game.apply(2, { type: 'playCard', card: 'windfall', params: { resources: ['clay', 'iron'] } });
+    expect(resCount(game.players[2].hand)).toBe(before + 2);
+    // One card per turn, off-turn too.
+    expect(game.playableCards(2)).toEqual([]);
+    expect(() => game.apply(2, { type: 'playCard', card: 'embargo', params: { resource: 'clay' } })).toThrow(GameError);
+
+    // The current player can still play a card bought this very turn.
+    give(game, 0, { iron: 1, fiber: 1, grain: 1 });
+    const mine = game.buyCard(0);
+    if (mine !== 'landmark') expect(game.playableCards(0)).toContain(mine);
+  });
+
+  it('rolls the dice by itself at the start of every turn', () => {
+    const game = new Game({ players: bots(3), seed: 9, rushMode: true });
+    while (game.phase === 'setup') botStep(game);
+    expect(game.turn).toBe(1);
+    expect(game.hasRolled).toBe(true);
+    expect(game.phase).not.toBe('roll');
+    while (game.phase !== 'main') botStep(game);
+    const turn = game.turn;
+    game.endTurn();
+    expect(game.turn).toBe(turn + 1);
+    expect(game.hasRolled).toBe(true);
+    expect(game.dice).not.toBeNull();
+  });
+
+  it('lets anyone propose a deal at any time', () => {
+    const game = pastSetup({ seed: 6, rushMode: true, players: people(3) });
+    give(game, 2, { timber: 2 });
+    give(game, 1, { iron: 1 });
+    game.apply(2, { type: 'offerTrade', give: { timber: 2 }, get: { iron: 1 } });
+    expect(game.tradeOffer?.from).toBe(2);
+    // Only one offer is open at a time, and only its owner may close it.
+    expect(() => game.apply(0, { type: 'offerTrade', give: { clay: 1 }, get: { grain: 1 } })).toThrow(GameError);
+    expect(() => game.apply(0, { type: 'cancelTrade' })).toThrow(GameError);
+    game.apply(1, { type: 'respondTrade', accept: true });
+    const iron = game.players[2].hand.iron;
+    game.apply(2, { type: 'confirmTrade', with: 1 });
+    expect(game.players[2].hand.iron).toBe(iron + 1);
+    expect(game.tradeOffer).toBeNull();
+    expect(game.stats[2].playerTrades).toBe(1);
+
+    // Another player's offer outlives the current turn.
+    give(game, 1, { clay: 1 });
+    game.apply(1, { type: 'offerTrade', give: { clay: 1 }, get: { grain: 1 } });
+    game.endTurn();
+    expect(game.tradeOffer?.from).toBe(1);
+  });
+
+  it('keeps deals with players to the current turn when it is off', () => {
+    const game = pastSetup({ seed: 6, players: people(3) });
+    give(game, 2, { timber: 2 });
+    expect(() => game.apply(2, { type: 'offerTrade', give: { timber: 2 }, get: { iron: 1 } })).toThrow(GameError);
   });
 
   it('wins the moment a player reaches the target, even off-turn', () => {

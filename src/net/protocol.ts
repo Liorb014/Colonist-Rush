@@ -1,10 +1,9 @@
-import { TURN_TIMERS } from '../game/clock';
+import { isTurnTimer } from '../game/clock';
 import { DEFAULT_RULES, cleanRules, type Action, type Board, type GameRules, type Snapshot } from '../game/types';
-
-export { TURN_TIMERS };
 
 export const MAX_SEATS = 6;
 
+/** Ready-made player colors. Players may also pick any color of their own. */
 export const PALETTE = [
   { name: 'Ruby', value: '#e5484d' },
   { name: 'Cobalt', value: '#3e7bfa' },
@@ -12,11 +11,43 @@ export const PALETTE = [
   { name: 'Plum', value: '#a368f0' },
   { name: 'Ember', value: '#f2802b' },
   { name: 'Jade', value: '#1fb89a' },
+  { name: 'Sun', value: '#f5d33d' },
+  { name: 'Rose', value: '#ff7eb6' },
+  { name: 'Sky', value: '#5fd4f4' },
+  { name: 'Moss', value: '#7cbf3f' },
+  { name: 'Cocoa', value: '#9a6544' },
+  { name: 'Slate', value: '#5b6478' },
 ] as const;
+
+/** A color as `#rrggbb` in lower case, or null if it is not one. */
+export function cleanColor(v: unknown): string | null {
+  return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
+}
+
+const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+
+/** How different two colors look (0 for the same color, about 765 for black against white). */
+export function colorDistance(a: string, b: string): number {
+  const [r1, g1, b1] = rgb(a);
+  const [r2, g2, b2] = rgb(b);
+  // Weighted toward how the eye sees green and red.
+  return Math.sqrt(2 * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + 3 * (b1 - b2) ** 2);
+}
+
+/** Colors closer than this are too easy to confuse on the board. */
+export const MIN_COLOR_GAP = 90;
+
+export const tooClose = (color: string, others: Iterable<string>) => [...others].some((o) => colorDistance(color, o) < MIN_COLOR_GAP);
+
+/** The first ready-made color that stands apart from all of `used`. */
+export function freePaletteColor(used: string[]): string {
+  return (PALETTE.find((c) => !tooClose(c.value, used)) ?? PALETTE.find((c) => !used.includes(c.value)) ?? PALETTE[0]).value;
+}
 
 export const BOT_NAMES = ['Admiral Hale', 'Mira Quill', 'Tobin Rook', 'Juno Marsh', 'Pell Garrow', 'Odile Fenn'];
 
 export interface RoomOptions extends GameRules {
+  /** Seconds per turn, 0 for no limit. */
   turnTimer: number;
 }
 
@@ -27,7 +58,7 @@ export function cleanRoomOptions(input: unknown, fallback: RoomOptions = DEFAULT
   const t = (input as { turnTimer?: unknown } | null)?.turnTimer;
   return {
     ...cleanRules(input, fallback),
-    turnTimer: (TURN_TIMERS as readonly unknown[]).includes(t) ? (t as number) : fallback.turnTimer,
+    turnTimer: isTurnTimer(t) ? t : fallback.turnTimer,
   };
 }
 
@@ -66,6 +97,7 @@ export type ClientMsg =
   | { t: 'removeSeat'; seat: number }
   | { t: 'setOptions'; options: RoomOptions }
   | { t: 'setColor'; color: string }
+  | { t: 'setName'; name: string }
   | { t: 'start' }
   | { t: 'reset' }
   | { t: 'action'; action: Action }

@@ -160,10 +160,77 @@ export function bestExpansion(game: Game, pid: number, kinds: EdgeKind[] = ['roa
   return best;
 }
 
+/** Guards & Raiders: will the next raid likely hurt this player, so guards are worth paying for now? */
+function raidDanger(game: Game, pid: number): boolean {
+  if (!game.rules.raiders) return false;
+  const strength = game.raidStrength();
+  if (strength === 0 || game.raidTrack < 3) return false;
+  const total = game.players.reduce((s, p) => s + game.defenseOf(p.id), 0);
+  if (total >= strength + 1) return false;
+  const owns = game.buildings.some((b) => b?.owner === pid && b.type === 'stronghold');
+  return owns || game.raidTrack >= 5;
+}
+
+/** A corner for a new guard: next to the bot's own buildings, and better still beside the Storm. */
+function guardSpot(game: Game, pid: number): number | null {
+  const stormCorners = new Set(game.board.hexes[game.storm].vertices);
+  return argmax(game.validGuardSpots(pid), (v) => {
+    let s = stormCorners.has(v) ? 2 : 0;
+    for (const n of game.board.vertices[v].neighbors) if (game.buildings[n]?.owner === pid) s += 1;
+    return s;
+  });
+}
+
+/** Guards & Raiders moves: chase the Storm off the bot's land, and ready guards before a raid. */
+function tryGuards(game: Game, pid: number): boolean {
+  if (!game.rules.raiders) return false;
+  if (pid === game.current && stormHurts(game, pid)) {
+    const v = game.validChaseSpots(pid)[0];
+    if (v !== undefined) {
+      game.chaseStorm(v);
+      return true;
+    }
+  }
+  if (!raidDanger(game, pid)) return false;
+  if (game.canAfford(pid, 'activate')) {
+    const v = game.validActivateSpots(pid)[0];
+    if (v !== undefined) {
+      game.activateGuard(v, pid);
+      return true;
+    }
+  }
+  if (game.canAfford(pid, 'guard')) {
+    const v = guardSpot(game, pid);
+    if (v !== null) {
+      game.recruitGuard(v, pid);
+      return true;
+    }
+  }
+  if (game.canAfford(pid, 'promote') && resCount(game.players[pid].hand) > 5) {
+    const v = game.validPromoteSpots(pid).find((s) => game.guards[s]?.active);
+    if (v !== undefined) {
+      game.promoteGuard(v, pid);
+      return true;
+    }
+  }
+  if (game.canAfford(pid, 'palisade') && game.players[pid].hand.clay >= 3) {
+    const v = game.validPalisadeSpots(pid)[0];
+    if (v !== undefined) {
+      game.buildPalisade(v, pid);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function chooseGoal(game: Game, pid: number): BuildKind {
   const p = game.players[pid];
   const hand = p.hand;
   const options: Array<{ kind: BuildKind; cost: number }> = [];
+  if (raidDanger(game, pid)) {
+    if (game.validActivateSpots(pid).length) options.push({ kind: 'activate', cost: deficit(hand, COSTS.activate) - 1 });
+    else if (game.validGuardSpots(pid).length) options.push({ kind: 'guard', cost: deficit(hand, COSTS.guard) - 1 });
+  }
   if (game.validStrongholdSpots(pid).length) options.push({ kind: 'stronghold', cost: deficit(hand, COSTS.stronghold) });
   if (p.outpostsLeft > 0 && game.validOutpostSpots(pid).length) {
     options.push({ kind: 'outpost', cost: deficit(hand, COSTS.outpost) });
@@ -232,6 +299,10 @@ function chooseGold(game: Game, pid: number): ResourceMap {
  */
 function rushMove(game: Game, pid: number): (() => void) | null {
   if (!game.rules.rushMode || pid === game.current || !game.mayBuild(pid)) return null;
+  if (raidDanger(game, pid) && game.canAfford(pid, 'activate')) {
+    const v = game.validActivateSpots(pid)[0];
+    if (v !== undefined) return () => game.activateGuard(v, pid);
+  }
   if (game.canAfford(pid, 'stronghold')) {
     const v = argmax(game.validStrongholdSpots(pid), (s) => resCount(vertexYield(game, s, true)));
     if (v !== null) return () => game.buildStronghold(v, pid);
@@ -345,6 +416,7 @@ function buildEdge(game: Game, next: { kind: EdgeKind; edge: number }, pid = gam
 function mainStep(game: Game, pid: number): void {
   const p = game.players[pid];
   if (tryPlayCard(game, pid)) return;
+  if (tryGuards(game, pid)) return;
 
   if (game.canAfford(pid, 'stronghold')) {
     const v = argmax(game.validStrongholdSpots(pid), (s) => resCount(vertexYield(game, s, true)));
@@ -395,7 +467,7 @@ function setupStep(game: Game, pid: number): void {
 /** A bot that still owes an answer to the open trade offer, if any. */
 function pendingTradeResponder(game: Game): number | null {
   const o = game.tradeOffer;
-  if (!o || game.phase !== 'main') return null;
+  if (!o || !game.tradeOpen()) return null;
   const bot = game.players.find((p) => p.isBot && p.id !== o.from && o.responses[p.id] === null);
   return bot ? bot.id : null;
 }
@@ -418,7 +490,7 @@ export function botStep(game: Game): boolean {
   const responder = pendingTradeResponder(game);
   if (responder !== null) {
     const o = game.tradeOffer!;
-    game.respondTrade(responder, botAcceptsTrade(game, responder, o.get, o.give));
+    game.respondTrade(responder, botAcceptsTrade(game, responder, o.get, o.give, o.from));
     return true;
   }
 
@@ -506,7 +578,7 @@ export function forceMove(game: Game, pid: number): void {
         game.steal(chooseVictim(game));
         break;
       default:
-        if (game.tradeOffer) game.cancelTrade();
+        if (game.tradeOffer?.from === pid) game.cancelTrade(pid);
         game.endTurn();
     }
   }
@@ -515,7 +587,7 @@ export function forceMove(game: Game, pid: number): void {
 /** A turn timer ran out: says so in the log and makes the owed moves for everyone who was late. */
 export function timeOut(game: Game, late: number[]): void {
   if (!late.length) return;
-  game.announce(`Time's up for ${late.map((i) => game.players[i].name).join(', ')}.`);
+  game.announce('timeUp', { names: late.map((i) => game.players[i].name).join(', ') });
   for (const pid of late) {
     try {
       forceMove(game, pid);
@@ -525,16 +597,17 @@ export function timeOut(game: Game, late: number[]): void {
   }
 }
 
-/** Would this bot accept: it gives `botGives` and receives `botGets` from the current player? */
+/** Would this bot accept: it gives `botGives` and receives `botGets` from the player `from`? */
 export function botAcceptsTrade(
   game: Game,
   botId: number,
   botGives: Partial<ResourceMap>,
   botGets: Partial<ResourceMap>,
+  from = game.current,
 ): boolean {
   const hand = game.players[botId].hand;
   if (RESOURCES.some((r) => (botGives[r] ?? 0) > hand[r])) return false;
-  if (game.publicVp(game.current) >= game.targetVp - 2) return false; // don't feed the leader
+  if (game.publicVp(from) >= game.targetVp - 2) return false; // don't feed the leader
   const cost = COSTS[chooseGoal(game, botId)];
   let gain = 0;
   let loss = 0;
