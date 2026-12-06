@@ -924,7 +924,16 @@ svg.art {
 .badge .art,
 .strip-stats .art,
 .raid-vs .art,
-.seg.inline .art {
+.seg.inline .art,
+.tag .art,
+.map-chip .art,
+.turn-timer .art,
+.map-card b .art,
+.stats-table th .art,
+.score-table .rank .art,
+.opt .art,
+.pool-row .art,
+.tool-options h4 .art {
   width: 1.3em;
   height: 1.3em;
   vertical-align: -0.3em;
@@ -943,6 +952,28 @@ svg.art {
 .brush-icon .art {
   width: 20px;
   height: 20px;
+}
+.icon-btn .art {
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.25em;
+}
+.choice-icon .art {
+  width: 1.1em;
+  height: 1.1em;
+}
+.raid-ship .art,
+.raid-isle .art {
+  width: 1.4em;
+  height: 1.4em;
+}
+.swatch-btn.custom .art {
+  width: 18px;
+  height: 18px;
+}
+/* Drawings on the editor's board let clicks through to their tile. */
+.ed-cell use {
+  pointer-events: none;
 }
 
 /* dice */
@@ -1481,7 +1512,7 @@ svg.board {
   animation: pulse 2.4s ease-in-out infinite;
 }
 .statue-cloud {
-  font-size: 0.3px;
+  --art-shadow: 0;
   animation: hover 3s ease-in-out infinite;
 }
 @keyframes hover {

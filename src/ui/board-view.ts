@@ -197,7 +197,7 @@ class Painter {
       <path d="M${P(-0.11, -0.56)} Q${P(-0.11, -0.76)} ${P(0, -0.78)} Q${P(0.11, -0.76)} ${P(0.11, -0.56)} Q${P(0, -0.66)} ${P(-0.11, -0.56)} Z" class="statue-hood" />
       <circle cx="${f(x - 0.03 * s)}" cy="${f(y - 0.62 * s)}" r="0.014" class="statue-eye" />
       <circle cx="${f(x + 0.03 * s)}" cy="${f(y - 0.62 * s)}" r="0.014" class="statue-eye" />
-      <text x="${f(x)}" y="${f(y - 0.98 * s)}" class="statue-cloud">⛈️</text>
+      <use href="#art-storm" x="${f(x - 0.21)}" y="${f(y - 0.98 * s - 0.21)}" width="0.42" height="0.42" class="statue-cloud" />
     </g>`;
   }
 

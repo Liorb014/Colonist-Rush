@@ -1,4 +1,5 @@
 import { PALETTE, cleanColor } from '../net/protocol';
+import { art } from './art';
 import { sound } from './audio';
 import { esc } from './html';
 import { setLang, t } from './i18n';
@@ -19,7 +20,7 @@ export function colorPickerHtml(current: string, attr: string, disabled: (c: str
   ).join('');
   return `<div class="swatches">${swatches}
     <label class="swatch-btn custom ${own ? 'sel' : ''}" title="${t('Pick any color')}" style="--pc:${own ? current : '#ffffff'}">
-      <input type="color" value="${esc(current)}" data-custom-color aria-label="${t('Pick any color')}" />🎨</label></div>`;
+      <input type="color" value="${esc(current)}" data-custom-color aria-label="${t('Pick any color')}" />${art('palette')}</label></div>`;
 }
 
 /** Opens the settings window over the page. Every change is saved at once. */
@@ -35,7 +36,7 @@ export function openSettings(opts: SettingsOptions): void {
     const notify = 'Notification' in window ? Notification.permission : 'unsupported';
     overlay.innerHTML = `
       <div class="modal settings" role="dialog" aria-label="${t('Settings')}">
-        <div class="modal-head"><h2>⚙️ ${t('Settings')}</h2><button class="ghost icon-btn" data-set="close" aria-label="${t('Close')}">✕</button></div>
+        <div class="modal-head"><h2>${art('gear')} ${t('Settings')}</h2><button class="ghost icon-btn" data-set="close" aria-label="${t('Close')}">✕</button></div>
         ${
           opts.profile
             ? `<section class="set-group"><h3>${t('Player')}</h3>
@@ -49,14 +50,14 @@ export function openSettings(opts: SettingsOptions): void {
             <button type="button" data-lang="he" class="${p.lang === 'he' ? 'sel' : ''}">עברית</button>
           </div></section>
         <section class="set-group"><h3>${t('Sound')}</h3>
-          <label class="field slider"><span>🔊 ${t('Sound effects')} <output>${pct(p.sfx)}%</output></span>
+          <label class="field slider"><span><span>${art('sound')} ${t('Sound effects')}</span> <output>${pct(p.sfx)}%</output></span>
             <input type="range" min="0" max="100" value="${pct(p.sfx)}" data-set="sfx" /></label>
-          <label class="field slider"><span>🎵 ${t('Music')} <output>${pct(p.music)}%</output></span>
+          <label class="field slider"><span><span>${art('music')} ${t('Music')}</span> <output>${pct(p.music)}%</output></span>
             <input type="range" min="0" max="100" value="${pct(p.music)}" data-set="music" /></label></section>
         <section class="set-group"><h3>${t('Board')}</h3>
           <div class="seg">
-            <button type="button" data-view="3d" class="${p.view3d ? 'sel' : ''}">🏔️ ${t('3D')}</button>
-            <button type="button" data-view="flat" class="${p.view3d ? '' : 'sel'}">🗺️ ${t('Flat')}</button>
+            <button type="button" data-view="3d" class="${p.view3d ? 'sel' : ''}">${art('hex')} ${t('3D')}</button>
+            <button type="button" data-view="flat" class="${p.view3d ? '' : 'sel'}">${art('charts')} ${t('Flat')}</button>
           </div>
           <p class="muted">${t('Scroll or pinch to zoom the board, drag to move around.')}</p></section>
         <section class="set-group"><h3>${t('Turn alerts')}</h3>

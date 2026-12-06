@@ -15,7 +15,7 @@ import {
   type HarborType,
   type Terrain,
 } from '../game/types';
-import { art } from './art';
+import { art, type ArtId } from './art';
 import { sound } from './audio';
 import { BoardCamera } from './camera';
 import { esc } from './html';
@@ -41,7 +41,9 @@ const RANDOM = '#8e7cc3';
 const LAND_TOOLS = ['timber', 'clay', 'fiber', 'grain', 'iron', 'gold', 'wasteland'] as const;
 
 const tileColor = (t: CustomTile) => (t === 'sea' ? SEA : t === 'fog' ? FOG : t === 'random' ? RANDOM : TERRAIN_INFO[t].color);
-const tileIcon = (t: CustomTile) => (t === 'sea' ? '🌊' : t === 'fog' ? '☁️' : t === 'random' ? '🎲' : TERRAIN_INFO[t].icon);
+/** The drawing for each kind of tile. */
+const tileArt = (t: CustomTile): ArtId => (t === 'wasteland' ? 'desert' : t === 'random' ? 'dice' : t);
+const tileIcon = (t: CustomTile) => art(tileArt(t));
 
 /** Tiles that can hold a number token. */
 const takesNumber = (t: CustomTile) => t !== 'sea' && t !== 'wasteland';
@@ -57,6 +59,9 @@ const TEMPLATES = [
 type TemplateId = (typeof TEMPLATES)[number]['id'];
 
 const f = (v: number) => +v.toFixed(3);
+/** A drawing on the editor's board, centered on (x, y) and `size` across. */
+const artAt = (id: ArtId, x: number, y: number, size: number, cls = '') =>
+  `<use href="#art-${id}" x="${f(x - size / 2)}" y="${f(y - size / 2)}" width="${f(size)}" height="${f(size)}"${cls ? ` class="${cls}"` : ''} />`;
 const hexPoints = (x: number, y: number, scale = 0.96) =>
   Array.from({ length: 6 }, (_, i) => {
     const c = hexCorner(0, 0, i);
@@ -134,17 +139,16 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     const size = hasNum ? 0.46 : 0.62;
     if (c.t === 'random') parts.push(`<text x="${f(x)}" y="${f(iy)}" font-size="${size}" class="ed-q">?</text>`);
     else if (c.t === 'fog') {
-      parts.push(`<text x="${f(x)}" y="${f(iy)}" font-size="${size}">☁️</text>`);
-      const u = c.under ? TERRAIN_INFO[c.under].icon : '🎲';
-      parts.push(`<text x="${f(x + 0.5)}" y="${f(y + (hasNum ? 0.05 : 0.45))}" font-size="0.32" class="ed-under">${u}</text>`);
-    } else if (c.t !== 'sea') parts.push(`<text x="${f(x)}" y="${f(iy)}" font-size="${size}">${tileIcon(c.t)}</text>`);
+      parts.push(artAt('fog', x, iy, size * 1.15));
+      parts.push(artAt(c.under ? tileArt(c.under) : 'dice', x + 0.5, y + (hasNum ? 0.05 : 0.45), 0.4, 'ed-under'));
+    } else if (c.t !== 'sea') parts.push(artAt(tileArt(c.t), x, iy, size * 1.15));
     if (hasNum) {
       const hot = c.num === 6 || c.num === 8;
       parts.push(`<circle cx="${f(x)}" cy="${f(y + 0.22)}" r="0.34" class="ed-token" />`);
       parts.push(`<text x="${f(x)}" y="${f(y + 0.25)}" font-size="0.34" class="ed-num ${hot ? 'hot' : ''}">${c.num}</text>`);
       parts.push(`<text x="${f(x)}" y="${f(y + 0.45)}" font-size="0.14" class="ed-pips ${hot ? 'hot' : ''}">${'•'.repeat(PIPS[c.num!])}</text>`);
     }
-    if (c.home && isLandTile(c.t)) parts.push(`<text x="${f(x + 0.45)}" y="${f(y - 0.5)}" font-size="0.42">🚩</text>`);
+    if (c.home && isLandTile(c.t)) parts.push(artAt('flag', x + 0.45, y - 0.5, 0.48));
     return `<g class="ed-cell ${c.t}" data-cell="${q},${r}">${parts.join('')}</g>`;
   };
 
@@ -178,12 +182,12 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
   overlay.innerHTML = `
     <div class="editor" role="dialog" aria-label="${t('Map editor')}">
       <header class="editor-top">
-        <h2>✏️ ${t('Map editor')}</h2>
+        <h2>${art('pencil')} ${t('Map editor')}</h2>
         <input class="editor-name" maxlength="24" placeholder="${t('Map name')}" aria-label="${t('Map name')}" value="${esc(initial?.name ?? t('My map'))}" />
         <div class="editor-templates"><span class="muted">${t('Start from')}</span>${TEMPLATES.map(
           (tp) => `<button type="button" data-tpl="${tp.id}">${t(tp.label)}</button>`,
         ).join('')}</div>
-        <div class="editor-actions"><button type="button" data-ed="cancel">${t('Cancel')}</button><button type="button" class="primary" data-ed="save">💾 ${t('Save map')}</button></div>
+        <div class="editor-actions"><button type="button" data-ed="cancel">${t('Cancel')}</button><button type="button" class="primary" data-ed="save">${art('charts')} ${t('Save map')}</button></div>
       </header>
       <div class="editor-body">
         <aside class="palette"></aside>
@@ -226,15 +230,15 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
         <span class="brush-icon" ${color ? `style="background:${color}"` : ''}>${emoji}</span><span>${label}</span></button>`;
     palette.innerHTML = `
       <h4>${t('Tiles')}</h4>
-      ${LAND_TOOLS.map((x) => brush(x, terrainName(x), TERRAIN_INFO[x].icon, TERRAIN_INFO[x].color)).join('')}
-      ${brush('sea', t('Sea'), '🌊', SEA, t('Ships sail here'))}
-      ${brush('random', t('Random'), '🎲', RANDOM, t('A random land tile, picked when the game starts'))}
-      ${brush('fog', t('Cloud'), '☁️', FOG, t('Hides a land tile until someone sails or builds next to it'))}
+      ${LAND_TOOLS.map((x) => brush(x, terrainName(x), tileIcon(x), TERRAIN_INFO[x].color)).join('')}
+      ${brush('sea', t('Sea'), art('sea'), SEA, t('Ships sail here'))}
+      ${brush('random', t('Random'), art('dice'), RANDOM, t('A random land tile, picked when the game starts'))}
+      ${brush('fog', t('Cloud'), art('fog'), FOG, t('Hides a land tile until someone sails or builds next to it'))}
       <h4>${t('Extras')}</h4>
-      ${brush('number', t('Number'), '🔢', '#f3e6c4', t('Put a number token on a tile'))}
+      ${brush('number', t('Number'), art('number'), '#f3e6c4', t('Put a number token on a tile'))}
       ${brush('harbor', t('Harbor'), art('anchor'), '#c79a5b', t('Put a harbor on a coast'))}
-      ${brush('home', t('Starting tile'), '🚩', undefined, t('Mark where players may start. No marks: anywhere on land.'))}
-      ${brush('erase', t('Erase'), '🧽', undefined, t('Remove a tile from the map'))}`;
+      ${brush('home', t('Starting tile'), art('flag'), undefined, t('Mark where players may start. No marks: anywhere on land.'))}
+      ${brush('erase', t('Erase'), art('eraser'), undefined, t('Remove a tile from the map'))}`;
   };
 
   const renderOptions = () => {
@@ -242,10 +246,10 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     if (tool === 'fog') {
       const pick = (v: Terrain | 'random', label: string, emoji: string) =>
         `<button type="button" class="opt ${under === v ? 'sel' : ''}" data-under="${v}">${emoji} ${label}</button>`;
-      html = `<h4>☁️ ${t('Under the cloud')}</h4><p class="muted">${t('What players find when they uncover it. Clouds always hide land.')}</p>
-        <div class="opt-list">${pick('random', t('Random'), '🎲')}${TERRAINS.map((x) => pick(x, terrainName(x), TERRAIN_INFO[x].icon)).join('')}</div>`;
+      html = `<h4>${art('fog')} ${t('Under the cloud')}</h4><p class="muted">${t('What players find when they uncover it. Clouds always hide land.')}</p>
+        <div class="opt-list">${pick('random', t('Random'), art('dice'))}${TERRAINS.map((x) => pick(x, terrainName(x), tileIcon(x))).join('')}</div>`;
     } else if (tool === 'number') {
-      html = `<h4>🔢 ${t('Number token')}</h4><p class="muted">${t('Click tiles to give them this number. Tiles without one get a random number.')}</p>
+      html = `<h4>${art('number')} ${t('Number token')}</h4><p class="muted">${t('Click tiles to give them this number. Tiles without one get a random number.')}</p>
         <div class="opt-grid">${TOKEN_NUMBERS.map((n) => `<button type="button" class="opt num ${num === n ? 'sel' : ''} ${n === 6 || n === 8 ? 'hot' : ''}" data-num="${n}">${n}<small>${'•'.repeat(PIPS[n])}</small></button>`).join('')}
         <button type="button" class="opt num ${num === 0 ? 'sel' : ''}" data-num="0" title="${t('Remove')}">✕</button></div>`;
     } else if (tool === 'harbor') {
@@ -256,14 +260,14 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     } else if (tool === 'random') {
       const randomCount = [...cells.values()].filter((c) => c.t === 'random').length;
       const required = TERRAINS.reduce((s, x) => s + (pool[x] ?? 0), 0);
-      html = `<h4>🎲 ${t('Random area')}</h4><p class="muted">${t('Paint an area with random tiles, then say which tiles it must hold. The rest is a usual mix.')}</p>
+      html = `<h4>${art('dice')} ${t('Random area')}</h4><p class="muted">${t('Paint an area with random tiles, then say which tiles it must hold. The rest is a usual mix.')}</p>
         <p class="pool-count ${required > randomCount ? 'bad' : ''}">${tn('{n} random tile', '{n} random tiles', randomCount)} · ${t('{n} required', { n: required })}</p>
         <div class="pool">${TERRAINS.map(
-          (x) => `<div class="pool-row"><span>${TERRAIN_INFO[x].icon} ${terrainName(x)}</span>
+          (x) => `<div class="pool-row"><span>${tileIcon(x)} ${terrainName(x)}</span>
           <span class="stepper"><button type="button" data-pool="${x}:-" ${pool[x] ? '' : 'disabled'}>−</button><b>${pool[x] ?? 0}</b><button type="button" data-pool="${x}:+">+</button></span></div>`,
         ).join('')}</div>`;
-    } else if (tool === 'home') html = `<h4>🚩 ${t('Starting tile')}</h4><p class="muted">${t('Mark where players may start. No marks: anywhere on land.')}</p>`;
-    else if (tool === 'erase') html = `<h4>🧽 ${t('Erase')}</h4><p class="muted">${t('Remove a tile from the map')}</p>`;
+    } else if (tool === 'home') html = `<h4>${art('flag')} ${t('Starting tile')}</h4><p class="muted">${t('Mark where players may start. No marks: anywhere on land.')}</p>`;
+    else if (tool === 'erase') html = `<h4>${art('eraser')} ${t('Erase')}</h4><p class="muted">${t('Remove a tile from the map')}</p>`;
     else html = `<h4>${tileIcon(tool)} ${tool === 'sea' ? t('Sea') : terrainName(tool as Terrain)}</h4><p class="muted">${t('Click or drag to paint.')}</p><p class="muted phone-only">${t('Pinch or use + and − to zoom; move the map with two fingers.')}</p>`;
     options.innerHTML = html;
   };

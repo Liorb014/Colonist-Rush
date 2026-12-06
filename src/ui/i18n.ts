@@ -100,7 +100,8 @@ export function logHtml(e: LogEntry, viewer: number): string {
 
 /**
  * Log lines are stored as text, with emoji for resources, goods, halls, hall
- * cards and crowns; the page shows those as the same drawings as everywhere else.
+ * cards, crowns and the winner's trophy; the page shows those as the same
+ * drawings as everywhere else.
  */
 const LOG_ART = new Map<string, ArtId>([
   ...RESOURCES.map((r): [string, ArtId] => [RESOURCE_INFO[r].icon, r]),
@@ -108,6 +109,7 @@ const LOG_ART = new Map<string, ArtId>([
   ...HALLS.map((h): [string, ArtId] => [HALL_INFO[h].icon, h]),
   ...HALL_CARDS.map((c): [string, ArtId] => [HALL_CARD_INFO[c].icon, c]),
   ['👑', 'crown'],
+  ['🏆', 'landmark'],
 ]);
 /** Longest first, so an emoji with its variation selector wins over the bare one. */
 const LOG_ART_RE = new RegExp(

@@ -1,9 +1,9 @@
 import { TIMER_PRESETS, TIMER_RANGE } from '../game/clock';
 import { bankSize, deckCounts } from '../game/game';
-import { MAP_INFO, customProblems, effectiveSize } from '../game/maps';
+import { customProblems, effectiveSize } from '../game/maps';
 import { BANK_RANGE, CARD_TYPES, DECK_MAX, DEFAULT_RULES, DISCARD_RANGE, MAP_IDS, MAP_SIZES, RAIDERS_VP, VP_RANGE, type CardType, type DevDeck } from '../game/types';
 import { cleanRoomOptions, type RoomOptions } from '../net/protocol';
-import { art } from './art';
+import { MAP_ART, art } from './art';
 import { esc } from './html';
 import { cardName, errHtml, mapBlurb, mapName, sizeName, sizeNote, t } from './i18n';
 import { loadMaps } from './map-library';
@@ -70,7 +70,7 @@ function amountsHtml(o: RoomOptions, players: number): string {
 }
 
 const mapTitle = (o: RoomOptions) =>
-  o.map === 'custom' ? `${MAP_INFO.custom.icon} ${esc(o.customMap?.name ?? t('Custom map'))}` : `${MAP_INFO[o.map].icon} ${mapName(o.map)}`;
+  o.map === 'custom' ? `${art(MAP_ART.custom)} ${esc(o.customMap?.name ?? t('Custom map'))}` : `${art(MAP_ART[o.map])} ${mapName(o.map)}`;
 
 /** The game options: an editable form for whoever sets up the game, a summary for everyone else. */
 export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
@@ -81,7 +81,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
   if (!v.editable) {
     const chips = [
       o.map === 'custom' ? '' : sizeName(size),
-      o.rushMode ? `⚡ ${t('Rush mode')}` : '',
+      o.rushMode ? `${art('rush')} ${t('Rush mode')}` : '',
       o.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
       t('{n} VP to win', { n: o.targetVp }),
       t('Discard limit: {n}', { n: o.discardLimit }),
@@ -90,7 +90,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.luckyDoubles ? t('Lucky doubles') : '',
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
       o.devDeck ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
-      v.timer && o.turnTimer ? `⏱ ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
+      v.timer && o.turnTimer ? `${art('timer')} ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
     ].filter(Boolean);
     return `<div class="map-showcase">
         <div class="map-preview big">${mapPreview(o.map, size, o.customMap)}</div>
@@ -103,7 +103,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
   const maps = MAP_IDS.map(
     (id) => `<button type="button" class="map-card ${id === 'custom' ? 'custom' : ''} ${o.map === id ? 'sel' : ''}" data-rule="map" data-val="${id}">
       <span class="map-preview">${mapPreview(id, size, id === 'custom' ? o.customMap : null)}</span>
-      <b>${MAP_INFO[id].icon} ${mapName(id)}</b><small>${mapBlurb(id)}</small></button>`,
+      <b>${art(MAP_ART[id])} ${mapName(id)}</b><small>${mapBlurb(id)}</small></button>`,
   ).join('');
 
   let mapDetail: string;
@@ -116,7 +116,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
     ];
     mapDetail = `<div class="field custom-pick"><span>${t('Map')}</span>
         ${options.length ? `<select data-rule="customMap" aria-label="${t('Custom map')}">${options.join('')}</select>` : `<span class="muted">${t('None drawn yet')}</span>`}
-        <button type="button" data-action="edit-map" ${current ? '' : 'class="primary"'}>${current ? `✏️ ${t('Edit')}` : `✏️ ${t('Draw a map')}`}</button>
+        <button type="button" data-action="edit-map" ${current ? '' : 'class="primary"'}>${current ? `${art('pencil')} ${t('Edit')}` : `${art('pencil')} ${t('Draw a map')}`}</button>
         ${current ? `<button type="button" data-action="new-map">${t('New')}</button>` : ''}</div>
       ${problemHtml}`;
   } else {
@@ -161,7 +161,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       <div class="map-cards">${maps}</div>
       ${mapDetail}
       <div class="mode-toggles">
-        ${toggle('rushMode', `⚡ ${t('Rush mode')}`, t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
+        ${toggle('rushMode', `${art('rush')} ${t('Rush mode')}`, t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
         ${toggle('raiders', `${art('guard')} ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards and crowns; guards defend your cities from a raider fleet'))}
       </div>
       ${slider('targetVp', t('Victory points to win'), VP_RANGE)}

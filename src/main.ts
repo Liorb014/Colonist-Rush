@@ -2,7 +2,7 @@ import './style.css';
 import { Game, GameError } from './game/game';
 import type { PlayerSetup } from './game/types';
 import { BOT_NAMES, MAX_SEATS, PALETTE, tooClose } from './net/protocol';
-import { ensureArt } from './ui/art';
+import { art, ensureArt } from './ui/art';
 import { sound } from './ui/audio';
 import { GameView } from './ui/game-view';
 import { esc } from './ui/html';
@@ -38,7 +38,7 @@ const cornerHtml = () => {
       <button type="button" data-lang="en" class="${l === 'en' ? 'sel' : ''}">EN</button>
       <button type="button" data-lang="he" class="${l === 'he' ? 'sel' : ''}">עב</button>
     </div>
-    <button type="button" class="icon-btn" data-act="settings" title="${t('Settings')}" aria-label="${t('Settings')}">⚙️</button>
+    <button type="button" class="icon-btn" data-act="settings" title="${t('Settings')}" aria-label="${t('Settings')}">${art('gear')}</button>
   </div>`;
 };
 
@@ -60,7 +60,7 @@ function showStart(error?: string): void {
           ${
             error
               ? `<div class="net-banner">${errHtml(error)}
-                  <button type="button" class="small" data-act="offline">🤖 ${t('Play offline against bots')}</button></div>`
+                  <button type="button" class="small" data-act="offline">${art('bot')} ${t('Play offline against bots')}</button></div>`
               : ''
           }
           <div class="name-chip" style="--pc:${p.color}">
@@ -71,16 +71,16 @@ function showStart(error?: string): void {
                    <button type="button" class="primary small" data-act="save-name">${t('Save')}</button>`
                 : `<span class="avatar">${esc(playerName().slice(0, 1).toUpperCase())}</span>
                    <span class="chip-label"><small>${t('Playing as')}</small><b>${esc(playerName())}</b></span>
-                   <button type="button" class="ghost small" data-act="edit-name" title="${t('Change your name')}">✏️ ${t('Change')}</button>`
+                   <button type="button" class="ghost small" data-act="edit-name" title="${t('Change your name')}">${art('pencil')} ${t('Change')}</button>`
             }
           </div>
           <div class="choice-cards">
             <button type="button" class="choice-card create ${roomInUrl ? '' : 'main'}" data-act="create">
-              <span class="choice-icon">🏝️</span><b>${t('Create a room')}</b>
+              <span class="choice-icon">${art('island')}</span><b>${t('Create a room')}</b>
               <small>${t('Choose the map and rules, then invite friends or add bots.')}</small>
             </button>
             <div class="choice-card join ${roomInUrl ? 'main' : ''}">
-              <span class="choice-icon">🔑</span><b>${t('Join a room')}</b>
+              <span class="choice-icon">${art('key')}</span><b>${t('Join a room')}</b>
               <small>${t('Enter the 4-letter code a friend sent you.')}</small>
               <div class="join-row">
                 <input id="code" maxlength="4" placeholder="${t('CODE')}" value="${esc(code)}" aria-label="${t('Room code')}" autocomplete="off" />
@@ -184,7 +184,7 @@ function showOffline(): void {
         ${cornerHtml()}
         <div class="start-card wide">
           <div class="start-logo small">COLONIST <span>RUSH</span></div>
-          <p class="tagline">🤖 ${t('Offline game against bots. Nothing leaves this browser.')}</p>
+          <p class="tagline">${art('bot')} ${t('Offline game against bots. Nothing leaves this browser.')}</p>
           <div class="start-cols">
             <div class="start-col">
               <div class="field"><span>${t('Opponents')}</span>

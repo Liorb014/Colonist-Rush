@@ -612,7 +612,7 @@ export class GameView {
       : `<div class="rob-card unknown"><span class="icon">${art('hand')}</span></div>`;
     const el = this.el.rob;
     el.style.setProperty('--pc', thief?.color ?? '#e05a5a');
-    el.innerHTML = `${card}<div class="rob-text"><span class="rob-title">🥷 ${tHtml('{name} robbed you!', { name: who })}</span>
+    el.innerHTML = `${card}<div class="rob-text"><span class="rob-title">${art('thief')} ${tHtml('{name} robbed you!', { name: who })}</span>
       <small>${res ? tHtml('You lost {card}', { card: `${icon(res)} ${resName(res)}` }) : t('You lost a card')}</small></div>`;
     el.hidden = false;
     el.classList.remove('show');
@@ -1065,7 +1065,7 @@ export class GameView {
       return t('Waiting for {names} to discard…', { names: waiting.join(', ') });
     }
     if (!this.myTurn) {
-      if (this.mode) return `⚡ ${this.modePrompt()}`;
+      if (this.mode) return `${art('rush')} ${this.modePrompt()}`;
       const doing: Record<string, string> = {
         setup: '{name} is choosing a spot…',
         roll: '{name} is about to roll…',
@@ -1074,7 +1074,7 @@ export class GameView {
         main: '{name} is taking their turn…',
         trailblazer: '{name} is placing free roads…',
       };
-      const rush = this.canBuild ? ` <small class="rush-note">${t('⚡ Rush: build, buy, trade and play cards any time.')}</small>` : '';
+      const rush = this.canBuild ? ` <small class="rush-note">${art('rush')} ${t('Rush: build, buy, trade and play cards any time.')}</small>` : '';
       return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
     }
     switch (g.phase) {
@@ -1091,7 +1091,10 @@ export class GameView {
       case 'storm': {
         if (g.chasing) return t('Your guard chases the Storm: pick a new land tile for it.');
         const sea = g.maelstromSpots().length > 0;
-        const base = sea ? t('Steer the Storm: click a land tile to block it, or a sea tile to stir up the 🌀 Maelstrom.') : t('Steer the Storm: click a land tile to block it.');
+        // One span keeps the sentence and its drawing together in the prompt's flex row.
+        const base = sea
+          ? `<span>${tHtml('Steer the Storm: click a land tile to block it, or a sea tile to stir up the {icon} Maelstrom.', { icon: art('maelstrom') })}</span>`
+          : t('Steer the Storm: click a land tile to block it.');
         const gentle = g.rules.gentleStorm ? ` <small>${t('Gentle Storm: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>` : '';
         return base + gentle;
       }
@@ -1156,7 +1159,7 @@ export class GameView {
       for (const c of fresh) {
         if (c.name === myName) continue;
         this.unreadChat++;
-        this.toast(`💬 <b>${esc(c.name)}</b>: ${esc(c.text)}`, 'info');
+        this.toast(`${art('chat')} <b>${esc(c.name)}</b>: ${esc(c.text)}`, 'info');
       }
       setHtml(this.el.topActions, this.renderTopActions());
     }
@@ -1171,7 +1174,7 @@ export class GameView {
     if (g.board.map === 'custom') {
       // Online games leave the drawing out of the game state; the room still has its name.
       const name = g.rules.customMap?.name ?? this.session.online?.room().options.customMap?.name ?? t('Custom map');
-      return `✏️ ${esc(name)}`;
+      return `${art('pencil')} ${esc(name)}`;
     }
     return `${mapName(g.board.map)} · ${sizeName(g.board.size)}`;
   }
@@ -1182,9 +1185,9 @@ export class GameView {
     return `
       <div class="turn">${turn}<span class="turn-goal"> · ${t('First to {n} VP', { n: g.targetVp })}</span></div>
       <span class="map-chip">${this.mapLabel()}</span>
-      ${g.rules.rushMode ? `<span class="map-chip rush" title="${t('Rush mode: dice roll by themselves; everyone builds, trades and plays cards any time')}">⚡<span class="chip-text"> ${t('Rush')}</span></span>` : ''}
+      ${g.rules.rushMode ? `<span class="map-chip rush" title="${t('Rush mode: dice roll by themselves; everyone builds, trades and plays cards any time')}">${art('rush')}<span class="chip-text"> ${t('Rush')}</span></span>` : ''}
       ${g.rules.raiders ? this.renderRaid() : ''}
-      ${g.phase === 'discard' ? '' : '<span class="turn-timer" hidden></span>'}`;
+      ${g.phase === 'discard' ? '' : `<span class="turn-timer" hidden>${art('timer')} <span class="tt-left"></span></span>`}`;
   }
 
   private renderRaid(): string {
@@ -1194,8 +1197,8 @@ export class GameView {
     const steps = Array.from({ length: RAID.track }, (_, i) => `<span class="raid-step ${i < g.raidTrack ? 'on' : ''}"></span>`).join('');
     const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready guards.');
     return `<div class="raid-track ${defense >= strength ? 'safe' : 'danger'}" title="${title}">
-      <span class="raid-steps">${steps}<span class="raid-ship" style="--pos:${g.raidTrack / RAID.track}">🏴‍☠️</span><span class="raid-isle">🏝️</span></span>
-      <span class="raid-vs">⚔️ ${strength} <small>vs</small> ${art('guard')} ${defense}</span></div>`;
+      <span class="raid-steps">${steps}<span class="raid-ship" style="--pos:${g.raidTrack / RAID.track}">${art('raiders')}</span><span class="raid-isle">${art('island')}</span></span>
+      <span class="raid-vs">${art('raiders')} ${strength} <small>vs</small> ${art('guard')} ${defense}</span></div>`;
   }
 
   private renderDice(): string {
@@ -1207,7 +1210,7 @@ export class GameView {
     const rolling = Date.now() < this.diceAnimUntil ? ' rolling' : '';
     const hall = g.eventHall;
     let event = '';
-    if (g.rules.raiders && g.eventShip) event = `<span class="event-die ship" title="${t('The raider fleet moves closer')}">🏴‍☠️</span>`;
+    if (g.rules.raiders && g.eventShip) event = `<span class="event-die ship" title="${t('The raider fleet moves closer')}">${art('raiders')}</span>`;
     else if (g.rules.raiders && g.eventShip === false && hall) {
       const title = t('{hall}: every player with this hall at level {n} or higher draws a hall card', { hall: hallName(hall), n: Math.max(1, b - 1) });
       event = `<span class="event-die hall" style="--hc:${HALL_INFO[hall].color}" title="${title}">${art(hall)}</span>`;
@@ -1218,8 +1221,8 @@ export class GameView {
 
   private renderTopActions(): string {
     const online = this.session.online;
-    const common = `<button class="ghost icon-btn" data-action="rules" title="${t('Rules')}">📖</button>
-      <button class="ghost icon-btn" data-action="settings" title="${t('Settings')}">⚙️</button>`;
+    const common = `<button class="ghost icon-btn" data-action="rules" title="${t('Rules')}">${art('book')}</button>
+      <button class="ghost icon-btn" data-action="settings" title="${t('Settings')}">${art('gear')}</button>`;
     const menu = `<button class="ghost icon-btn menu-btn ${this.sheetOpen ? 'sel' : ''}" data-action="sheet" title="${t('Players, log and chat')}" aria-label="${t('Players, log and chat')}">☰${
       this.unreadChat ? `<span class="unread">${this.unreadChat}</span>` : ''
     }</button>`;
@@ -1229,7 +1232,7 @@ export class GameView {
          ${common}
          <button class="ghost wide-only" data-action="leave">${t('Leave')}</button>
          ${menu}`
-      : `<button class="ghost wide-only" data-action="speed" title="${t('Bot speed')}">🤖 ${this.session.speed?.value() ?? 1}×</button>
+      : `<button class="ghost wide-only" data-action="speed" title="${t('Bot speed')}">${art('bot')} ${this.session.speed?.value() ?? 1}×</button>
          ${common}
          <button class="ghost wide-only" data-action="new-game">${t('New game')}</button>
          ${menu}`;
@@ -1241,7 +1244,7 @@ export class GameView {
     const items = online
       ? `<span class="room-chip" title="${t('Room code')}">${esc(online.room().code)}</span>
          <button class="ghost small" data-action="leave">${t('Leave')}</button>`
-      : `<button class="ghost small" data-action="speed" title="${t('Bot speed')}">🤖 ${this.session.speed?.value() ?? 1}×</button>
+      : `<button class="ghost small" data-action="speed" title="${t('Bot speed')}">${art('bot')} ${this.session.speed?.value() ?? 1}×</button>
          <button class="ghost small" data-action="new-game">${t('New game')}</button>`;
     return `<span class="map-chip">${this.mapLabel()}</span>${items}
       <button class="ghost icon-btn sheet-close" data-action="sheet-close" aria-label="${t('Close')}">✕</button>`;
@@ -1284,7 +1287,7 @@ export class GameView {
       el.hidden = deadline === null || this.g.phase === 'over';
       if (deadline === null) continue;
       const left = deadline - Date.now();
-      el.textContent = `⏱ ${clock(left)}`;
+      (el.querySelector('.tt-left') ?? el).textContent = clock(left);
       el.classList.toggle('low', left <= 15_000);
     }
   }
@@ -1442,7 +1445,7 @@ export class GameView {
               ${HALLS.map((h) => `<span class="nowrap" title="${hallName(h)}">${art(h)} ${p.halls[h]}</span>`).join('')}
               <span class="sep"></span>
               ${goodsLine(p.goods)}
-              <span title="${t('Hall cards')}">🃏 ${hallCardTotal(p)}</span>
+              <span title="${t('Hall cards')}">${art('hallcard')} ${hallCardTotal(p)}</span>
             </div>`
           : '';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
@@ -1458,7 +1461,7 @@ export class GameView {
               <span title="${t('Development cards')}">${art('card')} ${cardTotal(p)}</span>
               <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">${art('road')} ${p.longestRoad}</span>
               <span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>
-              ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">🏝️ ${p.landfalls.length}</span>` : ''}
+              ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">${art('island')} ${p.landfalls.length}</span>` : ''}
               ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">${art('guard')} ${g.defenseOf(p.id)}</span>` : ''}
             </div>
             ${halls}
@@ -1586,7 +1589,7 @@ export class GameView {
       else if (g.cityCount(this.meId) === 0) why = t('Raising a hall needs a city.');
       else if (me.goods[good] < cost) why = t('You need {n} {good}.', { n: cost, good: goodName(good) });
       raise = `<button class="primary small hall-raise" data-action="raise-hall" data-arg="${h}" ${canRaise ? '' : `disabled title="${why}"`}>
-        ⬆ ${t('Level {n}', { n: cost })} <span class="cost-goods">${art(good).repeat(cost)}</span></button>`;
+        ${art('up')} ${t('Level {n}', { n: cost })} <span class="cost-goods">${art(good).repeat(cost)}</span></button>`;
     }
     const unlocked = level >= HALL.ability;
     const holder = g.crowns[h];
@@ -1632,7 +1635,7 @@ export class GameView {
       )
       .join('');
     return this.wrapModal(`
-      <h2>⛈️ ${t('The Storm hits!')}</h2>
+      <h2>${art('storm')} ${t('The Storm hits!')}</h2>
       <p>${t('You hold more cards than your discard limit ({limit}). Discard {n} ({picked}/{n} chosen).', { limit: this.g.discardLimitFor(this.meId), n: need, picked })}</p>
       ${rows}
       <div class="modal-actions"><button class="primary" data-action="discard-confirm" ${picked === need ? '' : 'disabled'}>${t('Discard')}</button></div>`);
@@ -1644,7 +1647,7 @@ export class GameView {
     const picked = resCount(this.goldSel);
     // Picks come from a gold tile, the Lore Hall, or a hall card.
     const from = this.me.pickFrom ?? 'gold';
-    const title = from === 'gold' ? `🪙 ${t('Gold!')}` : from === 'lore' ? `${art('lore')} ${hallName('lore')}` : `🃏 ${t('Your pick')}`;
+    const title = from === 'gold' ? `${art('gold')} ${t('Gold!')}` : from === 'lore' ? `${art('lore')} ${hallName('lore')}` : `${art('hand')} ${t('Your pick')}`;
     if (due === 0) {
       const why = from === 'gold' ? t('You struck gold, but the bank has nothing left to pay you with.') : t('The bank has nothing left to pay you with.');
       return this.wrapModal(`
@@ -1672,7 +1675,7 @@ export class GameView {
     ).join('');
     return this.wrapModal(
       `
-      <h2>🪙 ${t('Gold!')}</h2>
+      <h2>${art('gold')} ${t('Gold!')}</h2>
       <p>${tn('Your gold vein pays {n} resource of your choice ({picked}/{n} chosen).', 'Your gold vein pays {n} resources of your choice ({picked}/{n} chosen).', due, { picked })}</p>
       ${rows}
       <div class="modal-actions"><button class="primary" data-action="gold-confirm" ${picked === due ? '' : 'disabled'}>${t('Take them')}</button></div>`,
@@ -1691,7 +1694,7 @@ export class GameView {
       .join('');
     const sea = g.raider === 'maelstrom';
     return this.wrapModal(
-      `<h2>${sea ? `🏴‍☠️ ${t('Raid a ship')}` : `🗿 ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
+      `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('statue')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
     );
   }
 
@@ -1699,7 +1702,7 @@ export class GameView {
     const tab = this.tradeTab;
     const tabs = `<div class="tabs">
       <button class="${tab === 'players' ? 'sel' : ''}" data-action="trade-tab" data-arg="players">${art('trade')} ${t('Players')}</button>
-      <button class="${tab === 'bank' ? 'sel' : ''}" data-action="trade-tab" data-arg="bank">🏦 ${t('Bank & harbors')}</button></div>`;
+      <button class="${tab === 'bank' ? 'sel' : ''}" data-action="trade-tab" data-arg="bank">${art('bank')} ${t('Bank & harbors')}</button></div>`;
     return this.wrapModal(
       `<div class="modal-head"><h2>${t('Trade')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
       ${tabs}
@@ -1761,7 +1764,7 @@ export class GameView {
       ${note ? `<p class="hint">${note}</p>` : ''}
       <div class="modal-actions">
         <button data-action="trade-clear" ${resCount(d.give) + resCount(d.get) ? '' : 'disabled'}>${t('Clear')}</button>
-        <button class="primary" data-action="offer" ${ready && canOffer ? '' : 'disabled'}>📣 ${t('Offer to everyone')}</button>
+        <button class="primary" data-action="offer" ${ready && canOffer ? '' : 'disabled'}>${art('trade')} ${t('Offer to everyone')}</button>
       </div>`;
   }
 
@@ -1806,7 +1809,7 @@ export class GameView {
       <div class="trade-row"><h4>${t('Give')}</h4><div class="bank-cards">${give}</div></div>
       <div class="trade-row"><h4>${t('Get')}</h4><div class="bank-cards">${get}</div></div>
       <div class="bank-summary">${summary}</div>
-      <div class="modal-actions"><button class="primary" data-action="bank-confirm" ${d.bankGive && d.bankGet && max > 0 ? '' : 'disabled'}>🏦 ${t('Trade with the bank')}</button></div>`;
+      <div class="modal-actions"><button class="primary" data-action="bank-confirm" ${d.bankGive && d.bankGet && max > 0 ? '' : 'disabled'}>${art('bank')} ${t('Trade with the bank')}</button></div>`;
   }
 
   private modalWindfall(): string {
@@ -1843,7 +1846,7 @@ export class GameView {
     const timer = (this.session.online?.room().options.turnTimer ?? this.session.turnTimer ?? 0) > 0;
     const chips = [
       this.mapLabel(),
-      r.rushMode ? `⚡ ${t('Rush mode')}` : '',
+      r.rushMode ? `${art('rush')} ${t('Rush mode')}` : '',
       r.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
       t('{n} VP to win', { n: r.targetVp }),
       t('Discard limit: {n}', { n: r.discardLimit }),
@@ -1852,7 +1855,7 @@ export class GameView {
       r.luckyDoubles ? t('Lucky doubles') : '',
       r.bankCards ? t('Bank: {n} of each', { n: r.bankCards }) : '',
       r.devDeck ? t('{n} development cards', { n: CARD_TYPES.reduce((n, c) => n + r.devDeck![c], 0) }) : '',
-      timer ? `⏱ ${t('Timed turns')}` : '',
+      timer ? `${art('timer')} ${t('Timed turns')}` : '',
     ].filter(Boolean);
     const li = (title: string, body: string) => `<li><b>${title}</b> ${body}</li>`;
     const row = (kind: BuildKind, name: string, note: string) => `<tr><td>${name}</td><td>${costChips(kind)}</td><td>${note}</td></tr>`;
@@ -1862,7 +1865,7 @@ export class GameView {
       <p>${r.rushMode ? t('Every match is a freshly grown island. First to {n} victory points wins the moment they reach it.', { n: r.targetVp }) : t('Every match is a freshly grown island. First to {n} victory points on their own turn wins.', { n: r.targetVp })}</p>
       <div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
       <ul class="rules-list">
-        ${r.rushMode ? li(`⚡ ${t('Rush mode:')}`, t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.')) : ''}
+        ${r.rushMode ? li(`${art('rush')} ${t('Rush mode:')}`, t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.')) : ''}
         ${
           r.raiders
             ? li(t('Setup:'), t('each player places a settlement and a road, then a city and a road in reverse order. Your city pays out at once.'))
@@ -1871,9 +1874,9 @@ export class GameView {
         ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching settlement (1) and city (2).'))}
         ${r.luckyDoubles ? li(t('Lucky doubles:'), t('roll doubles and every producing tile pays out twice.')) : ''}
         ${li(t('A 7 brings the Storm:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Storm statue to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
-        ${sea ? li(`🏴‍☠️ ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
+        ${sea ? li(`${art('maelstrom')} ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
         ${r.gentleStorm ? li(t('Gentle Storm:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
-        ${gold ? li(`🪙 ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
+        ${gold ? li(`${art('gold')} ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
@@ -1928,13 +1931,13 @@ export class GameView {
     const winner = g.players[g.winner!];
     const online = this.session.online;
     const tab = this.overTab;
-    const title = winner.id === this.meId ? `🏆 ${t('Victory!')}` : `👑 ${t('{name} wins', { name: winner.name })}`;
+    const title = winner.id === this.meId ? `${art('landmark')} ${t('Victory!')}` : `${art('crown')} ${t('{name} wins', { name: winner.name })}`;
     let buttons = `<button data-action="view-board">${t('View board')}</button>`;
     if (!online) buttons += `<button class="primary" data-action="new-game">${t('New game')}</button>`;
     else if (online.room().host === online.room().you) buttons += `<button class="primary" data-action="lobby">${t('Back to lobby')}</button>`;
     else buttons += `<span class="muted">${t('Waiting for the host to start another round…')}</span><button data-action="leave">${t('Leave')}</button>`;
     const tabs = (['score', 'stats', 'dice'] as const)
-      .map((id) => `<button class="${tab === id ? 'sel' : ''}" data-action="over-tab" data-arg="${id}">${{ score: `🏅 ${t('Score')}`, stats: `📊 ${t('Statistics')}`, dice: `${art('dice')} ${t('Dice')}` }[id]}</button>`)
+      .map((id) => `<button class="${tab === id ? 'sel' : ''}" data-action="over-tab" data-arg="${id}">${{ score: `${art('honor')} ${t('Score')}`, stats: `${art('stats')} ${t('Statistics')}`, dice: `${art('dice')} ${t('Dice')}` }[id]}</button>`)
       .join('');
     const body = tab === 'score' ? this.overScore() : tab === 'stats' ? this.overStats() : this.overDice();
     return this.wrapModal(
@@ -1956,10 +1959,10 @@ export class GameView {
     const cols: Array<{ key: keyof ReturnType<typeof g.vpBreakdown>; head: string; title: string; show: boolean }> = [
       { key: 'outposts', head: art('outpost'), title: t('Settlements'), show: true },
       { key: 'strongholds', head: art('stronghold'), title: t('Cities'), show: true },
-      { key: 'landmarks', head: '🗿', title: t('VP cards'), show: true },
+      { key: 'landmarks', head: art('landmark'), title: t('VP cards'), show: true },
       { key: 'longestRoad', head: art('road'), title: t('Longest Road'), show: true },
       { key: 'warden', head: art('scout'), title: t('Warden'), show: true },
-      { key: 'landfalls', head: '🏝️', title: t('Landfalls'), show: g.board.seafaring },
+      { key: 'landfalls', head: art('island'), title: t('Landfalls'), show: g.board.seafaring },
       { key: 'defender', head: art('guard'), title: t('Defender'), show: g.rules.raiders },
       { key: 'crowns', head: art('crown'), title: t('Crowns'), show: g.rules.raiders },
       { key: 'honors', head: art('honor'), title: t('Honors'), show: g.rules.raiders },
@@ -1971,7 +1974,7 @@ export class GameView {
         const b = g.vpBreakdown(p.id);
         const cells = shown.map((c) => `<td class="${b[c.key] ? '' : 'zero'}">${b[c.key]}</td>`).join('');
         return `<tr class="${p.id === g.winner ? 'winner' : ''}" style="--pc:${p.color}">
-          <td class="rank">${p.id === g.winner ? '👑' : i + 1}</td>
+          <td class="rank">${p.id === g.winner ? art('crown') : i + 1}</td>
           <td class="who"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>${esc(p.name)}${p.id === this.meId ? ` <em>${t('(you)')}</em>` : ''}</td>
           ${cells}<td class="total">${b.total}</td></tr>`;
       })
@@ -1990,14 +1993,14 @@ export class GameView {
       [`${art('dice')} ${t('Dice rolls (7s)')}`, (p) => `${s(p).rolls} <small>(${s(p).sevens})</small>`],
       [`${art('hand')} ${t('Cards from dice')}`, (p) => `<b>${sum(s(p).produced)}</b>`],
       [t('…by resource'), (p) => `<span class="res-line">${bundle(s(p).produced)}</span>`],
-      [`🎁 ${t('Other cards gained')}`, (p) => String(s(p).received)],
-      [`🗡️ ${t('Cards stolen')}`, (p) => String(s(p).stolen)],
-      [`💀 ${t('Cards lost to robbers')}`, (p) => String(s(p).lost)],
-      [`⛈️ ${t('Cards discarded')}`, (p) => String(s(p).discarded)],
-      [`🏦 ${t('Bank trades')}`, (p) => String(s(p).bankTrades)],
+      [`${art('gift')} ${t('Other cards gained')}`, (p) => String(s(p).received)],
+      [`${art('dagger')} ${t('Cards stolen')}`, (p) => String(s(p).stolen)],
+      [`${art('skull')} ${t('Cards lost to robbers')}`, (p) => String(s(p).lost)],
+      [`${art('storm')} ${t('Cards discarded')}`, (p) => String(s(p).discarded)],
+      [`${art('bank')} ${t('Bank trades')}`, (p) => String(s(p).bankTrades)],
       [`${art('trade')} ${t('Player trades')}`, (p) => String(s(p).playerTrades)],
       [`${art('card')} ${t('Dev cards bought')}`, (p) => String(s(p).cardsBought)],
-      [`🃏 ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
+      [`${art('cardplay')} ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
       [`${art('road')} ${t('Roads built')}`, (p) => String(s(p).built.road)],
       ...(g.board.seafaring ? [[`${art('ship')} ${t('Ships built')}`, (p: (typeof players)[number]) => String(s(p).built.ship)] as [string, (p: (typeof players)[number]) => string]] : []),
       [`${art('outpost')} ${t('Settlements built')}`, (p) => String(s(p).built.outpost)],
@@ -2005,7 +2008,7 @@ export class GameView {
       ...(g.rules.raiders
         ? ([
             [`${art('guard')} ${t('Guards recruited')}`, (p) => String(s(p).built.guard)],
-            [`📦 ${t('Goods made')}`, (p) => String(s(p).goods ?? 0)],
+            [`${art('crate')} ${t('Goods made')}`, (p) => String(s(p).goods ?? 0)],
             [`${art('halls')} ${t('Hall levels')}`, (p) => String(HALLS.reduce((n, h) => n + p.halls[h], 0))],
           ] as Array<[string, (p: (typeof players)[number]) => string]>)
         : []),

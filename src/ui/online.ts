@@ -2,6 +2,7 @@ import { Game } from '../game/game';
 import type { Action, Board, Snapshot } from '../game/types';
 import { NetClient } from '../net/client';
 import { MAX_SEATS, cleanColor, tooClose, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
+import { art } from './art';
 import { sound } from './audio';
 import { GameView } from './game-view';
 import { esc, showToast } from './html';
@@ -135,7 +136,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
       ${
         slow
           ? `<p class="hint">${t('The server is taking a while. It may be waking up, or it may be out of reach.')}</p>
-             ${start.offline ? `<button class="primary" data-action="offline">🤖 ${t('Play offline against bots')}</button>` : ''}`
+             ${start.offline ? `<button class="primary" data-action="offline">${art('bot')} ${t('Play offline against bots')}</button>` : ''}`
           : ''
       }
       <button class="ghost" data-action="cancel">${t('Cancel')}</button></div></div>`;
@@ -383,8 +384,8 @@ class LobbyView {
       .map((s, i) => {
         const tags = [
           i === room.you ? `<em>${t('(you)')}</em>` : '',
-          i === room.host ? `<span class="tag host">👑 ${t('host')}</span>` : '',
-          s.kind === 'bot' ? `<span class="tag">🤖 ${t('bot')}</span>` : '',
+          i === room.host ? `<span class="tag host">${art('crown')} ${t('host')}</span>` : '',
+          s.kind === 'bot' ? `<span class="tag">${art('bot')} ${t('bot')}</span>` : '',
           s.kind === 'human' && !s.connected ? `<span class="tag warn">${t('offline')}</span>` : '',
         ].join(' ');
         const remove = isHost && s.kind === 'bot' ? `<button class="ghost small" data-action="remove" data-arg="${i}" title="${t('Remove bot')}">✕</button>` : '';
@@ -408,12 +409,12 @@ class LobbyView {
           ${this.connected ? '' : `<div class="net-banner">${t('Connection lost. Reconnecting…')}</div>`}
           <div class="start-cols"><div class="start-col">
           <div class="room-code"><span class="muted">${t('Room')}</span> <b>${esc(room.code)}</b></div>
-          <div class="share"><input readonly data-link="main" value="${esc(this.link)}" /><button data-action="copy" data-arg="main">📋 ${t('Copy link')}</button>
-            ${'share' in navigator ? `<button data-action="share" title="${t('Share')}">📤</button>` : ''}</div>
+          <div class="share"><input readonly data-link="main" value="${esc(this.link)}" /><button data-action="copy" data-arg="main">${art('copy')} ${t('Copy link')}</button>
+            ${'share' in navigator ? `<button data-action="share" title="${t('Share')}">${art('share')}</button>` : ''}</div>
           ${lan ? `<p class="muted">${t('Friends on your Wi-Fi can use:')}</p>${lan}` : ''}
           <h3>${t('Players')} (${room.seats.length}/${MAX_SEATS})</h3>
           <ul class="seats">${seats}${empty}</ul>
-          ${isHost && room.seats.length < MAX_SEATS ? `<button data-action="add-bot">🤖 ${t('+ Add a bot')}</button>` : ''}
+          ${isHost && room.seats.length < MAX_SEATS ? `<button data-action="add-bot">${art('bot')} ${t('+ Add a bot')}</button>` : ''}
           <div class="you-box">
             <label class="field"><span>${t('Your name')}</span><input data-name maxlength="16" value="${esc(me?.name ?? '')}" /></label>
             <div class="field"><span>${t('Your color')}</span>${colorPickerHtml(me?.color ?? '#ffffff', 'data-color', (c) => c !== me?.color && tooClose(c, others))}</div>
