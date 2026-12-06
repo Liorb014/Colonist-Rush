@@ -1,6 +1,28 @@
 import { describeRes, logTextEn } from '../game/log-text';
 import { MAP_INFO, SIZE_INFO } from '../game/maps';
-import { CARD_INFO, RESOURCE_INFO, TERRAIN_INFO, type CardType, type LogEntry, type LogParams, type MapId, type MapSize, type Resource, type ResourceMap, type Terrain } from '../game/types';
+import {
+  CARD_INFO,
+  GOODS,
+  GOOD_INFO,
+  HALLS,
+  HALL_CARDS,
+  HALL_CARD_INFO,
+  HALL_INFO,
+  RESOURCE_INFO,
+  TERRAIN_INFO,
+  type CardType,
+  type Good,
+  type Hall,
+  type HallCard,
+  type LogEntry,
+  type LogParams,
+  type MapId,
+  type MapSize,
+  type Resource,
+  type ResourceMap,
+  type Terrain,
+} from '../game/types';
+import { art, type ArtId } from './art';
 import { esc } from './html';
 import { ERR_HE, ERR_HE_PATTERNS, HE, LOG_HE } from './i18n-he';
 import { prefs, savePrefs, type Lang } from './prefs';
@@ -51,6 +73,11 @@ export const resName = (r: Resource) => t(RESOURCE_INFO[r].label);
 export const terrainName = (x: Terrain) => t(TERRAIN_INFO[x].label);
 export const cardName = (c: CardType) => t(CARD_INFO[c].label);
 export const cardText = (c: CardType) => t(CARD_INFO[c].text);
+export const goodName = (g: Good) => t(GOOD_INFO[g].label);
+export const hallName = (h: Hall) => t(HALL_INFO[h].label);
+export const hallAbility = (h: Hall) => t(HALL_INFO[h].ability);
+export const hallCardName = (c: HallCard) => t(HALL_CARD_INFO[c].label);
+export const hallCardText = (c: HallCard) => t(HALL_CARD_INFO[c].text);
 export const mapName = (m: MapId) => t(MAP_INFO[m].name);
 export const mapBlurb = (m: MapId) => t(MAP_INFO[m].blurb);
 export const sizeName = (s: MapSize) => t(SIZE_INFO[s].name);
@@ -65,10 +92,30 @@ export function logParams(e: LogEntry, viewer: number): LogParams {
 /** A game log line in the player's language, as HTML, as `viewer` may see it. */
 export function logHtml(e: LogEntry, viewer: number): string {
   const p = logParams(e, viewer);
-  if (lang() === 'he' && e.k && LOG_HE[e.k]) return LOG_HE[e.k](p);
-  if (e.secret && e.k && p !== e.p) return esc(logTextEn(e.k, p));
-  return esc(e.text);
+  if (lang() === 'he' && e.k && LOG_HE[e.k]) return withArt(LOG_HE[e.k](p));
+  if (e.secret && e.k && p !== e.p) return withArt(esc(logTextEn(e.k, p)));
+  return withArt(esc(e.text));
 }
+
+/**
+ * Log lines are stored as text, with emoji for goods, halls, hall cards and
+ * crowns; the page shows those as the same drawings as everywhere else.
+ */
+const LOG_ART = new Map<string, ArtId>([
+  ...GOODS.map((g): [string, ArtId] => [GOOD_INFO[g].icon, g]),
+  ...HALLS.map((h): [string, ArtId] => [HALL_INFO[h].icon, h]),
+  ...HALL_CARDS.map((c): [string, ArtId] => [HALL_CARD_INFO[c].icon, c]),
+  ['👑', 'crown'],
+]);
+/** Longest first, so an emoji with its variation selector wins over the bare one. */
+const LOG_ART_RE = new RegExp(
+  [...LOG_ART.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|'),
+  'gu',
+);
+const withArt = (html: string) => html.replace(LOG_ART_RE, (m) => art(LOG_ART.get(m)!));
 
 /** An error from the game or server in the player's language, as HTML. */
 export function errHtml(message: string): string {

@@ -7,10 +7,10 @@ export type ResourceMap = Record<Resource, number>;
 export const emptyRes = (): ResourceMap => ({ timber: 0, clay: 0, fiber: 0, grain: 0, iron: 0 });
 
 export const RESOURCE_INFO: Record<Resource, { label: string; icon: string; color: string }> = {
-  timber: { label: 'Timber', icon: '🌲', color: '#2f7d4a' },
+  timber: { label: 'Tree', icon: '🌲', color: '#2f7d4a' },
   clay: { label: 'Clay', icon: '🧱', color: '#c8643b' },
-  fiber: { label: 'Fiber', icon: '🐑', color: '#8fc45a' },
-  grain: { label: 'Grain', icon: '🌾', color: '#e3b93f' },
+  fiber: { label: 'Sheep', icon: '🐑', color: '#8fc45a' },
+  grain: { label: 'Wheat', icon: '🌾', color: '#e3b93f' },
   iron: { label: 'Iron', icon: '⛏️', color: '#7b8798' },
 };
 
@@ -239,7 +239,10 @@ export interface GameRules {
    * the dice roll by themselves, so a turn is just the Storm and the deals.
    */
   rushMode: boolean;
-  /** Guards & Raiders: guards on the board defend strongholds from a raider fleet. */
+  /**
+   * Guards & Raiders: everyone starts with a city, cities make goods, goods raise
+   * halls that hand out hall cards, and guards defend the cities from a raider fleet.
+   */
   raiders: boolean;
   /** Cards of each resource in the bank at the start; 0 sizes the bank by the players and the target. */
   bankCards: number;
@@ -248,6 +251,9 @@ export interface GameRules {
   /** The hand-drawn map, when `map` is 'custom'. */
   customMap: CustomMap | null;
 }
+
+/** Guards & Raiders plays to more points: halls, crowns and hall cards add to the score. */
+export const RAIDERS_VP = 13;
 
 export const DEFAULT_RULES: GameRules = {
   map: 'heartland',
@@ -304,18 +310,18 @@ export type CardType = (typeof CARD_TYPES)[number];
 
 export const CARD_INFO: Record<CardType, { label: string; icon: string; text: string }> = {
   scout: {
-    label: 'Scout',
+    label: 'Knight',
     icon: '🧭',
-    text: 'Move the Storm (or, on sea maps, the Maelstrom) and steal 1 resource. Most Scouts played (3+) earns the Warden title (+2 VP).',
+    text: 'Move the Storm (or, on sea maps, the Maelstrom) and steal 1 resource. Most Knights played (3+) earns the Warden title (+2 VP).',
   },
-  windfall: { label: 'Windfall', icon: '🎁', text: 'Take any 2 resources from the bank.' },
-  trailblazer: { label: 'Trailblazer', icon: '🛤️', text: 'Build 2 roads (or ships, on sea maps) for free.' },
+  windfall: { label: 'Two Resources', icon: '🎁', text: 'Take any 2 resources from the bank.' },
+  trailblazer: { label: 'Two Roads', icon: '🛤️', text: 'Build 2 roads (or ships, on sea maps) for free.' },
   embargo: {
-    label: 'Embargo',
+    label: 'Monopoly',
     icon: '⚓',
     text: 'Name a resource. Every opponent hands you up to 2 of it.',
   },
-  landmark: { label: 'Landmark', icon: '🗿', text: 'Worth 1 hidden victory point. Counts automatically.' },
+  landmark: { label: 'Victory Point', icon: '🗿', text: 'Worth 1 hidden victory point. Counts automatically.' },
 };
 
 export type BuildingType = 'outpost' | 'stronghold';
@@ -359,6 +365,104 @@ export const RAID = {
   palisadeLimit: 2,
 } as const;
 
+// ------------------------------------------- Guards & Raiders: goods and halls
+
+/** Goods: what cities make on some tiles, spent to raise the halls. */
+export const GOODS = ['cloth', 'steel', 'charts'] as const;
+export type Good = (typeof GOODS)[number];
+export type GoodsMap = Record<Good, number>;
+
+export const emptyGoods = (): GoodsMap => ({ cloth: 0, steel: 0, charts: 0 });
+
+export const GOOD_INFO: Record<Good, { label: string; icon: string; color: string }> = {
+  cloth: { label: 'Sailcloth', icon: '🧵', color: '#d8c39a' },
+  steel: { label: 'Steel', icon: '⚙️', color: '#8d9bb0' },
+  charts: { label: 'Charts', icon: '📜', color: '#c79a5b' },
+};
+
+/** A city on one of these tiles takes 1 resource and 1 good instead of 2 resources. */
+export const GOOD_FROM: Partial<Record<Resource, Good>> = { fiber: 'cloth', iron: 'steel', timber: 'charts' };
+
+/** Anything that trades at the bank: a resource, or (with Guards & Raiders) a good. */
+export type TradeCard = Resource | Good;
+
+export const HALLS = ['harbor', 'watch', 'lore'] as const;
+export type Hall = (typeof HALLS)[number];
+export type HallLevels = Record<Hall, number>;
+
+export const emptyHalls = (): HallLevels => ({ harbor: 0, watch: 0, lore: 0 });
+
+export const HALL_INFO: Record<Hall, { label: string; icon: string; good: Good; color: string; ability: string }> = {
+  harbor: { label: 'Harbor Hall', icon: '⚖️', good: 'cloth', color: '#e3b93f', ability: 'Bank trades cost 3:1 for resources and 2:1 for goods.' },
+  watch: { label: 'Watch Hall', icon: '🗼', good: 'steel', color: '#5b8fd6', ability: 'Your guards can reach rank 3.' },
+  lore: { label: 'Lore Hall', icon: '📚', good: 'charts', color: '#4fb07a', ability: 'A roll that brings you nothing (not a 7) lets you pick 1 resource.' },
+};
+
+/** Hall numbers. Raising a hall to level n costs n goods of its kind. */
+export const HALL = {
+  /** The top level. */
+  max: 5,
+  /** The level that unlocks the hall's ability. */
+  ability: 3,
+  /**
+   * The first player to reach this level takes the hall's crown. The first to
+   * reach the top level takes it from a holder who is still below the top.
+   */
+  crownAt: 4,
+  crownVp: 2,
+  /** Hall cards a player may hold. Victory-point cards are shown at once and don't count. */
+  hand: 4,
+} as const;
+
+/**
+ * The highest red die face that brings a hall's card at this level of the
+ * hall: level n draws on a red 1 to n + 1, level 0 never draws.
+ */
+export const hallDrawTop = (level: number): number => (level > 0 ? Math.min(6, level + 1) : 0);
+
+export const HALL_CARDS = [
+  'caravan',
+  'tribute',
+  'dues',
+  'bazaar',
+  'charter',
+  'rally',
+  'muster',
+  'drill',
+  'signal',
+  'banner',
+  'assay',
+  'harvest',
+  'scholar',
+  'masonry',
+  'observatory',
+] as const;
+export type HallCard = (typeof HALL_CARDS)[number];
+
+/** The corner a hall card is played on, if it needs one. */
+export type HallTarget = 'guardSpot' | 'promote' | 'city' | 'wallSpot';
+
+export const HALL_CARD_INFO: Record<HallCard, { hall: Hall; label: string; icon: string; text: string; count: number; vp?: true; target?: HallTarget }> = {
+  caravan: { hall: 'harbor', label: 'Caravan', icon: '🐫', text: 'Take 1 of each good.', count: 3 },
+  tribute: { hall: 'harbor', label: 'Tribute', icon: '💰', text: 'Every opponent holding more resource cards than you gives you 1 of them at random.', count: 3 },
+  dues: { hall: 'harbor', label: 'Harbor Dues', icon: '🏷️', text: 'Pick 1 resource for each harbor you have settled (at least 1, at most 3).', count: 3 },
+  bazaar: { hall: 'harbor', label: 'Bazaar', icon: '🏺', text: 'Every opponent hands you 1 of the goods they hold most of.', count: 3 },
+  charter: { hall: 'harbor', label: 'Golden Charter', icon: '🏅', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
+  rally: { hall: 'watch', label: 'Rally', icon: '📯', text: 'Ready up to 2 of your guards for free.', count: 3 },
+  muster: { hall: 'watch', label: 'Muster', icon: '🪖', text: 'Recruit a guard for free.', count: 3, target: 'guardSpot' },
+  drill: { hall: 'watch', label: 'Drill', icon: '🎖️', text: 'Promote one of your guards for free.', count: 3, target: 'promote' },
+  signal: { hall: 'watch', label: 'Signal Fire', icon: '🏮', text: 'The raider fleet falls back 2 steps.', count: 3 },
+  banner: { hall: 'watch', label: 'Hero’s Banner', icon: '🚩', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
+  assay: { hall: 'lore', label: 'Assay', icon: '⚗️', text: 'Pick 1 resource for each city you own.', count: 3 },
+  harvest: { hall: 'lore', label: 'Harvest', icon: '🌻', text: 'Pick one of your cities: every tile around it pays you 1 of its resource.', count: 3, target: 'city' },
+  scholar: { hall: 'lore', label: 'Scholar', icon: '🎓', text: 'Draw a development card for free.', count: 3 },
+  masonry: { hall: 'lore', label: 'Masonry', icon: '⚒️', text: 'Build a wall around one of your cities for free.', count: 3, target: 'wallSpot' },
+  observatory: { hall: 'lore', label: 'Observatory', icon: '🔭', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
+};
+
+/** Why a player is owed resources of their choice. */
+export type PickFrom = 'gold' | 'lore' | 'card';
+
 /** What happened in a game, for the table at the end. */
 export interface PlayerStats {
   /** Resource cards paid out by the dice. */
@@ -375,6 +479,8 @@ export interface PlayerStats {
   rolls: number;
   sevens: number;
   built: { road: number; ship: number; outpost: number; stronghold: number; guard: number };
+  /** Guards & Raiders: goods made by cities. */
+  goods: number;
 }
 
 export const emptyStats = (): PlayerStats => ({
@@ -390,6 +496,7 @@ export const emptyStats = (): PlayerStats => ({
   rolls: 0,
   sevens: 0,
   built: { road: 0, ship: 0, outpost: 0, stronghold: 0, guard: 0 },
+  goods: 0,
 });
 
 export interface Player {
@@ -418,12 +525,21 @@ export interface Player {
   homeHexes: number[];
   /** One land tile from each new island this player has settled: each is worth 1 VP. */
   landfalls: number[];
-  /** Resources of their choice this player is owed from gold. Unclaimed ones are picked for them when the turn ends. */
+  /** Resources of their choice this player is owed (from gold, the Lore Hall or a card). Unclaimed ones are picked for them when the turn ends. */
   goldOwed: number;
+  /** What the resources in `goldOwed` come from. */
+  pickFrom?: PickFrom | null;
+  /** Guards & Raiders: goods from cities, the level of each hall, hall cards in hand, and victory-point hall cards shown. */
+  goods: GoodsMap;
+  halls: HallLevels;
+  hallCards: HallCard[];
+  honors: number;
   /** Set only in online snapshots, where an opponent's hand is hidden: how many resource cards they hold. */
   handCount?: number;
   /** Set only in online snapshots, where an opponent's development cards are hidden: how many they hold. */
   cardCount?: number;
+  /** Set only in online snapshots, where an opponent's hall cards are hidden: how many they hold. */
+  hallCardCount?: number;
 }
 
 export type Phase =
@@ -450,7 +566,7 @@ export interface GameOptions extends Partial<GameRules> {
 export type LogKind = 'roll' | 'build' | 'trade' | 'storm' | 'card' | 'info' | 'win' | 'lucky' | 'explore' | 'gold' | 'raid';
 
 /** Values filled into a log line. Resource bundles are shown as icons; keys (card, terrain, res) are translated by the viewer. */
-export type LogParams = Record<string, string | number | Partial<ResourceMap>>;
+export type LogParams = Record<string, string | number | Partial<ResourceMap> | Partial<GoodsMap>>;
 
 export interface LogEntry {
   /** Increases by one with every entry, so viewers can tell which entries are new. */
@@ -483,7 +599,7 @@ export type Action =
   | { type: 'buyCard' }
   | { type: 'takeGold'; resources: Partial<ResourceMap> }
   | { type: 'playCard'; card: CardType; params?: CardParams }
-  | { type: 'bankTrade'; give: Resource; get: Resource }
+  | { type: 'bankTrade'; give: TradeCard; get: TradeCard }
   | { type: 'offerTrade'; give: Partial<ResourceMap>; get: Partial<ResourceMap> }
   | { type: 'respondTrade'; accept: boolean }
   | { type: 'confirmTrade'; with: number }
@@ -493,6 +609,8 @@ export type Action =
   | { type: 'activateGuard'; vertex: number }
   | { type: 'chaseStorm'; vertex: number }
   | { type: 'buildPalisade'; vertex: number }
+  | { type: 'raiseHall'; hall: Hall }
+  | { type: 'playHallCard'; card: HallCard; vertex?: number }
   | { type: 'endTurn' };
 
 export type TradeResponse = 'accept' | 'decline' | null;
@@ -520,6 +638,12 @@ export interface Snapshot {
   /** Guards & Raiders: how close the raider fleet is, and the last event die (true: a ship). */
   raidTrack: number;
   eventShip: boolean | null;
+  /** The hall the last event die showed, when it showed one. */
+  eventHall?: Hall | null;
+  /** Who holds each hall's crown. */
+  crowns?: Record<Hall, number | null>;
+  /** Cards left in each hall deck (the decks themselves stay hidden). */
+  hallDeckCounts?: Record<Hall, number>;
   /** Fog tiles explored so far, in order. */
   revealed: FogReveal[];
   storm: number;

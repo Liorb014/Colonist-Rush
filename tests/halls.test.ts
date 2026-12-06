@@ -1,0 +1,481 @@
+import { describe, expect, it } from 'vitest';
+import { botStep, forceMove } from '../src/game/ai';
+import { Game, GameError, hallCardTotal, hallDeck, resCount } from '../src/game/game';
+import { LOG_EN } from '../src/game/log-text';
+import { GOODS, GOOD_FROM, GOOD_INFO, HALL, HALLS, HALL_CARDS, HALL_CARD_INFO, RESOURCES, emptyGoods, hallDrawTop, type HallCard, type PlayerSetup, type Resource } from '../src/game/types';
+
+const people = (n: number): PlayerSetup[] => Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}`, color: '#fff', isBot: false }));
+const bots = (n: number): PlayerSetup[] => Array.from({ length: n }, (_, i) => ({ name: `Bot ${i + 1}`, color: '#fff', isBot: true }));
+
+/** A Guards & Raiders game past setup, with player 0 on the move after the roll. */
+function raidGame(seed = 4, raiders = true): Game {
+  const game = new Game({ players: people(3), seed, raiders });
+  while (game.phase === 'setup') if (!botStep(game)) forceMove(game, game.current);
+  game.current = 0;
+  game.phase = 'main';
+  game.hasRolled = true;
+  return game;
+}
+
+const produce = (game: Game, sum: number) => (game as unknown as { produce(sum: number, m: number): void }).produce(sum, 1);
+const drawHallCards = (game: Game, hall: 'harbor' | 'watch' | 'lore', red: number) =>
+  (game as unknown as { drawHallCards(h: string, red: number): void }).drawHallCards(hall, red);
+/** Rolls the event die with these two dice; `face` (0-5) picks its face: 0-2 are ships, then the three halls. */
+function rollEventDie(game: Game, dice: [number, number], face: number): void {
+  const g = game as unknown as { rng: () => number; rollEventDie(d: [number, number]): void };
+  const rng = g.rng;
+  g.rng = () => (face + 0.5) / 6;
+  g.rollEventDie(dice);
+  g.rng = rng;
+}
+const cityOf = (game: Game, pid: number) => game.buildings.findIndex((b) => b?.owner === pid && b.type === 'stronghold');
+
+describe('Guards & Raiders setup', () => {
+  it('gives everyone a settlement, then a city that pays out at once', () => {
+    const game = new Game({ players: bots(3), seed: 9, raiders: true });
+    while (game.phase === 'setup') if (!botStep(game)) forceMove(game, game.current);
+    for (const p of game.players) {
+      const mine = game.buildings.filter((b) => b?.owner === p.id);
+      expect(mine.map((b) => b!.type).sort()).toEqual(['outpost', 'stronghold']);
+    }
+    const lines = game.log.filter((e) => e.k === 'setupCity');
+    expect(lines).toHaveLength(3);
+    expect(game.log.some((e) => e.k === 'setupOutpost2')).toBe(false);
+  });
+
+  it('keeps the usual setup without the mode', () => {
+    const game = new Game({ players: bots(3), seed: 9 });
+    while (game.phase === 'setup') if (!botStep(game)) forceMove(game, game.current);
+    expect(game.buildings.filter((b) => b?.type === 'stronghold')).toHaveLength(0);
+    expect(game.log.filter((e) => e.k === 'setupOutpost2')).toHaveLength(3);
+  });
+});
+
+describe('goods', () => {
+  /** Leaves `hex` the only tile showing its number, with just the given buildings on the board. */
+  function lonelyTile(game: Game, terrain: Resource) {
+    const hex = game.board.hexes.find((h) => h.terrain === terrain && h.number && h.id !== game.storm)!;
+    for (const h of game.board.hexes) if (h.id !== hex.id && h.number === hex.number) h.number = null;
+    game.buildings = game.buildings.map(() => null);
+    return hex;
+  }
+
+  it('lets a city on a sheep, iron or tree tile make a good in place of its second resource', () => {
+    for (const [res, good] of Object.entries(GOOD_FROM) as Array<[Resource, (typeof GOODS)[number]]>) {
+      const game = raidGame();
+      const hex = lonelyTile(game, res);
+      game.buildings[hex.vertices[0]] = { owner: 0, type: 'stronghold' };
+      game.buildings[hex.vertices[3]] = { owner: 1, type: 'outpost' };
+      const hand0 = game.players[0].hand[res];
+      const hand1 = game.players[1].hand[res];
+      produce(game, hex.number!);
+      expect(game.players[0].hand[res]).toBe(hand0 + 1);
+      expect(game.players[0].goods[good]).toBe(1);
+      expect(game.stats[0].goods).toBe(1);
+      // Settlements make no goods.
+      expect(game.players[1].hand[res]).toBe(hand1 + 1);
+      expect(game.players[1].goods).toEqual(emptyGoods());
+      const line = game.log.findLast((e) => e.k === 'collects' && e.player === 0)!;
+      expect(line.text).toContain(GOOD_INFO[good].icon);
+    }
+  });
+
+  it('pays a city on clay or wheat two resources, as before', () => {
+    const game = raidGame();
+    const hex = lonelyTile(game, 'clay');
+    game.buildings[hex.vertices[0]] = { owner: 0, type: 'stronghold' };
+    const before = game.players[0].hand.clay;
+    produce(game, hex.number!);
+    expect(game.players[0].hand.clay).toBe(before + 2);
+    expect(game.players[0].goods).toEqual(emptyGoods());
+  });
+
+  it('makes no goods outside the mode', () => {
+    const game = raidGame(4, false);
+    const hex = lonelyTile(game, 'iron');
+    game.buildings[hex.vertices[0]] = { owner: 0, type: 'stronghold' };
+    const before = game.players[0].hand.iron;
+    produce(game, hex.number!);
+    expect(game.players[0].hand.iron).toBe(before + 2);
+    expect(game.players[0].goods).toEqual(emptyGoods());
+  });
+
+  it('trades goods with the bank, and the Harbor Hall improves the rates', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    me.goods.cloth = 6;
+    expect(game.tradeRatio(0, 'cloth')).toBe(4);
+    game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'grain' });
+    expect(me.goods.cloth).toBe(2);
+    expect(game.log.at(-1)!.text).toContain('4 🧵 for 1');
+    // Resources buy goods too.
+    for (const r of RESOURCES) me.hand[r] = 0;
+    me.hand.timber = 4;
+    game.bank.timber -= 4;
+    game.apply(0, { type: 'bankTrade', give: 'timber', get: 'steel' });
+    expect(me.goods.steel).toBe(1);
+    // Harbor Hall level 3: goods 2:1, resources 3:1 at worst.
+    me.halls.harbor = 2;
+    expect(game.tradeRatio(0, 'cloth')).toBe(4);
+    me.halls.harbor = 3;
+    expect(game.tradeRatio(0, 'cloth')).toBe(2);
+    for (const r of RESOURCES) expect(game.tradeRatio(0, r)).toBeLessThanOrEqual(3);
+    game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'charts' });
+    expect(me.goods).toEqual({ cloth: 0, steel: 1, charts: 1 });
+    expect(() => game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'clay' })).toThrow('You need 2 Sailcloth');
+  });
+
+  it('refuses goods in games without the mode', () => {
+    const game = raidGame(4, false);
+    game.players[0].goods.cloth = 4;
+    expect(() => game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'grain' })).toThrow(GameError);
+  });
+});
+
+describe('halls', () => {
+  it('costs 1 to 5 goods a level and crowns the first to level 4', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    const vp = game.publicVp(0);
+    me.goods.cloth = 9;
+    for (let level = 1; level <= 3; level++) game.apply(0, { type: 'raiseHall', hall: 'harbor' });
+    expect(me.halls.harbor).toBe(3);
+    expect(me.goods.cloth).toBe(3);
+    expect(game.crowns.harbor).toBe(null);
+    expect(() => game.apply(0, { type: 'raiseHall', hall: 'harbor' })).toThrow('You need 4 Sailcloth');
+    me.goods.cloth = 4;
+    game.apply(0, { type: 'raiseHall', hall: 'harbor' });
+    expect(me.halls.harbor).toBe(HALL.crownAt);
+    expect(game.crowns.harbor).toBe(0);
+    expect(game.publicVp(0)).toBe(vp + HALL.crownVp);
+    expect(game.vpBreakdown(0).crowns).toBe(HALL.crownVp);
+    expect(game.log.some((e) => e.k === 'crown')).toBe(true);
+    me.goods.cloth = 5;
+    game.apply(0, { type: 'raiseHall', hall: 'harbor' });
+    expect(me.halls.harbor).toBe(HALL.max);
+    expect(game.crowns.harbor).toBe(0);
+    expect(game.publicVp(0)).toBe(vp + HALL.crownVp);
+    expect(() => game.apply(0, { type: 'raiseHall', hall: 'harbor' })).toThrow('That hall is at the top level');
+
+    // A holder at the top keeps the crown.
+    const other = game.players[1];
+    other.halls.harbor = 4;
+    other.goods.cloth = 5;
+    game.current = 1;
+    game.apply(1, { type: 'raiseHall', hall: 'harbor' });
+    expect(other.halls.harbor).toBe(5);
+    expect(game.crowns.harbor).toBe(0);
+  });
+
+  it('lets the first to level 5 take the crown from a holder below it', () => {
+    const game = raidGame();
+    const [me, other] = game.players;
+    me.halls.lore = 3;
+    me.goods.charts = 4;
+    game.apply(0, { type: 'raiseHall', hall: 'lore' });
+    expect(game.crowns.lore).toBe(0);
+    // Reaching level 4 second takes nothing.
+    other.halls.lore = 3;
+    other.goods.charts = 9;
+    game.current = 1;
+    const vp = game.publicVp(1);
+    game.apply(1, { type: 'raiseHall', hall: 'lore' });
+    expect(game.crowns.lore).toBe(0);
+    game.apply(1, { type: 'raiseHall', hall: 'lore' });
+    expect(game.crowns.lore).toBe(1);
+    expect(game.crownsOf(0)).toBe(0);
+    expect(game.publicVp(1)).toBe(vp + HALL.crownVp);
+    const line = game.log.find((e) => e.k === 'crownTake')!;
+    expect(line.player).toBe(1);
+    expect(line.p).toMatchObject({ name: 'P2', from: 'P1', fid: 0, hall: 'lore' });
+    expect(line.text).toContain('from P1');
+  });
+
+  it('needs a city', () => {
+    const game = raidGame();
+    const v = cityOf(game, 0);
+    game.buildings[v] = { owner: 0, type: 'outpost' };
+    game.players[0].goods.steel = 5;
+    expect(() => game.apply(0, { type: 'raiseHall', hall: 'watch' })).toThrow('Raising a hall needs a city');
+    expect(game.canRaiseHall(0, 'watch')).toBe(false);
+  });
+
+  it('is not in games without the mode', () => {
+    const game = raidGame(4, false);
+    game.players[0].goods.charts = 5;
+    expect(() => game.apply(0, { type: 'raiseHall', hall: 'lore' })).toThrow(GameError);
+  });
+
+  it('unlocks rank 3 guards with Watch Hall level 3', () => {
+    const game = raidGame();
+    const spot = game.validGuardSpots(0)[0];
+    game.guards[spot] = { owner: 0, rank: 2, active: false };
+    game.players[0].halls.watch = 2;
+    expect(game.validPromoteSpots(0)).not.toContain(spot);
+    game.players[0].halls.watch = 3;
+    expect(game.validPromoteSpots(0)).toContain(spot);
+    game.players[0].hand.fiber++;
+    game.players[0].hand.iron++;
+    game.apply(0, { type: 'promoteGuard', vertex: spot });
+    expect(game.guards[spot]!.rank).toBe(3);
+  });
+
+  it('lets a Lore Hall at level 3 pay a resource when a roll brings nothing', () => {
+    const game = raidGame();
+    game.buildings = game.buildings.map(() => null);
+    game.buildings[0] = { owner: 1, type: 'stronghold' };
+    game.players[0].halls.lore = 3;
+    game.players[2].halls.lore = 2;
+    produce(game, 8);
+    expect(game.players[0].goldOwed).toBe(1);
+    expect(game.players[0].pickFrom).toBe('lore');
+    expect(game.players[2].goldOwed).toBe(0);
+    expect(game.log.some((e) => e.k === 'lorePick' && e.player === 0)).toBe(true);
+    const take = RESOURCES.find((r) => game.bank[r] > 0)!;
+    game.apply(0, { type: 'takeGold', resources: { [take]: 1 } });
+    expect(game.players[0].goldOwed).toBe(0);
+    expect(game.log.at(-1)!.k).toBe('pickTake');
+  });
+});
+
+describe('hall cards', () => {
+  it('builds each deck from the card counts', () => {
+    for (const h of HALLS) {
+      const deck = hallDeck(h);
+      const kinds = HALL_CARDS.filter((c) => HALL_CARD_INFO[c].hall === h);
+      expect(deck).toHaveLength(kinds.reduce((n, c) => n + HALL_CARD_INFO[c].count, 0));
+      expect(kinds.filter((c) => HALL_CARD_INFO[c].vp)).toHaveLength(1);
+    }
+    const game = raidGame();
+    for (const h of HALLS) expect(game.hallDeckSize(h)).toBe(hallDeck(h).length);
+  });
+
+  it('draws on a red die of 1 to the level + 1', () => {
+    expect([0, 1, 2, 3, 4, 5].map(hallDrawTop)).toEqual([0, 2, 3, 4, 5, 6]);
+  });
+
+  it('goes to everyone whose level reaches the red die, up to four in hand', () => {
+    const game = raidGame();
+    const [a, b, c] = game.players;
+    a.halls.lore = 2;
+    b.halls.lore = 1;
+    c.halls.lore = 3;
+    game.hallDecks.lore = ['masonry', 'scholar', 'assay', 'harvest'];
+    drawHallCards(game, 'lore', 3);
+    expect(a.hallCards).toEqual(['harvest']);
+    expect(b.hallCards).toEqual([]);
+    expect(c.hallCards).toEqual(['assay']);
+    // A full hand draws nothing.
+    c.hallCards = ['caravan', 'rally', 'drill', 'muster'];
+    drawHallCards(game, 'lore', 2);
+    expect(a.hallCards).toEqual(['harvest', 'scholar']);
+    expect(b.hallCards).toEqual(['masonry']);
+    expect(c.hallCards).toHaveLength(HALL.hand);
+    // Only the top level draws on a 6; level 0 never draws.
+    a.hallCards = [];
+    b.hallCards = [];
+    a.halls.watch = 5;
+    b.halls.watch = 4;
+    game.hallDecks.watch = ['rally', 'drill'];
+    drawHallCards(game, 'watch', 6);
+    expect(a.hallCards).toEqual(['drill']);
+    expect(b.hallCards).toEqual([]);
+    const left = game.hallDeckSize('harbor');
+    expect(game.players.every((p) => p.halls.harbor === 0)).toBe(true);
+    drawHallCards(game, 'harbor', 1);
+    expect(game.hallDeckSize('harbor')).toBe(left);
+  });
+
+  it('reads the red die, not the lower one', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    me.halls.lore = 1;
+    game.hallDecks.lore = ['scholar', 'assay'];
+    rollEventDie(game, [1, 5], 5);
+    expect(game.eventHall).toBe('lore');
+    expect(me.hallCards).toEqual([]);
+    rollEventDie(game, [6, 2], 5);
+    expect(me.hallCards).toEqual(['assay']);
+    // Ship faces draw nothing.
+    rollEventDie(game, [1, 1], 0);
+    expect(game.eventShip).toBe(true);
+    expect(me.hallCards).toEqual(['assay']);
+  });
+
+  it('shows victory point cards at once', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    me.halls.watch = 1;
+    game.hallDecks.watch = ['banner'];
+    const vp = game.publicVp(0);
+    drawHallCards(game, 'watch', 1);
+    expect(me.hallCards).toEqual([]);
+    expect(me.honors).toBe(1);
+    expect(game.publicVp(0)).toBe(vp + 1);
+    expect(game.log.at(-1)!.k).toBe('hallHonor');
+  });
+
+  it('tells only the drawer which card it was', () => {
+    const game = raidGame();
+    game.players[0].halls.harbor = 1;
+    game.hallDecks.harbor = ['caravan'];
+    drawHallCards(game, 'harbor', 1);
+    const line = game.log.at(-1)!;
+    expect(line.k).toBe('hallDraw');
+    expect(line.text).not.toMatch(/Caravan/);
+    expect(line.secret).toEqual({ to: [0], p: { card: 'caravan' } });
+    const other = game.snapshot(1);
+    expect(other.players[0].hallCards).toEqual([]);
+    expect(other.players[0].hallCardCount).toBe(1);
+    expect(JSON.stringify(other)).not.toMatch(/caravan/);
+    expect(game.snapshot(0).players[0].hallCards).toEqual(['caravan']);
+    expect(other.hallDeckCounts?.harbor).toBe(0);
+    // A client built from the snapshot knows how many each player holds.
+    const client = Game.fromSnapshot(JSON.parse(JSON.stringify(game.board)), JSON.parse(JSON.stringify(other)));
+    expect(hallCardTotal(client.players[0])).toBe(1);
+    expect(client.hallDeckSize('harbor')).toBe(0);
+  });
+
+  /** Gives player 0 a card and plays it. */
+  function play(game: Game, card: HallCard, vertex?: number): void {
+    game.players[0].hallCards.push(card);
+    game.apply(0, { type: 'playHallCard', card, vertex });
+  }
+
+  it('can only be played by its holder, on their turn, after the roll', () => {
+    const game = raidGame();
+    expect(() => game.apply(0, { type: 'playHallCard', card: 'caravan' })).toThrow('You do not have that card');
+    game.players[1].hallCards.push('caravan');
+    expect(() => game.apply(1, { type: 'playHallCard', card: 'caravan' })).toThrow(GameError);
+    game.phase = 'roll';
+    game.hasRolled = false;
+    game.players[0].hallCards.push('caravan');
+    expect(() => game.apply(0, { type: 'playHallCard', card: 'caravan' })).toThrow('Hall cards are played on your turn, after the roll');
+  });
+
+  it('plays the harbor cards', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    play(game, 'caravan');
+    expect(me.goods).toEqual({ cloth: 1, steel: 1, charts: 1 });
+    expect(me.hallCards).toEqual([]);
+
+    // Bazaar: every opponent hands over their most-held good.
+    game.players[1].goods = { cloth: 0, steel: 3, charts: 1 };
+    game.players[2].goods = { cloth: 2, steel: 0, charts: 0 };
+    play(game, 'bazaar');
+    expect(me.goods).toEqual({ cloth: 2, steel: 2, charts: 1 });
+    expect(game.players[1].goods.steel).toBe(2);
+
+    // Tribute: only players with more resource cards pay, and only they and the receiver see which card.
+    for (const p of game.players) for (const r of RESOURCES) p.hand[r] = 0;
+    me.hand.grain = 2;
+    game.players[1].hand.clay = 3;
+    game.players[2].hand.iron = 1;
+    play(game, 'tribute');
+    expect(me.hand.clay).toBe(1);
+    expect(game.players[1].hand.clay).toBe(2);
+    expect(game.players[2].hand.iron).toBe(1);
+    const line = game.log.at(-1)!;
+    expect(line.k).toBe('tribute');
+    expect(line.secret).toEqual({ to: [0, 1], p: { res: 'clay' } });
+    expect(line.text).not.toMatch(/Clay/);
+    expect(LOG_EN.tribute({ ...line.p, ...line.secret!.p })).toMatch(/Clay/);
+
+    // Harbor Dues: picks for each harbor, at least 1.
+    play(game, 'dues');
+    expect(me.goldOwed).toBe(Math.min(3, Math.max(1, game.harborCount(0))));
+    expect(me.pickFrom).toBe('card');
+  });
+
+  it('plays the watch cards', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    // Muster: a free guard on a glowing corner.
+    const spots = game.hallCardSpots(0, 'muster');
+    expect(spots.length).toBeGreaterThan(0);
+    me.hallCards.push('muster');
+    expect(() => game.apply(0, { type: 'playHallCard', card: 'muster' })).toThrow('Pick one of the glowing corners');
+    const hand = resCount(me.hand);
+    game.apply(0, { type: 'playHallCard', card: 'muster', vertex: spots[0] });
+    expect(game.guards[spots[0]]).toEqual({ owner: 0, rank: 1, active: false });
+    expect(resCount(me.hand)).toBe(hand);
+
+    // Drill: a free promotion, still capped by the Watch Hall.
+    play(game, 'drill', spots[0]);
+    expect(game.guards[spots[0]]!.rank).toBe(2);
+    expect(game.hallCardSpots(0, 'drill')).toEqual([]);
+
+    // Rally: readies up to 2 guards.
+    const more = game.validGuardSpots(0).slice(0, 2);
+    for (const v of more) game.guards[v] = { owner: 0, rank: 1, active: false };
+    play(game, 'rally');
+    expect([spots[0], ...more].filter((v) => game.guards[v]!.active)).toHaveLength(2);
+    expect(game.guards[spots[0]]!.active).toBe(true);
+
+    // Signal Fire: the fleet falls back 2 steps, not below 0.
+    game.raidTrack = 5;
+    play(game, 'signal');
+    expect(game.raidTrack).toBe(3);
+  });
+
+  it('plays the lore cards', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    const city = cityOf(game, 0);
+
+    // Masonry: a free wall.
+    play(game, 'masonry', city);
+    expect(game.palisades[city]).toBe(true);
+
+    // Harvest: each producing tile around the city pays 1.
+    const tiles = game.board.vertices[city].hexes.filter((h) => {
+      const t = game.board.hexes[h].terrain;
+      return h !== game.storm && t && t !== 'wasteland' && t !== 'gold';
+    });
+    const hand = resCount(me.hand);
+    play(game, 'harvest', city);
+    expect(resCount(me.hand)).toBe(hand + tiles.length);
+
+    // Scholar: a free development card, playable from next turn.
+    const deck = game.deckSize;
+    play(game, 'scholar');
+    expect(game.deckSize).toBe(deck - 1);
+    expect(me.freshCards).toHaveLength(1);
+
+    // Assay: a pick for each city.
+    const owed = me.goldOwed;
+    play(game, 'assay');
+    expect(me.goldOwed).toBe(owed + 1);
+    expect(me.pickFrom).toBe('card');
+  });
+
+  it('can be played for nothing, to make room in a full hand', () => {
+    const game = raidGame();
+    game.raidTrack = 0;
+    play(game, 'signal');
+    expect(game.players[0].hallCards).toEqual([]);
+    expect(game.log.at(-1)!.k).toBe('hallWasted');
+  });
+});
+
+describe('Guards & Raiders bot games', () => {
+  it('raise halls, draw and play hall cards, and lose no resource or good along the way', () => {
+    let raised = 0;
+    let played = 0;
+    for (const seed of [11, 12, 13]) {
+      const game = new Game({ players: bots(4), seed, raiders: true, targetVp: 13 });
+      const total = () => resCount(game.bank) + game.players.reduce((s, p) => s + resCount(p.hand), 0);
+      const start = total();
+      for (let i = 0; i < 40000 && game.phase !== 'over'; i++) expect(botStep(game)).toBe(true);
+      expect(game.phase).toBe('over');
+      expect(total()).toBe(start);
+      raised += game.log.filter((e) => e.k === 'raiseHall').length;
+      played += game.log.filter((e) => e.k?.startsWith('hall') && e.k !== 'hallDraw' && e.k !== 'hallHonor').length;
+      for (const e of game.log) expect(LOG_EN[e.k!](e.p ?? {})).toBe(e.text);
+      for (const p of game.players) expect(p.hallCards.length).toBeLessThanOrEqual(HALL.hand);
+    }
+    expect(raised).toBeGreaterThan(0);
+    expect(played).toBeGreaterThan(0);
+  });
+});

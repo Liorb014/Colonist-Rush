@@ -2,6 +2,7 @@ import './style.css';
 import { Game, GameError } from './game/game';
 import type { PlayerSetup } from './game/types';
 import { BOT_NAMES, MAX_SEATS, PALETTE, tooClose } from './net/protocol';
+import { ensureArt } from './ui/art';
 import { sound } from './ui/audio';
 import { GameView } from './ui/game-view';
 import { esc } from './ui/html';
@@ -20,6 +21,7 @@ let view: GameView | null = null;
 let cleanup: (() => void) | null = null;
 
 applyLang();
+ensureArt();
 
 function clearScreen(): void {
   cleanup?.();

@@ -1,32 +1,52 @@
-import { GENTLE_STORM_VP, GameError, cardTotal, handSize, resCount } from '../game/game';
+import { GENTLE_STORM_VP, GameError, cardTotal, handSize, hallCardTotal, isGood, resCount } from '../game/game';
 import {
   CARD_INFO,
   CARD_TYPES,
   COSTS,
+  GOODS,
+  GOOD_FROM,
+  GOOD_INFO,
+  HALL,
+  HALLS,
+  HALL_CARDS,
+  HALL_CARD_INFO,
+  HALL_INFO,
   RAID,
   RESOURCES,
   RESOURCE_INFO,
   emptyRes,
+  hallDrawTop,
   type Action,
   type BuildKind,
   type CardType,
+  type Good,
+  type GoodsMap,
+  type Hall,
+  type HallCard,
   type LogEntry,
   type Resource,
   type ResourceMap,
+  type TradeCard,
 } from '../game/types';
+import { art } from './art';
 import { sound, type Sfx } from './audio';
 import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './board-view';
 import { BoardCamera } from './camera';
 import { buzz, esc, isPhone, setHtml, showToast } from './html';
-import { applyLang, bundle, cardName, cardText, errHtml, logHtml, logParams, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
+import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
 import { onPrefs, prefs } from './prefs';
 import type { Session } from './session';
 import type { ChatEntry } from '../net/protocol';
 import { openSettings } from './settings';
 
-type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold' | 'guard' | 'promote' | 'activate' | 'palisade' | 'chase';
-type BuildMode = Exclude<Mode, null | 'chase'>;
-type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules';
+/** Hall cards that are played on a corner. */
+type CardMode = 'muster' | 'drill' | 'harvest' | 'masonry';
+const CARD_MODES: readonly string[] = ['muster', 'drill', 'harvest', 'masonry'] satisfies CardMode[];
+const isCardMode = (m: unknown): m is CardMode => CARD_MODES.includes(m as string);
+
+type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold' | 'guard' | 'promote' | 'activate' | 'palisade' | 'chase' | CardMode;
+type BuildMode = Exclude<Mode, null | 'chase' | CardMode>;
+type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules' | 'halls';
 type TradeTab = 'players' | 'bank';
 type OverTab = 'score' | 'stats' | 'dice';
 
@@ -42,10 +62,37 @@ const PIP_LAYOUT: Record<number, number[]> = {
 /** Ways to roll each total with two dice. */
 const WAYS = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1];
 
-const die = (n: number) =>
-  `<div class="die">${Array.from({ length: 9 }, (_, i) => `<span class="${PIP_LAYOUT[n].includes(i) ? 'on' : ''}"></span>`).join('')}</div>`;
+/** A die face; `cls` adds classes such as "red" or "mini". A span, so it may sit in a button. */
+const die = (n: number, cls = '') =>
+  `<span class="die${cls ? ` ${cls}` : ''}">${Array.from({ length: 9 }, (_, i) => `<span class="${PIP_LAYOUT[n].includes(i) ? 'on' : ''}"></span>`).join('')}</span>`;
+
+/**
+ * The C-shaped hall board: its size, the centre and radius of its arc, and the
+ * box of each level on the arc, level 1 at the top right round to the top
+ * level at the bottom right.
+ */
+const C_W = 196;
+const C_H = 206;
+const C_CX = 114;
+const C_CY = 103;
+const C_R = 80;
+const C_SPOTS = Array.from({ length: HALL.max }, (_, i) => {
+  const a = ((60 + i * 60) * Math.PI) / 180;
+  return { x: Math.round(C_CX + C_R * Math.cos(a)), y: Math.round(C_CY - C_R * Math.sin(a)) };
+});
+/** The C's arc from the level 1 box round to this level's box. */
+const cArc = (level: number) => {
+  const a = C_SPOTS[0];
+  const b = C_SPOTS[level - 1];
+  return `M${a.x} ${a.y} A${C_R} ${C_R} 0 ${level > 4 ? 1 : 0} 0 ${b.x} ${b.y}`;
+};
 
 const icon = (r: Resource) => RESOURCE_INFO[r].icon;
+
+/** A resource or a good, as the bank trades them. */
+const tradeInfo = (x: TradeCard) => (isGood(x) ? GOOD_INFO[x] : RESOURCE_INFO[x]);
+const tradeIcon = (x: TradeCard) => (isGood(x) ? art(x) : RESOURCE_INFO[x].icon);
+const tradeName = (x: TradeCard) => (isGood(x) ? goodName(x) : resName(x));
 
 const costChips = (kind: BuildKind) =>
   RESOURCES.filter((r) => COSTS[kind][r])
@@ -58,6 +105,19 @@ const resCards = (m: Partial<ResourceMap>) =>
     .map((r) => `<span class="mini-card" style="--c:${RESOURCE_INFO[r].color}" title="${resName(r)}">${icon(r)}<b>${m[r]}</b></span>`)
     .join('');
 
+/** One kind of card, resource or good, as a little card with a count. */
+const tradeCards = (x: TradeCard, n: number) =>
+  `<span class="mini-card" style="--c:${tradeInfo(x).color}" title="${tradeName(x)}">${tradeIcon(x)}<b>${n}</b></span>`;
+
+/** Goods as drawings with counts. */
+const goodsLine = (m: GoodsMap) => GOODS.map((g) => `<span class="nowrap" title="${goodName(g)}">${art(g)} ${m[g]}</span>`).join(' ');
+
+/** Which resource tile makes which good, such as "🐑 Sheep → Sailcloth". */
+const goodsSources = () =>
+  (Object.entries(GOOD_FROM) as Array<[Resource, Good]>)
+    .map(([r, g]) => `<span class="nowrap">${icon(r)} ${resName(r)} <span class="flip-rtl">→</span> ${art(g)} ${goodName(g)}</span>`)
+    .join(' · ');
+
 /** What a click on a corner does in each corner mode. */
 const VERTEX_ACTIONS: Partial<Record<Exclude<Mode, null>, (vertex: number) => Action>> = {
   outpost: (vertex) => ({ type: 'buildOutpost', vertex }),
@@ -67,19 +127,27 @@ const VERTEX_ACTIONS: Partial<Record<Exclude<Mode, null>, (vertex: number) => Ac
   activate: (vertex) => ({ type: 'activateGuard', vertex }),
   palisade: (vertex) => ({ type: 'buildPalisade', vertex }),
   chase: (vertex) => ({ type: 'chaseStorm', vertex }),
+  muster: (vertex) => ({ type: 'playHallCard', card: 'muster', vertex }),
+  drill: (vertex) => ({ type: 'playHallCard', card: 'drill', vertex }),
+  harvest: (vertex) => ({ type: 'playHallCard', card: 'harvest', vertex }),
+  masonry: (vertex) => ({ type: 'playHallCard', card: 'masonry', vertex }),
 };
 
 /** The end of "Click a glowing spot to …" for each mode. */
 const MODE_TEXT: Record<Exclude<Mode, null>, string> = {
   road: 'build a road',
   ship: 'build a ship',
-  outpost: 'found an outpost',
-  stronghold: 'raise a stronghold',
+  outpost: 'build a settlement',
+  stronghold: 'build a city',
   guard: 'recruit a guard',
   promote: 'promote a guard',
   activate: 'ready a guard',
-  palisade: 'build a palisade',
+  palisade: 'build a wall',
   chase: 'chase the Storm away',
+  muster: 'recruit a free guard',
+  drill: 'promote a guard for free',
+  harvest: 'harvest around that city',
+  masonry: 'build a free wall',
 };
 
 const clock = (ms: number) => {
@@ -111,6 +179,9 @@ const LOG_SOUNDS: Record<string, Sfx> = {
   sacked: 'bad',
   razed: 'bad',
   palisadeLost: 'bad',
+  hallHonor: 'achieve',
+  crown: 'achieve',
+  crownTake: 'achieve',
 };
 
 /** My own building makes a sound; other players' building stays quiet. */
@@ -129,12 +200,26 @@ const OWN_SOUNDS: Record<string, Sfx> = {
   trade: 'trade',
   collects: 'coin',
   goldTake: 'coin',
+  pickTake: 'coin',
   discard: 'bad',
+  setupCity: 'build',
+  raiseHall: 'build',
+  hallDraw: 'card',
+  hallPlay: 'card',
+  hallGain: 'card',
+  hallRally: 'card',
+  hallSignal: 'card',
+  hallScholar: 'card',
+  hallPicks: 'card',
+  hallWasted: 'card',
+  lorePick: 'gold',
 };
 
 export class GameView {
   private mode: Mode = null;
   private modal: UserModal = null;
+  /** Hall boxes turned over to show their red die numbers, such as "lore-3". */
+  private flippedBoxes = new Set<string>();
   private tradeTab: TradeTab = 'players';
   private overTab: OverTab = 'score';
   private overDismissed = false;
@@ -147,8 +232,8 @@ export class GameView {
   private draft = {
     give: emptyRes(),
     get: emptyRes(),
-    bankGive: null as Resource | null,
-    bankGet: null as Resource | null,
+    bankGive: null as TradeCard | null,
+    bankGet: null as TradeCard | null,
     bankQty: 1,
   };
   private seenLog: number;
@@ -375,7 +460,7 @@ export class GameView {
     const now = this.cardCounts();
     for (const [card, n] of now) {
       for (let i = this.knownCards.get(card) ?? 0; i < n; i++) {
-        this.toast(tHtml('You drew {card}', { card: `${CARD_INFO[card].icon} <b>${cardName(card)}</b>` }), 'good');
+        this.toast(tHtml('You drew {card}', { card: `${art(card)} <b>${cardName(card)}</b>` }), 'good');
       }
     }
     this.knownCards = now;
@@ -392,6 +477,8 @@ export class GameView {
     for (const s of sounds) sound.play(s);
 
     if (!this.canBuild || (this.mode === 'chase' && !this.myTurn)) this.mode = null;
+    if (isCardMode(this.mode) && (!g.mayPlayHallCards(this.meId) || !this.me.hallCards.includes(this.mode))) this.mode = null;
+    if (this.modal === 'halls' && !g.rules.raiders) this.modal = null;
     if (g.phase !== 'trailblazer') this.trailShips = false;
     if (g.phase !== 'discard') this.discardSel = emptyRes();
     if (this.me.goldOwed <= 0) this.goldSel = emptyRes();
@@ -432,6 +519,16 @@ export class GameView {
       }
       return;
     }
+    if (k === 'tribute') {
+      if (p.vid === this.meId) sounds.add('steal');
+      if (mine || p.vid === this.meId) this.toast(logHtml(e, this.meId), mine ? 'good' : 'bad');
+      return;
+    }
+    if (k === 'hallDraw' && mine) {
+      const card = logParams(e, this.meId).card as HallCard | undefined;
+      if (card) this.toast(tHtml('You drew {card}', { card: `${art(card)} <b>${hallCardName(card)}</b>` }), 'good');
+      return;
+    }
 
     let kind: string | null = null;
     switch (k) {
@@ -449,7 +546,18 @@ export class GameView {
       case 'exploreGold':
       case 'exploreSea':
       case 'explore':
+      case 'setupCity':
+      case 'pickTake':
+      case 'pickAuto':
+      case 'lorePick':
+      case 'hallGain':
+      case 'hallPicks':
+      case 'hallScholar':
+      case 'hallRally':
         if (mine) kind = 'good';
+        break;
+      case 'hallWasted':
+        if (mine) kind = 'info';
         break;
       case 'discard':
         if (mine) kind = 'bad';
@@ -457,12 +565,18 @@ export class GameView {
       case 'trade':
         if (mine || involvesMe) kind = 'good';
         break;
+      case 'hallSignal':
+      case 'hallHonor':
+      case 'crown':
       case 'landfall':
       case 'roadTake':
       case 'warden':
       case 'defender':
       case 'defenderTie':
         kind = mine ? 'good' : 'info';
+        break;
+      case 'crownTake':
+        kind = mine ? 'good' : p.fid === this.meId ? 'bad' : 'info';
         break;
       case 'roadLose':
       case 'sacked':
@@ -609,12 +723,27 @@ export class GameView {
     if (v !== null) this.clickVertex(+v);
     else if (e !== null) this.clickEdge(+e);
     else if (h !== null) this.clickHex(+h);
-    else if (action !== null) {
+    else if (action === 'flip-box') {
+      // Turned in place, without a render, so the box can animate.
+      this.flipBox(target.closest('[data-action]') as HTMLElement);
+      return;
+    } else if (action !== null) {
       if (target.closest('button')) sound.play('click');
       this.doAction(action, attr('[data-action]', 'data-arg') ?? '');
     } else return;
     this.render();
   };
+
+  /** Turns a hall box over, or back. */
+  private flipBox(box: HTMLElement): void {
+    const key = box.dataset.arg ?? '';
+    const on = !this.flippedBoxes.has(key);
+    if (on) this.flippedBoxes.add(key);
+    else this.flippedBoxes.delete(key);
+    box.classList.toggle('flipped', on);
+    box.setAttribute('aria-pressed', String(on));
+    sound.play('click');
+  }
 
   private clickVertex(v: number): void {
     const g = this.g;
@@ -698,6 +827,26 @@ export class GameView {
       case 'rules':
         this.modal = 'rules';
         break;
+      case 'halls':
+        this.modal = this.modal === 'halls' ? null : 'halls';
+        break;
+      case 'raise-hall':
+        this.act({ type: 'raiseHall', hall: arg as Hall });
+        break;
+      case 'play-hall': {
+        const card = arg as HallCard;
+        const info = HALL_CARD_INFO[card];
+        const mode = info.target ? (card as CardMode) : null;
+        if (mode && g.hallCardSpots(this.meId, card).length) {
+          this.modal = null;
+          this.mode = this.mode === mode ? null : mode;
+          break;
+        }
+        // A card that does nothing now can still be played, to make room in a full hand.
+        if (!g.hallCardUseful(this.meId, card) && !confirm(t('{card} does nothing right now. Play it anyway to free a slot?', { card: t(info.label) }))) break;
+        this.act({ type: 'playHallCard', card });
+        break;
+      }
       case 'settings':
         openSettings({ profile: false });
         break;
@@ -774,12 +923,12 @@ export class GameView {
         d.get = emptyRes();
         break;
       case 'bank-give':
-        d.bankGive = res;
+        d.bankGive = arg as TradeCard;
         d.bankQty = 1;
-        if (d.bankGet === res) d.bankGet = null;
+        if (d.bankGet === arg) d.bankGet = null;
         break;
       case 'bank-get':
-        d.bankGet = res;
+        d.bankGet = arg as TradeCard;
         d.bankQty = Math.min(d.bankQty, Math.max(1, this.bankMax()));
         break;
       case 'bank-qty':
@@ -835,7 +984,10 @@ export class GameView {
   private bankMax(): number {
     const { bankGive, bankGet } = this.draft;
     if (!bankGive || !bankGet) return 0;
-    return Math.min(Math.floor(this.me.hand[bankGive] / this.g.tradeRatio(this.meId, bankGive)), this.g.bank[bankGet]);
+    const have = isGood(bankGive) ? this.me.goods[bankGive] : this.me.hand[bankGive];
+    // Goods have no stock in the bank: they come from cities, and any number can be handed out.
+    const stock = isGood(bankGet) ? Infinity : this.g.bank[bankGet];
+    return Math.min(Math.floor(have / this.g.tradeRatio(this.meId, bankGive)), stock);
   }
 
   private modeSpots(mode: Exclude<Mode, null>): number[] {
@@ -860,6 +1012,11 @@ export class GameView {
         return g.validPalisadeSpots(me);
       case 'chase':
         return g.validChaseSpots(me);
+      case 'muster':
+      case 'drill':
+      case 'harvest':
+      case 'masonry':
+        return g.hallCardSpots(me, mode);
     }
   }
 
@@ -869,7 +1026,7 @@ export class GameView {
     const ids = this.modeSpots(mode);
     if (mode === 'road' || mode === 'ship') return { kind: mode === 'road' ? 'roads' : 'ships', ids };
     if (mode === 'outpost') return { kind: 'outposts', ids };
-    if (mode === 'stronghold' || mode === 'palisade') return { kind: 'strongholds', ids };
+    if (mode === 'stronghold' || mode === 'palisade' || mode === 'harvest' || mode === 'masonry') return { kind: 'strongholds', ids };
     return { kind: 'corners', ids };
   }
 
@@ -879,9 +1036,9 @@ export class GameView {
     if (!this.myTurn) return this.buildHighlight();
     switch (g.phase) {
       case 'setup':
-        return g.setupStage === 'outpost'
-          ? { kind: 'outposts', ids: g.validOutpostSpots(me) }
-          : { kind: 'roads', ids: g.validRoadSpots(me) };
+        if (g.setupStage !== 'outpost') return { kind: 'roads', ids: g.validRoadSpots(me) };
+        // The second placement of Guards & Raiders is a city.
+        return { kind: g.setupIndex >= g.players.length && g.isCitySetup() ? 'strongholds' : 'outposts', ids: g.validOutpostSpots(me) };
       case 'storm':
         return { kind: 'hexes', ids: [...g.stormSpots(), ...g.maelstromSpots()] };
       case 'trailblazer':
@@ -915,7 +1072,7 @@ export class GameView {
         storm: g.board.seafaring ? '{name} is steering the Storm or the Maelstrom…' : '{name} is steering the Storm…',
         steal: '{name} is picking a victim…',
         main: '{name} is taking their turn…',
-        trailblazer: '{name} is blazing trails…',
+        trailblazer: '{name} is placing free roads…',
       };
       const rush = this.canBuild ? ` <small class="rush-note">${t('⚡ Rush: build, buy, trade and play cards any time.')}</small>` : '';
       return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
@@ -924,9 +1081,10 @@ export class GameView {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
         const home = g.board.map !== 'heartland' && g.board.map !== 'classic';
-        if (g.setupStage === 'road') return t('Now place a road touching that outpost.');
-        if (second) return home ? t('Place your second outpost on a home island (it pays out right away).') : t('Place your second outpost (it pays out right away).');
-        return home ? t('Place your first outpost on a home island.') : t('Place your first outpost.');
+        if (g.setupStage === 'road') return second && g.isCitySetup() ? t('Now place a road touching that city.') : t('Now place a road touching that settlement.');
+        if (second && g.isCitySetup()) return home ? t('Place your city on a home island (it pays out right away).') : t('Place your city (it pays out right away).');
+        if (second) return home ? t('Place your second settlement on a home island (it pays out right away).') : t('Place your second settlement (it pays out right away).');
+        return home ? t('Place your first settlement on a home island.') : t('Place your first settlement.');
       }
       case 'roll':
         return `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
@@ -941,13 +1099,13 @@ export class GameView {
         return t('Choose who to rob.');
       case 'trailblazer': {
         const n = g.freeRoads;
-        if (!g.board.seafaring) return tn('Trailblazer: place {n} free road.', 'Trailblazer: place {n} free roads.', n);
+        if (!g.board.seafaring) return tn('Two Roads: place {n} free road.', 'Two Roads: place {n} free roads.', n);
         const kind = this.trailKind();
         const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
         const pick = both
           ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">🛤️ ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">⛵ ${t('Ship')}</button></span>`
           : '';
-        return tn('Trailblazer: place {n} free road or ship.', 'Trailblazer: place {n} free roads or ships.', n) + pick;
+        return tn('Two Roads: place {n} free road or ship.', 'Two Roads: place {n} free roads or ships.', n) + pick;
       }
       case 'main':
         return this.mode ? this.modePrompt() : `${t('Build, trade, or end your turn')} <kbd>E</kbd>`;
@@ -1034,7 +1192,7 @@ export class GameView {
     const strength = g.raidStrength();
     const defense = g.players.reduce((s, p) => s + g.defenseOf(p.id), 0);
     const steps = Array.from({ length: RAID.track }, (_, i) => `<span class="raid-step ${i < g.raidTrack ? 'on' : ''}"></span>`).join('');
-    const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per stronghold. Defense: the ranks of all ready guards.');
+    const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready guards.');
     return `<div class="raid-track ${defense >= strength ? 'safe' : 'danger'}" title="${title}">
       <span class="raid-steps">${steps}<span class="raid-ship" style="--pos:${g.raidTrack / RAID.track}">🏴‍☠️</span><span class="raid-isle">🏝️</span></span>
       <span class="raid-vs">⚔️ ${strength} <small>vs</small> 🛡️ ${defense}</span></div>`;
@@ -1047,12 +1205,15 @@ export class GameView {
     const lucky = g.luckyDoubles && a === b && a + b !== 7;
     const roller = g.players[g.lastRoller];
     const rolling = Date.now() < this.diceAnimUntil ? ' rolling' : '';
-    const event =
-      g.rules.raiders && g.eventShip !== null
-        ? `<span class="event-die ${g.eventShip ? 'ship' : ''}" title="${g.eventShip ? t('The raider fleet moves closer') : t('The raiders hold back')}">${g.eventShip ? '🏴‍☠️' : '⚓'}</span>`
-        : '';
+    const hall = g.eventHall;
+    let event = '';
+    if (g.rules.raiders && g.eventShip) event = `<span class="event-die ship" title="${t('The raider fleet moves closer')}">🏴‍☠️</span>`;
+    else if (g.rules.raiders && g.eventShip === false && hall) {
+      const title = t('{hall}: every player with this hall at level {n} or higher draws a hall card', { hall: hallName(hall), n: Math.max(1, b - 1) });
+      event = `<span class="event-die hall" style="--hc:${HALL_INFO[hall].color}" title="${title}">${art(hall)}</span>`;
+    } else if (g.rules.raiders && g.eventShip === false) event = `<span class="event-die" title="${t('The raiders hold back')}">⚓</span>`;
     return `<div class="dice${g.hasRolled ? '' : ' stale'}${rolling}" title="${t('{name} rolled {n}', { name: roller.name, n: a + b })}">
-      <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b)}${event}<span class="sum ${a + b === 7 ? 'seven' : ''}">${a + b}</span>${lucky ? `<span class="lucky-badge">×2</span>` : ''}</div>`;
+      <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b, g.rules.raiders ? 'red' : '')}${event}<span class="sum ${a + b === 7 ? 'seven' : ''}">${a + b}</span>${lucky ? `<span class="lucky-badge">×2</span>` : ''}</div>`;
   }
 
   private renderTopActions(): string {
@@ -1095,7 +1256,8 @@ export class GameView {
         const vp = isMe || g.phase === 'over' ? g.vp(p.id) : g.publicVp(p.id);
         const active = g.current === p.id && g.phase !== 'over';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
-        const badges = `${g.longestRoadHolder === p.id ? '🛤️' : ''}${g.wardenHolder === p.id ? '🧭' : ''}${p.defender ? '🛡️' : ''}`;
+        const crowns = g.rules.raiders ? art('crown').repeat(g.crownsOf(p.id)) : '';
+        const badges = `${g.longestRoadHolder === p.id ? '🛤️' : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? '🛡️' : ''}${crowns}${p.honors ? art('honor') : ''}`;
         return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
           <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
           <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">🂠${handSize(p)} 🎴${cardTotal(p)}${badges ? ` ${badges}` : ''}</span></span>
@@ -1165,6 +1327,17 @@ export class GameView {
           <span class="label">${resName(r)}</span>
         </div>`,
     ).join('');
+    // Guards & Raiders: the goods cities make, beside the resources.
+    const goods = g.rules.raiders
+      ? `<span class="hand-sep"></span>${GOODS.map(
+          (x) => `
+        <div class="res-card good ${me.goods[x] ? '' : 'zero'}" style="--c:${GOOD_INFO[x].color}" title="${goodName(x)}: ${t('a good, made by cities; raises halls')}">
+          <span class="icon">${art(x)}</span>
+          <span class="count">${me.goods[x]}</span>
+          <span class="label">${goodName(x)}</span>
+        </div>`,
+        ).join('')}`
+      : '';
 
     const playable = g.playableCards(this.meId);
     const counts = new Map<CardType, { ready: number; fresh: number }>();
@@ -1172,11 +1345,24 @@ export class GameView {
     for (const c of me.freshCards) counts.set(c, { ready: counts.get(c)?.ready ?? 0, fresh: (counts.get(c)?.fresh ?? 0) + 1 });
     const cards = [...counts.entries()]
       .map(([c, n]) => {
-        const info = CARD_INFO[c];
         const can = playable.includes(c) && n.ready > 0;
         const note = n.fresh ? ` ${t('(new cards can be played next turn)')}` : '';
         return `<button class="dev-card ${c === 'landmark' ? 'passive' : ''} ${can ? 'ready' : ''}" ${can ? '' : 'disabled'} data-action="play" data-arg="${c}" title="${cardText(c)}${note}">
-          <span class="icon">${info.icon}</span><span class="dev-name">${cardName(c)}</span><span class="n">×${n.ready + n.fresh}</span>${n.fresh ? `<span class="new">${t('new')}</span>` : ''}
+          <span class="icon">${art(c)}</span><span class="dev-name">${cardName(c)}</span><span class="n">×${n.ready + n.fresh}</span>${n.fresh ? `<span class="new">${t('new')}</span>` : ''}
+        </button>`;
+      })
+      .join('');
+
+    // Hall cards: played on my own turn after the roll; the ones that need a corner light up the board first.
+    const mayPlayHall = g.mayPlayHallCards(this.meId);
+    const hallCounts = new Map<HallCard, number>();
+    for (const c of me.hallCards) hallCounts.set(c, (hallCounts.get(c) ?? 0) + 1);
+    const hallCards = [...hallCounts.entries()]
+      .map(([c, n]) => {
+        const info = HALL_CARD_INFO[c];
+        const hint = mayPlayHall ? '' : ` ${t('(play on your turn, after the roll)')}`;
+        return `<button class="dev-card hall-card ${mayPlayHall ? 'ready' : ''} ${this.mode === c ? 'active' : ''}" style="--hc:${HALL_INFO[info.hall].color}" ${mayPlayHall ? '' : 'disabled'} data-action="play-hall" data-arg="${c}" title="${hallName(info.hall)} · ${hallCardText(c)}${hint}">
+          <span class="icon">${art(c)}</span><span class="dev-name">${hallCardName(c)}</span>${n > 1 ? `<span class="n">×${n}</span>` : ''}
         </button>`;
       })
       .join('');
@@ -1197,25 +1383,28 @@ export class GameView {
     let guards = '';
     if (g.rules.raiders) {
       const chase = this.modeSpots('chase').length > 0;
+      const raisable = main && HALLS.some((h) => g.canRaiseHall(this.meId, h));
+      const levels = HALLS.map((h) => `<span class="hall-lv" style="--c:${HALL_INFO[h].color}">${art(h)}${me.halls[h]}</span>`).join('');
       guards = `<div class="action-group guards">
+        <button class="build halls ${this.modal === 'halls' ? 'active' : ''} ${raisable ? 'ready' : ''}" data-action="halls" title="${t('Halls: raise them with goods for abilities, hall cards and crowns')}"><span class="b-name">${t('Halls')}</span><span class="costs">${levels}</span></button>
         ${btn('guard', t('Guard'), '🛡️')}
         ${btn('promote', t('Promote'), '⭐')}
         ${btn('activate', t('Ready'), '🔥')}
-        ${btn('palisade', t('Palisade'), '🪵')}
+        ${btn('palisade', t('Wall'), '🪵')}
         ${chase ? `<button class="build chase ${this.mode === 'chase' ? 'active' : ''}" data-action="mode" data-arg="chase"><span class="b-name">⚔️ ${t('Chase')}</span><span class="costs">${t('free')}</span></button>` : ''}
       </div>`;
     }
 
     return `
-      <div class="hand">${hand}</div>
-      <div class="cards">${cards || `<span class="muted">${t('No development cards yet')}</span>`}</div>
+      <div class="hand">${hand}${goods}</div>
+      <div class="cards">${hallCards}${cards || (hallCards ? '' : `<span class="muted">${t('No development cards yet')}</span>`)}</div>
       <div class="actions">
         <div class="build-row">
           <div class="action-group">
             ${btn('road', t('Road'), '🛤️')}
             ${g.board.seafaring ? btn('ship', t('Ship'), '⛵') : ''}
-            ${btn('outpost', t('Outpost'), '🏠')}
-            ${btn('stronghold', t('Stronghold'), '🏰')}
+            ${btn('outpost', t('Settlement'), '🏠')}
+            ${btn('stronghold', t('City'), '🏰')}
             <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">🎴 ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
           </div>
           ${guards}
@@ -1243,9 +1432,19 @@ export class GameView {
         ].join(' ');
         const badges = [
           g.longestRoadHolder === p.id ? `<span class="badge">🛤️ ${t('Longest Road')}</span>` : '',
-          g.wardenHolder === p.id ? `<span class="badge">🧭 ${t('Warden')}</span>` : '',
+          g.wardenHolder === p.id ? `<span class="badge">${art('scout')} ${t('Warden')}</span>` : '',
           p.defender ? `<span class="badge">🛡️ ${t('Defender')}${p.defender > 1 ? ` ×${p.defender}` : ''}</span>` : '',
+          ...HALLS.filter((h) => g.crowns[h] === p.id).map((h) => `<span class="badge crown" title="${t('Holds the crown of this hall: +2 VP')}">${art('crown')} ${hallName(h)}</span>`),
+          p.honors ? `<span class="badge" title="${t('Victory point hall cards, shown at once')}">${art('honor')} ${t('Honors')}${p.honors > 1 ? ` ×${p.honors}` : ''}</span>` : '',
         ].join('');
+        const halls = g.rules.raiders
+          ? `<div class="stats halls-stats">
+              ${HALLS.map((h) => `<span class="nowrap" title="${hallName(h)}">${art(h)} ${p.halls[h]}</span>`).join('')}
+              <span class="sep"></span>
+              ${goodsLine(p.goods)}
+              <span title="${t('Hall cards')}">🃏 ${hallCardTotal(p)}</span>
+            </div>`
+          : '';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         return `
           <div class="player ${g.current === p.id && g.phase !== 'over' ? 'active' : ''} ${waiting ? 'waiting' : ''}" style="--pc:${p.color}">
@@ -1258,10 +1457,11 @@ export class GameView {
               <span title="${t('Resource cards')}">🂠 ${handSize(p)}</span>
               <span title="${t('Development cards')}">🎴 ${cardTotal(p)}</span>
               <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">🛤️ ${p.longestRoad}</span>
-              <span title="${t('Scouts played')}">🧭 ${p.scoutsPlayed}</span>
+              <span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>
               ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">🏝️ ${p.landfalls.length}</span>` : ''}
               ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">🛡️ ${g.defenseOf(p.id)}</span>` : ''}
             </div>
+            ${halls}
             ${badges ? `<div class="badges">${badges}</div>` : ''}
           </div>`;
       })
@@ -1307,9 +1507,115 @@ export class GameView {
         return this.modalEmbargo();
       case 'rules':
         return this.modalRules();
+      case 'halls':
+        return g.rules.raiders ? this.modalHalls() : '';
       default:
         return '';
     }
+  }
+
+  /** Guards & Raiders: my goods, my three halls with what raising them costs and gives, and everyone's levels. */
+  /** The halls window: a C-shaped board per hall, its five levels on boxes that flip to show their red die numbers. */
+  private modalHalls(): string {
+    const g = this.g;
+    const me = this.me;
+    const red = g.dice ? g.dice[1] : null;
+    const boards = HALLS.map((h) => this.hallBoard(h)).join('');
+    const others = g.players
+      .filter((p) => p.id !== this.meId)
+      .map(
+        (p) => `<li style="--pc:${p.color}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(p.name)}</span>
+          <span class="hall-levels">${HALLS.map((h) => `<span title="${hallName(h)}">${art(h)} ${p.halls[h]}</span>`).join('')}</span>
+          <span class="muted">${goodsLine(p.goods)} · ${t('{n} hall cards', { n: hallCardTotal(p) })}</span></li>`,
+      )
+      .join('');
+    const event =
+      red === null || !g.eventHall
+        ? ''
+        : `<p class="hint">${tHtml('Last roll: {hall} with a red die of {r}, so level {n} and up drew a card.', {
+            hall: `${art(g.eventHall)} <b>${hallName(g.eventHall)}</b>`,
+            r: red,
+            n: Math.max(1, red - 1),
+          })}</p>`;
+    return this.wrapModal(
+      `<div class="modal-head"><h2>${t('Halls')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
+      <div class="goods-have"><div class="mini-cards">${GOODS.map((x) => tradeCards(x, me.goods[x])).join('')}</div>
+        <small class="muted">${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}</small></div>
+      <div class="hall-boards">${boards}</div>
+      <p class="muted halls-how">${tHtml('Tap a box to turn it over: its back shows the red die numbers that bring that level a hall card when the event die shows the hall (at most {n} in hand; victory point cards are shown at once). You hold {have}.', { n: HALL.hand, have: `<b>${hallCardTotal(me)}/${HALL.hand}</b>` })}</p>
+      ${event}
+      ${others ? `<h4>${t('Other players')}</h4><ul class="hall-others">${others}</ul>` : ''}`,
+      'wide halls-modal',
+    );
+  }
+
+  /** One hall's board: five level boxes round a C, the hall in its hollow, and what raising it takes below. */
+  private hallBoard(h: Hall): string {
+    const g = this.g;
+    const me = this.me;
+    const info = HALL_INFO[h];
+    const good = info.good;
+    const level = me.halls[h];
+    const canRaise = this.canBuild && g.canRaiseHall(this.meId, h);
+    const boxes = C_SPOTS.map((spot, i) => {
+      const n = i + 1;
+      const key = `${h}-${n}`;
+      const flipped = this.flippedBoxes.has(key);
+      const state = n <= level ? 'done' : n === level + 1 ? `next${canRaise ? ' ready' : ''}` : 'locked';
+      const top = hallDrawTop(n);
+      let badge = '';
+      if (n === HALL.ability) badge = `<span class="box-badge" title="${t('Unlocks the ability')}">${art('spark')}</span>`;
+      else if (n === HALL.crownAt) badge = `<span class="box-badge" title="${t('The first player here takes the crown')}">${art('crown')}</span>`;
+      else if (n === HALL.max) badge = `<span class="box-badge" title="${t('The first player here takes the crown from a holder below it')}">${art('crown')}</span>`;
+      const title = t('Level {n}: {cost} {good}. A red die of 1 to {top} brings a hall card.', { n, cost: n, good: goodName(good), top });
+      return `<button class="hall-box ${state}${flipped ? ' flipped' : ''}" data-action="flip-box" data-arg="${key}" style="left:${spot.x}px;top:${spot.y}px" title="${title}" aria-label="${title}" aria-pressed="${flipped}">
+        <span class="flip">
+          <span class="face front"><span class="box-goods g${n}">${art(good).repeat(n)}</span><span class="box-lv">${n}</span>${badge}${n <= level ? '<span class="box-check">✓</span>' : ''}</span>
+          <span class="face back"><span class="box-dice">${Array.from({ length: top }, (_, f) => die(f + 1, 'mini red')).join('')}</span><small>1–${top}</small></span>
+        </span>
+      </button>`;
+    }).join('');
+    const track = level >= 2 ? `<path class="track done" d="${cArc(level)}"/>` : '';
+
+    let raise: string;
+    if (level >= HALL.max) raise = `<span class="hall-top">${t('Top level')}</span>`;
+    else {
+      const cost = level + 1;
+      let why = '';
+      if (!this.canBuild) why = t('You can raise halls on your turn after the roll (any time in Rush mode).');
+      else if (g.cityCount(this.meId) === 0) why = t('Raising a hall needs a city.');
+      else if (me.goods[good] < cost) why = t('You need {n} {good}.', { n: cost, good: goodName(good) });
+      raise = `<button class="primary small hall-raise" data-action="raise-hall" data-arg="${h}" ${canRaise ? '' : `disabled title="${why}"`}>
+        ⬆ ${t('Level {n}', { n: cost })} <span class="cost-goods">${art(good).repeat(cost)}</span></button>`;
+    }
+    const unlocked = level >= HALL.ability;
+    const holder = g.crowns[h];
+    let crown: string;
+    if (holder === null) crown = `<div class="hall-line">${art('crown')}<span>${t('Crown: first to level {n}, +2 VP', { n: HALL.crownAt })}</span></div>`;
+    else {
+      const who = holder === this.meId ? t('Your crown (+2 VP)') : t('Crown: {name}', { name: g.players[holder].name });
+      const steal = g.players[holder].halls[h] < HALL.max ? ` <small>${t('(the first to level {n} takes it)', { n: HALL.max })}</small>` : '';
+      crown = `<div class="hall-line crown-holder">${art('crown')}<span>${who}${steal}</span></div>`;
+    }
+    const rivals = g.players
+      .filter((p) => p.id !== this.meId)
+      .map((p) => `<span class="rival" style="--pc:${p.color}" title="${esc(p.name)}: ${t('Level {n}', { n: p.halls[h] })}">${esc(p.name.slice(0, 1).toUpperCase())} ${p.halls[h]}</span>`)
+      .join('');
+    return `<section class="hall-board" style="--hc:${info.color}">
+      <h3>${hallName(h)}</h3>
+      <div class="hall-c">
+        <svg class="hall-c-bg" viewBox="0 0 ${C_W} ${C_H}" aria-hidden="true"><path class="edge" d="${cArc(HALL.max)}"/><path class="felt" d="${cArc(HALL.max)}"/><path class="inlay" d="${cArc(HALL.max)}"/><path class="track" d="${cArc(HALL.max)}"/>${track}</svg>
+        <div class="hall-core">${art(h)}<b class="core-lv">${t('Level {n}', { n: level })}</b></div>
+        ${boxes}
+      </div>
+      <div class="hall-info">
+        ${raise}
+        <div class="hall-line ${unlocked ? 'on' : ''}">${art('spark')}<span>${hallAbility(h)}${unlocked ? '' : ` <small>${t('(from level {n})', { n: HALL.ability })}</small>`}</span></div>
+        ${crown}
+        <div class="hall-line">${art(good)}<span>${t('Raised with {good}', { good: goodName(good) })} · ${tn('{n} card left', '{n} cards left', g.hallDeckSize(h))}</span></div>
+        ${rivals ? `<div class="hall-rivals">${rivals}</div>` : ''}
+      </div>
+    </section>`;
   }
 
   private wrapModal(body: string, cls = ''): string {
@@ -1336,10 +1642,29 @@ export class GameView {
     const g = this.g;
     const due = this.goldDue();
     const picked = resCount(this.goldSel);
+    // Picks come from a gold tile, the Lore Hall, or a hall card.
+    const from = this.me.pickFrom ?? 'gold';
+    const title = from === 'gold' ? `🪙 ${t('Gold!')}` : from === 'lore' ? `${art('lore')} ${hallName('lore')}` : `🃏 ${t('Your pick')}`;
     if (due === 0) {
+      const why = from === 'gold' ? t('You struck gold, but the bank has nothing left to pay you with.') : t('The bank has nothing left to pay you with.');
       return this.wrapModal(`
-        <h2>🪙 ${t('Gold!')}</h2><p>${t('You struck gold, but the bank has nothing left to pay you with.')}</p>
+        <h2>${title}</h2><p>${why}</p>
         <div class="modal-actions"><button class="primary" data-action="gold-confirm">${t('OK')}</button></div>`);
+    }
+    if (from !== 'gold') {
+      const rowsPick = RESOURCES.map(
+        (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(bank {n})', { n: g.bank[r] })}</small></span>
+        <span class="stepper"><button data-action="gold-dec" data-arg="${r}">−</button><b>${this.goldSel[r]}</b><button data-action="gold-inc" data-arg="${r}" ${g.bank[r] > this.goldSel[r] && picked < due ? '' : 'disabled'}>+</button></span></div>`,
+      ).join('');
+      const text =
+        from === 'lore'
+          ? t('Your roll brought you nothing, so your Lore Hall pays 1 resource of your choice.')
+          : tn('Pick {n} resource of your choice ({picked}/{n} chosen).', 'Pick {n} resources of your choice ({picked}/{n} chosen).', due, { picked });
+      return this.wrapModal(
+        `<h2>${title}</h2><p>${text}</p>${rowsPick}
+        <div class="modal-actions"><button class="primary" data-action="gold-confirm" ${picked === due ? '' : 'disabled'}>${t('Take them')}</button></div>`,
+        'gold-modal',
+      );
     }
     const rows = RESOURCES.map(
       (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(bank {n})', { n: g.bank[r] })}</small></span>
@@ -1444,29 +1769,40 @@ export class GameView {
     const g = this.g;
     const d = this.draft;
     const can = this.canBuild;
-    const give = RESOURCES.map((r) => {
-      const ratio = g.tradeRatio(this.meId, r);
-      const ok = can && this.me.hand[r] >= ratio;
-      return `<button class="bank-card ${d.bankGive === r ? 'sel' : ''} ratio-${ratio}" style="--c:${RESOURCE_INFO[r].color}" data-action="bank-give" data-arg="${r}" ${ok ? '' : 'disabled'}>
-        <span class="icon">${icon(r)}</span><b class="ratio">${ratio}:1</b><small>${t('have {n}', { n: this.me.hand[r] })}</small></button>`;
-    }).join('');
-    const get = RESOURCES.map((r) => {
-      const ok = can && g.bank[r] > 0 && d.bankGive !== r;
-      return `<button class="bank-card ${d.bankGet === r ? 'sel' : ''}" style="--c:${RESOURCE_INFO[r].color}" data-action="bank-get" data-arg="${r}" ${ok ? '' : 'disabled'}>
-        <span class="icon">${icon(r)}</span><small>${t('bank {n}', { n: g.bank[r] })}</small></button>`;
-    }).join('');
+    // Guards & Raiders: goods trade at the bank too, after the five resources.
+    const kinds: TradeCard[] = g.rules.raiders ? [...RESOURCES, ...GOODS] : [...RESOURCES];
+    const have = (x: TradeCard) => (isGood(x) ? this.me.goods[x] : this.me.hand[x]);
+    const give = kinds
+      .map((x) => {
+        const ratio = g.tradeRatio(this.meId, x);
+        const ok = can && have(x) >= ratio;
+        return `<button class="bank-card ${isGood(x) ? 'good' : ''} ${x === GOODS[0] ? 'first-good' : ''} ${d.bankGive === x ? 'sel' : ''} ratio-${ratio}" style="--c:${tradeInfo(x).color}" data-action="bank-give" data-arg="${x}" ${ok ? '' : 'disabled'} title="${tradeName(x)}">
+        <span class="icon">${tradeIcon(x)}</span><b class="ratio">${ratio}:1</b><small>${t('have {n}', { n: have(x) })}</small></button>`;
+      })
+      .join('');
+    const get = kinds
+      .map((x) => {
+        const stock = isGood(x) ? null : g.bank[x];
+        const ok = can && (stock === null || stock > 0) && d.bankGive !== x;
+        return `<button class="bank-card ${isGood(x) ? 'good' : ''} ${x === GOODS[0] ? 'first-good' : ''} ${d.bankGet === x ? 'sel' : ''}" style="--c:${tradeInfo(x).color}" data-action="bank-get" data-arg="${x}" ${ok ? '' : 'disabled'} title="${tradeName(x)}">
+        <span class="icon">${tradeIcon(x)}</span><small>${stock === null ? tradeName(x) : t('bank {n}', { n: stock })}</small></button>`;
+      })
+      .join('');
     const max = this.bankMax();
     const qty = Math.min(d.bankQty, Math.max(1, max));
     let summary = `<span class="muted">${t('Pick what to give and what to get.')}</span>`;
     if (d.bankGive && d.bankGet && max > 0) {
       const ratio = g.tradeRatio(this.meId, d.bankGive);
       summary = `<div class="bank-deal">
-        <div class="mini-cards">${resCards({ [d.bankGive]: ratio * qty })}</div><span class="offer-arrow">→</span><div class="mini-cards">${resCards({ [d.bankGet]: qty })}</div>
+        <div class="mini-cards">${tradeCards(d.bankGive, ratio * qty)}</div><span class="offer-arrow">→</span><div class="mini-cards">${tradeCards(d.bankGet, qty)}</div>
         <span class="stepper"><button data-action="bank-qty" data-arg="-" ${qty > 1 ? '' : 'disabled'}>−</button><b>×${qty}</b><button data-action="bank-qty" data-arg="+" ${qty < max ? '' : 'disabled'}>+</button></span></div>`;
     }
+    const goodsNote = g.rules.raiders
+      ? ` ${t('Goods trade 4:1 as well, or 2:1 once your Harbor Hall reaches level 3, which also makes every resource 3:1.')}`
+      : '';
     return `
       ${can ? '' : `<p class="hint">${t('You can trade with the bank on your turn after the roll (any time in Rush mode).')}</p>`}
-      <p class="muted">${t('Harbors you have settled improve your rates: 3:1 for any resource, 2:1 for their own.')}</p>
+      <p class="muted">${t('Harbors you have settled improve your rates: 3:1 for any resource, 2:1 for their own.')}${goodsNote}</p>
       <div class="trade-row"><h4>${t('Give')}</h4><div class="bank-cards">${give}</div></div>
       <div class="trade-row"><h4>${t('Get')}</h4><div class="bank-cards">${get}</div></div>
       <div class="bank-summary">${summary}</div>
@@ -1479,7 +1815,7 @@ export class GameView {
       (r) => `<button class="chip" data-action="windfall-pick" data-arg="${r}" ${picks.length < 2 && this.g.bank[r] > picks.filter((p) => p === r).length ? '' : 'disabled'}>${icon(r)}<small>${resName(r)}</small></button>`,
     ).join('');
     return this.wrapModal(`
-      <h2>${CARD_INFO.windfall.icon} ${cardName('windfall')}</h2><p>${t('Pick any 2 resources from the bank.')}</p>
+      <h2>${art('windfall')} ${cardName('windfall')}</h2><p>${t('Pick any 2 resources from the bank.')}</p>
       <div class="chips">${chips}</div>
       <p class="picks">${picks.map((r) => icon(r)).join(' ') || '&nbsp;'}</p>
       <div class="modal-actions">
@@ -1492,7 +1828,7 @@ export class GameView {
   private modalEmbargo(): string {
     const chips = RESOURCES.map((r) => `<button class="chip" data-action="embargo" data-arg="${r}">${icon(r)}<small>${resName(r)}</small></button>`).join('');
     return this.wrapModal(`
-      <h2>${CARD_INFO.embargo.icon} ${cardName('embargo')}</h2><p>${cardText('embargo')}</p>
+      <h2>${art('embargo')} ${cardName('embargo')}</h2><p>${cardText('embargo')}</p>
       <div class="chips">${chips}</div>
       <div class="modal-actions"><button data-action="close">${t('Cancel')}</button></div>`);
   }
@@ -1500,7 +1836,7 @@ export class GameView {
   private modalRules(): string {
     const g = this.g;
     const r = g.rules;
-    const cards = (Object.keys(CARD_INFO) as CardType[]).map((c) => `<li>${CARD_INFO[c].icon} <b>${cardName(c)}</b>: ${cardText(c)}</li>`).join('');
+    const cards = (Object.keys(CARD_INFO) as CardType[]).map((c) => `<li>${art(c)} <b>${cardName(c)}</b>: ${cardText(c)}</li>`).join('');
     const sea = g.board.seafaring;
     const fog = g.board.hexes.some((h) => h.kind === 'fog') || g.board.map === 'cloudbank';
     const gold = fog || g.board.hexes.some((h) => h.terrain === 'gold');
@@ -1526,44 +1862,60 @@ export class GameView {
       <p>${r.rushMode ? t('Every match is a freshly grown island. First to {n} victory points wins the moment they reach it.', { n: r.targetVp }) : t('Every match is a freshly grown island. First to {n} victory points on their own turn wins.', { n: r.targetVp })}</p>
       <div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
       <ul class="rules-list">
-        ${r.rushMode ? li(`⚡ ${t('Rush mode:')}`, t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Windfall and Embargo can be played even on other players’ turns.')) : ''}
-        ${li(t('Setup:'), t('each player places an outpost and a road, then again in reverse order. Your second outpost pays out at once.'))}
-        ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching outpost (1) and stronghold (2).'))}
+        ${r.rushMode ? li(`⚡ ${t('Rush mode:')}`, t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.')) : ''}
+        ${
+          r.raiders
+            ? li(t('Setup:'), t('each player places a settlement and a road, then a city and a road in reverse order. Your city pays out at once.'))
+            : li(t('Setup:'), t('each player places a settlement and a road, then again in reverse order. Your second settlement pays out at once.'))
+        }
+        ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching settlement (1) and city (2).'))}
         ${r.luckyDoubles ? li(t('Lucky doubles:'), t('roll doubles and every producing tile pays out twice.')) : ''}
         ${li(t('A 7 brings the Storm:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Storm statue to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
         ${sea ? li(`🏴‍☠️ ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
         ${r.gentleStorm ? li(t('Gentle Storm:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
         ${gold ? li(`🪙 ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
-        ${li(t('Building:'), sea ? t('outposts need a free corner on your road or ship, at least two steps from any other building.') : t('outposts need a free corner on your road, at least two steps from any other building.'))}
+        ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
-        ${li(t('Bonuses:'), t('Longest Road (5+ in a chain) and Warden (3+ Scouts played) are worth 2 VP each.'))}
+        ${li(t('Bonuses:'), t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}
         ${sea ? li(t('Ships'), t('sail on open water from your coastal buildings or your other ships. A chain switches between roads and ships only at your own building.')) : ''}
-        ${sea ? li(t('Landfall:'), t('your first outpost on each island you didn’t start on is worth +1 VP.')) : ''}
+        ${sea ? li(t('Landfall:'), t('your first settlement on each island you didn’t start on is worth +1 VP.')) : ''}
         ${fog ? li(t('Clouds:'), t('build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick).')) : ''}
         ${timer ? li(t('Timed turns:'), t('when the clock runs out, the game plays your move for you.')) : ''}
       </ul>
       ${
         r.raiders
           ? `<h3>🛡️ ${t('Guards & Raiders')}</h3><ul class="rules-list">
-          ${li(t('The fleet:'), t('an event die rolls with the dice. Half its faces move the raider fleet one step; when it reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
-          ${li(t('Strength and defense:'), t('the raiders are as strong as the number of strongholds on the board. The defense is the total rank of all ready guards.'))}
+          ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
+          ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.'))}
           ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a development card.'))}
-          ${li(t('Defeat:'), t('the weakest defenders who own strongholds lose one: a palisade breaks instead if they have one, otherwise the stronghold falls back to an outpost.'))}
-          ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs a stronghold) and ready them with grain. After an attack every guard must be readied again.'))}
+          ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: a wall breaks instead if they have one, otherwise the city falls back to a settlement.'))}
+          ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.'))}
           ${li(t('Chase:'), t('on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.'))}
-          ${li(t('Palisades:'), t('around a stronghold they raise your discard limit by {n} and take one defeat for it.', { n: RAID.palisadeLimit }))}
-          </ul>`
+          ${li(t('Walls:'), t('around a city they raise your discard limit by {n} and take one defeat for it.', { n: RAID.palisadeLimit }))}
+          </ul>
+          <h3>${art('crown')} ${t('Goods & Halls')}</h3><ul class="rules-list">
+          ${li(t('Goods:'), `${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}.`)}
+          ${li(t('Halls:'), t('each player has three, each with {top} levels. Raising one to level n costs n of its good and needs a city. Level {a} unlocks its ability; the first player to reach level {c} takes its crown (+{vp} VP), and the first to reach level {top} takes the crown from a holder still below it.', { a: HALL.ability, c: HALL.crownAt, top: HALL.max, vp: HALL.crownVp }))}
+          ${HALLS.map((h) => li(`${art(h)} ${hallName(h)}:`, `${art(HALL_INFO[h].good)} ${goodName(HALL_INFO[h].good)} · ${hallAbility(h)}`)).join('')}
+          ${li(t('Hall cards:'), t('when the event die shows a hall, everyone whose level in it reaches the red die draws one of its cards: level n draws on a red 1 to n + 1 (at most {n} in hand). Victory point cards are shown at once. Play the others on your turn after the roll, as many as you like.', { n: HALL.hand }))}
+          </ul>
+          ${HALLS.map(
+            (h) => `<h4>${art(h)} ${t('{hall} cards', { hall: hallName(h) })}</h4><ul class="rules-list compact">${(HALL_CARDS as readonly HallCard[])
+              .filter((c) => HALL_CARD_INFO[c].hall === h)
+              .map((c) => `<li>${art(c)} <b>${hallCardName(c)}</b> <small>×${HALL_CARD_INFO[c].count}</small>: ${hallCardText(c)}</li>`)
+              .join('')}</ul>`,
+          ).join('')}`
           : ''
       }
       <h3>${t('Costs')}</h3>
       <table class="costs-table">
         ${row('road', t('Road'), t('Connects your network'))}
         ${sea ? row('ship', t('Ship'), t('Carries your network across water')) : ''}
-        ${row('outpost', t('Outpost'), t('1 VP'))}
-        ${row('stronghold', t('Stronghold'), t('Upgrades an outpost: 2 VP, double yield'))}
+        ${row('outpost', t('Settlement'), t('1 VP'))}
+        ${row('stronghold', t('City'), t('Upgrades a settlement: 2 VP, double yield'))}
         ${row('card', t('Development card'), t('Draw from the development deck'))}
-        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Storm')) + row('palisade', t('Palisade'), t('Around a stronghold')) : ''}
+        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Storm')) + row('palisade', t('Wall'), t('Around a city')) : ''}
       </table>
       <h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>
       <div class="modal-actions"><button class="primary" data-action="close">${t('Got it')}</button></div>`,
@@ -1602,13 +1954,15 @@ export class GameView {
   private overScore(): string {
     const g = this.g;
     const cols: Array<{ key: keyof ReturnType<typeof g.vpBreakdown>; head: string; title: string; show: boolean }> = [
-      { key: 'outposts', head: '🏠', title: t('Outposts'), show: true },
-      { key: 'strongholds', head: '🏰', title: t('Strongholds'), show: true },
+      { key: 'outposts', head: '🏠', title: t('Settlements'), show: true },
+      { key: 'strongholds', head: '🏰', title: t('Cities'), show: true },
       { key: 'landmarks', head: '🗿', title: t('VP cards'), show: true },
       { key: 'longestRoad', head: '🛤️', title: t('Longest Road'), show: true },
-      { key: 'warden', head: '🧭', title: t('Warden'), show: true },
+      { key: 'warden', head: art('scout'), title: t('Warden'), show: true },
       { key: 'landfalls', head: '🏝️', title: t('Landfalls'), show: g.board.seafaring },
       { key: 'defender', head: '🛡️', title: t('Defender'), show: g.rules.raiders },
+      { key: 'crowns', head: art('crown'), title: t('Crowns'), show: g.rules.raiders },
+      { key: 'honors', head: art('honor'), title: t('Honors'), show: g.rules.raiders },
     ];
     const shown = cols.filter((c) => c.show);
     const head = shown.map((c) => `<th title="${c.title}"><span class="th-icon">${c.head}</span><small>${c.title}</small></th>`).join('');
@@ -1646,9 +2000,15 @@ export class GameView {
       [`🃏 ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
       [`🛤️ ${t('Roads built')}`, (p) => String(s(p).built.road)],
       ...(g.board.seafaring ? [[`⛵ ${t('Ships built')}`, (p: (typeof players)[number]) => String(s(p).built.ship)] as [string, (p: (typeof players)[number]) => string]] : []),
-      [`🏠 ${t('Outposts founded')}`, (p) => String(s(p).built.outpost)],
-      [`🏰 ${t('Strongholds raised')}`, (p) => String(s(p).built.stronghold)],
-      ...(g.rules.raiders ? [[`🛡️ ${t('Guards recruited')}`, (p: (typeof players)[number]) => String(s(p).built.guard)] as [string, (p: (typeof players)[number]) => string]] : []),
+      [`🏠 ${t('Settlements built')}`, (p) => String(s(p).built.outpost)],
+      [`🏰 ${t('Cities built')}`, (p) => String(s(p).built.stronghold)],
+      ...(g.rules.raiders
+        ? ([
+            [`🛡️ ${t('Guards recruited')}`, (p) => String(s(p).built.guard)],
+            [`📦 ${t('Goods made')}`, (p) => String(s(p).goods ?? 0)],
+            [`🏛️ ${t('Hall levels')}`, (p) => String(HALLS.reduce((n, h) => n + p.halls[h], 0))],
+          ] as Array<[string, (p: (typeof players)[number]) => string]>)
+        : []),
     ];
     // The highest number in each row stands out.
     const body = rows

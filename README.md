@@ -1,6 +1,6 @@
 # Colonist Rush
 
-A hex-island settlement and trading game for the browser. Every match grows a new map, and 2–6 players (friends or AI captains) race to a victory-point target by founding outposts, raising strongholds, sailing ships to new islands, trading, and steering the Storm onto their rivals.
+A hex-island settlement and trading game for the browser. Every match grows a new map, and 2–6 players (friends or AI captains) race to a victory-point target by building settlements and cities, sailing ships to new islands, trading, and steering the Storm onto their rivals.
 
 The board is drawn in 3D (tilted tiles with cliffs, standing pieces, a stone Storm statue and a pirate ship) and you can zoom and drag it around. There are sound effects, music and a turn alert, and the whole game is in English and Hebrew.
 
@@ -41,7 +41,7 @@ In a game there is chat, and **Trade** opens the trade window: on the **Players*
 
 **Robbery:** everyone sees that a card was stolen, but only the thief and the victim see which one. The victim gets a big notice over the board with the card they lost.
 
-**End of the game:** a window with three tabs: **Score** (outposts, strongholds, VP cards, Longest Road, Warden, Landfalls and Defender each in its own column, then the total), **Statistics** (dice rolls, cards from dice and from everything else, steals, discards, trades, cards bought and played, pieces built) and **Dice** (how often each number came up against its odds).
+**End of the game:** a window with three tabs: **Score** (settlements, cities, VP cards, Longest Road, Warden, Landfalls and Defender each in its own column, then the total), **Statistics** (dice rolls, cards from dice and from everything else, steals, discards, trades, cards bought and played, pieces built) and **Dice** (how often each number came up against its odds).
 
 **Playing with friends on the same Wi-Fi:** run `npm.cmd run dev:lan` (or `npm.cmd run build` then `npm.cmd start`). The lobby then shows a link with your network address for friends to open. Windows may ask to let Node.js through the firewall: allow it on private networks.
 
@@ -57,12 +57,12 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | --- | --- |
 | Map | **Classic**: one big hexagon-shaped island with harbors all around. **Heartland**: one big island in a new shape every game. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. **Custom**: a map you draw yourself in the map editor. |
 | Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. Custom maps are as big as you draw them. |
-| ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards (a card can be played the moment you buy it) and trade with the bank, their harbors or each other at any time, without waiting for their turn. Windfall and Embargo can be played even on other players' turns. The first to reach the target wins on the spot. |
-| 🛡️ Guards & Raiders | Off by default. Adds guards, palisades and a raider fleet that attacks the island; see the rules below. |
+| ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards (a card can be played the moment you buy it) and trade with the bank, their harbors or each other at any time, without waiting for their turn. Two Resources and Monopoly can be played even on other players' turns. The first to reach the target wins on the spot. |
+| 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards and crowns; guards and walls defend against a raider fleet. Switching it on moves a 10 VP goal to 13. See the rules below. |
 | Victory points | 8 to 25. Longer games get more pieces, a bigger bank and a bigger development deck. |
 | Discard limit | 7 to 20: when a 7 is rolled, you lose half your hand only if you hold more cards than this. |
 | Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
-| Development cards | Auto (the usual deck for the players and the target), or set how many Scouts, Windfalls, Trailblazers, Embargos and Landmarks the deck holds (0 to 40 each). |
+| Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). |
 | Dice | **Random**, or **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds. |
 | Gentle Storm | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
 | Lucky doubles | Doubles make every producing tile pay out twice. |
@@ -85,19 +85,19 @@ Maps are kept in your browser; as host, your map goes to everyone in the room. T
 
 ## Rules in short
 
-- **Setup:** everyone places an outpost and a road, then again in reverse order. Your second outpost pays out immediately.
-- **Rolling:** every tile showing the dice total pays its resource to each outpost (1) and stronghold (2) touching it.
+- **Setup:** everyone places a settlement and a road, then again in reverse order. Your second settlement pays out immediately.
+- **Rolling:** every tile showing the dice total pays its resource to each settlement (1) and city (2) touching it.
 - **Lucky doubles:** doubles make every producing tile pay out twice (can be turned off).
 - **A 7 brings the Storm:** anyone over the discard limit (7 by default) discards half; the roller moves the Storm to a land tile (it stops producing) and robs a neighbor.
 - **🪙 Gold Vein:** pays out like any other tile, but you choose which resource each card is. Gold never gets a 6 or an 8.
-- **Building:** outposts need a free corner on your road or ship, two steps from any building.
+- **Building:** settlements need a free corner on your road or ship, two steps from any building.
 - **Trading:** 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer deals to other players.
-- **Bonuses:** Longest Road (5+ in a chain) and Warden (3+ Scouts played) are worth 2 VP each.
+- **Bonuses:** Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.
 
 On every map except Heartland:
 
 - **Ships** sail on open water from your coastal buildings or your other ships. Roads and ships count together for Longest Road, but a chain switches between them only at your own building.
-- **Landfall:** your first outpost on each island you didn't start on is worth +1 VP.
+- **Landfall:** your first settlement on each island you didn't start on is worth +1 VP.
 - **🌀 The Maelstrom:** on a 7 the roller may stir up the Maelstrom on a sea tile instead of moving the Storm. No ship can sail its waters, and the roller robs a player with a ship beside it.
 - **Gold:** the outer islands of Outer Isles and the small islands of Shattered Isles hold Gold Veins.
 - **Cloud** (Cloudbank and custom maps): build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick). Some clouds hide gold. What's under the cloud stays on the server until then, so nobody can peek.
@@ -106,28 +106,57 @@ On every map except Heartland:
 | --- | --- | --- |
 | Road | 🌲 🧱 | Extends your network over land |
 | Ship | 🌲 🐑 | Extends your network over water |
-| Outpost | 🌲 🧱 🐑 🌾 | 1 VP |
-| Stronghold | 🌾🌾 ⛏️⛏️⛏️ | Upgrades an outpost: 2 VP, double yield |
-| Development card | 🐑 🌾 ⛏️ | Scout, Windfall, Trailblazer, Embargo or Landmark |
+| Settlement | 🌲 🧱 🐑 🌾 | 1 VP |
+| City | 🌾🌾 ⛏️⛏️⛏️ | Upgrades a settlement: 2 VP, double yield |
+| Development card | 🐑 🌾 ⛏️ | Knight, Two Resources, Two Roads, Monopoly or Victory Point |
 
 ### 🛡️ Guards & Raiders
 
-An optional mode with more to build and a threat from the sea.
+An optional, longer mode with more to build and a threat from the sea. It plays to 13 VP unless you pick another goal.
 
-- **The fleet:** an event die rolls with the dice. Half its faces move the raider fleet one step closer; after 7 steps the raiders attack.
-- **Strength and defense:** the raiders are as strong as the number of strongholds on the board. The defense is the total rank of all ready guards.
+- **Setup:** everyone places a settlement and a road, then a **city** and a road in reverse order. The city pays out at once.
+- **The fleet:** an event die rolls with the two dice, one of which is red. Half its faces move the raider fleet one step closer; after 7 steps the raiders attack. The other half each show one of the three halls (see below).
+- **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a development card.
-- **Defeat:** the weakest defenders who own strongholds lose one. A palisade breaks instead if they have one; otherwise the stronghold falls back to an outpost.
-- **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs a stronghold) and ready them with grain. After an attack every guard must be readied again.
+- **Defeat:** the weakest defenders who own cities lose one. A wall breaks instead if they have one; otherwise the city falls back to a settlement.
+- **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.
 - **Chase:** on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.
-- **Palisades:** built around a stronghold, they raise your discard limit by 2 and take one defeat for it.
+- **Walls:** built around a city, they raise your discard limit by 2 and take one defeat for it.
 
 | Build | Cost | Gives |
 | --- | --- | --- |
 | Guard | 🐑 ⛏️ | A rank 1 guard on a corner your road reaches |
 | Promote | 🐑 ⛏️ | Raises a guard one rank |
 | Ready | 🌾 | A ready guard defends and can chase the Storm |
-| Palisade | 🧱🧱 | Protects a stronghold |
+| Wall | 🧱🧱 | Protects a city |
+
+#### Goods and halls
+
+- **Goods:** a city next to a 🐑 Sheep, ⛏️ Iron or 🌲 Tree tile takes 1 resource and 1 good instead of 2 resources: 🧵 Sailcloth, ⚙️ Steel or 📜 Charts. Goods don't count toward the Storm's discard limit, and they trade at the bank 4:1 like resources, in either direction.
+- **Halls:** everyone has three, each with five levels, starting at level 0. Raising a hall to level *n* costs *n* of its good (1, then 2, 3, 4 and 5) and needs at least one city. Level 3 unlocks the hall's ability. The first player to bring a hall to level 4 takes its crown, worth 2 VP; the first to reach level 5 takes the crown from a holder who is still below 5.
+- **The halls window** shows each hall as a C-shaped board of five boxes, one per level, with the goods that level costs drawn on it. Tap a box to turn it over: its back shows the red die numbers that bring that level a hall card.
+
+| Hall | Good | Ability from level 3 |
+| --- | --- | --- |
+| ⚖️ Harbor Hall | 🧵 Sailcloth | Bank trades cost 3:1 for resources and 2:1 for goods |
+| 🗼 Watch Hall | ⚙️ Steel | Your guards can reach rank 3 |
+| 📚 Lore Hall | 📜 Charts | A roll that brings you nothing (not a 7) lets you pick 1 resource |
+
+- **Hall cards:** when the event die shows a hall, every player whose level in that hall reaches the red die draws a card from that hall's deck, starting with the player whose turn it is. A hall at level *n* draws on a red 1 to *n* + 1:
+
+| Level | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- |
+| Red die | 1–2 | 1–3 | 1–4 | 1–5 | 1–6 |
+
+You hold at most 4 hall cards; with 4 in hand you draw nothing. Victory point cards are shown at once and count straight away. Play the rest on your own turn after the roll, as many as you like. Other players see how many you hold, not which.
+
+| Hall | Cards (how many) |
+| --- | --- |
+| ⚖️ Harbor Hall | 🐫 Caravan (3): take 1 of each good. 💰 Tribute (3): every opponent holding more resource cards than you gives you 1 at random. 🏷️ Harbor Dues (3): pick 1 resource per harbor you have settled (1 to 3). 🏺 Bazaar (3): every opponent hands you 1 of the good they hold most of. 🏅 Golden Charter (1): 1 VP. |
+| 🗼 Watch Hall | 📯 Rally (3): ready up to 2 guards for free. 🪖 Muster (3): recruit a guard for free. 🎖️ Drill (3): promote a guard for free. 🏮 Signal Fire (3): the raider fleet falls back 2 steps. 🚩 Hero's Banner (1): 1 VP. |
+| 📚 Lore Hall | ⚗️ Assay (3): pick 1 resource per city you own. 🌻 Harvest (3): every tile around one of your cities pays you 1 of its resource. 🎓 Scholar (3): draw a development card for free. ⚒️ Masonry (3): a free wall around one of your cities. 🔭 Observatory (1): 1 VP. |
+
+A card that does nothing at the moment (Muster with no free corner, say) can still be played to make room in your hand.
 
 Keyboard: `Space` or `R` roll (not in Rush mode, where the dice roll by themselves), `E` end turn, `Esc` cancel, `+` / `-` zoom, `0` reset the view.
 

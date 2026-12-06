@@ -668,7 +668,8 @@ label.toggle small {
   border: 1px solid var(--line-soft);
   background: rgba(8, 16, 34, 0.35);
 }
-.waiting {
+/* The lobby line while waiting for the host (not the player cards, which also use .waiting) */
+p.waiting {
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -902,6 +903,16 @@ label.toggle small {
   animation: pulse 0.8s infinite;
 }
 
+/* Drawn art: 1em square, in line with text */
+svg.art {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.18em;
+  overflow: visible;
+  flex: none;
+}
+
 /* dice */
 .dice-slot {
   margin-inline-start: auto;
@@ -940,10 +951,28 @@ label.toggle small {
   background: radial-gradient(circle at 35% 35%, #3b4466, #12172a);
   border-radius: 50%;
 }
+/* Guards & Raiders: the red die decides who draws hall cards. */
+.die.red {
+  background: linear-gradient(145deg, #ff7a6b, #c92f22);
+  box-shadow:
+    0 3px 0 #7e1b13,
+    0 6px 10px rgba(0, 0, 0, 0.35);
+}
+.die.red span.on {
+  background: radial-gradient(circle at 35% 35%, #ffffff, #f0e2cc);
+}
+.die.mini {
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  gap: 1px;
+  border-radius: 3px;
+  box-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.45);
+}
 .dice.rolling .die {
   animation: tumble 0.7s cubic-bezier(0.3, 0.7, 0.4, 1);
 }
-.dice.rolling .die:nth-of-type(2) {
+.dice.rolling .die + .die {
   animation-duration: 0.62s;
 }
 @keyframes tumble {
@@ -979,6 +1008,10 @@ label.toggle small {
 .event-die.ship {
   background: linear-gradient(145deg, #4a1d27, #2a0f15);
   border-color: #a33a4e;
+}
+.event-die .art {
+  width: 24px;
+  height: 24px;
 }
 .lucky-badge {
   background: linear-gradient(90deg, #ff4d6d, #f9a03f);
@@ -1662,6 +1695,10 @@ svg.board {
   font-size: 1.5rem;
   filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.35));
 }
+.res-card .icon .art {
+  width: 1.3em;
+  height: 1.3em;
+}
 .res-card .count {
   position: absolute;
   top: -8px;
@@ -1719,6 +1756,12 @@ svg.board {
 }
 .dev-card .icon {
   font-size: 1.2rem;
+  display: inline-flex;
+}
+.dev-card .icon .art {
+  width: 28px;
+  height: 28px;
+  filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.45));
 }
 .dev-card.passive:disabled {
   opacity: 0.85;
@@ -2109,6 +2152,12 @@ svg.board {
 .offer-arrow {
   font-size: 1.3rem;
   color: var(--gold);
+}
+/* Arrows point the way the text reads. */
+[dir='rtl'] .offer-arrow,
+[dir='rtl'] .flip-rtl {
+  display: inline-block;
+  transform: scaleX(-1);
 }
 .mini-cards {
   display: flex;
@@ -2993,6 +3042,460 @@ svg.board {
   display: none;
 }
 
+/* ------------------------------------------------------- goods and halls */
+
+.nowrap {
+  white-space: nowrap;
+}
+.hand-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 6px 3px;
+  background: var(--line);
+}
+/* Goods: a crate-like card beside the resources. */
+.res-card.good {
+  width: 48px;
+  border: 3px double rgba(255, 236, 190, 0.8);
+  border-radius: 14px 14px 7px 7px;
+}
+.dev-card.hall-card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hc) 40%, #1c2538), color-mix(in srgb, var(--hc) 14%, #121a2a));
+  border-color: color-mix(in srgb, var(--hc) 55%, #2a3550);
+}
+.dev-card.hall-card.ready {
+  border-color: var(--hc);
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.35),
+    0 0 12px color-mix(in srgb, var(--hc) 45%, transparent);
+}
+.dev-card.hall-card.active {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.hall-lv .art {
+  margin-inline-end: 1px;
+}
+.hall-lv {
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 2px solid var(--c);
+  border-radius: 4px;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.build.halls.ready {
+  border-color: var(--gold);
+  box-shadow: 0 0 12px rgba(244, 198, 79, 0.35);
+}
+.event-die.hall {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--hc) 55%, #1d2740), color-mix(in srgb, var(--hc) 22%, #121a2c));
+  border-color: var(--hc);
+}
+.halls-stats {
+  margin-top: 3px;
+  gap: 8px;
+  font-size: 0.74rem;
+}
+.halls-stats .sep {
+  width: 1px;
+  background: var(--line);
+}
+.badge.crown {
+  background: rgba(244, 198, 79, 0.25);
+  font-weight: 700;
+}
+.bank-card.good {
+  border-style: dashed;
+}
+.bank-card.first-good {
+  grid-column-start: 1;
+}
+
+/* The halls window */
+.goods-have {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 10px 0 12px;
+}
+.goods-have small {
+  flex: 1 1 220px;
+  line-height: 1.4;
+}
+/* Three C-shaped boards, one per hall: five level boxes round each C */
+.hall-boards {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 10px 2px 10px;
+  margin-bottom: 4px;
+  scrollbar-width: thin;
+}
+.hall-board {
+  flex: 0 0 212px;
+  scroll-snap-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 12px;
+  border-radius: 18px;
+  background:
+    radial-gradient(130% 60% at 50% 0%, color-mix(in srgb, var(--hc) 24%, transparent), transparent 70%),
+    linear-gradient(180deg, #13203d, #0c1428);
+  border: 1px solid color-mix(in srgb, var(--hc) 45%, #22304f);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.hall-board:first-child {
+  margin-inline-start: auto;
+}
+.hall-board:last-child {
+  margin-inline-end: auto;
+}
+.modal .hall-board h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: color-mix(in srgb, var(--hc) 55%, white);
+}
+.hall-c {
+  position: relative;
+  width: 196px;
+  height: 206px;
+  flex: none;
+}
+.hall-c-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hall-c-bg path {
+  fill: none;
+  stroke-linecap: round;
+}
+.hall-c-bg .edge {
+  stroke: #4a2f18;
+  stroke-width: 76;
+}
+.hall-c-bg .felt {
+  stroke: color-mix(in srgb, var(--hc) 34%, #13203a);
+  stroke-width: 68;
+}
+.hall-c-bg .inlay {
+  stroke: color-mix(in srgb, var(--hc) 65%, white);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 5;
+  opacity: 0.5;
+}
+.hall-c-bg .track {
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 5;
+}
+.hall-c-bg .track.done {
+  stroke: color-mix(in srgb, var(--hc) 75%, white);
+  filter: drop-shadow(0 0 3px var(--hc));
+}
+/* The hall itself, in the hollow of the C */
+.hall-core {
+  position: absolute;
+  left: 128px;
+  top: 103px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.hall-core .art {
+  width: 56px;
+  height: 56px;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.5));
+}
+.core-lv {
+  font-size: 0.72rem;
+  font-weight: 900;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid var(--hc);
+}
+/* A level box: the goods it costs on the front, its red die numbers on the back */
+.hall-box {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  margin: -30px 0 0 -30px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+  perspective: 600px;
+}
+.hall-box:hover:not(:disabled),
+.hall-box:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
+.hall-box .flip {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.3, 1.15);
+}
+.hall-box:hover .flip {
+  transform: translateY(-2px);
+}
+.hall-box.flipped .flip {
+  transform: rotateY(180deg);
+}
+.hall-box.flipped:hover .flip {
+  transform: rotateY(180deg) translateY(-2px);
+}
+.hall-box .face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 12px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(160deg, #fdf3da, #d9bf8a);
+  border: 2px solid #5c3a1c;
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.45),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+  color: #2a1a0c;
+}
+.hall-box .back {
+  transform: rotateY(180deg);
+  background: radial-gradient(circle at 50% 30%, #4d201c, #1f0d0f);
+  border-color: #d2392b;
+  color: #ffd8cf;
+}
+.hall-box .back small {
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.hall-box.done .front {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--hc) 45%, #fff6dc), color-mix(in srgb, var(--hc) 85%, #3a2614));
+  border-color: color-mix(in srgb, var(--hc) 40%, #2a1a0c);
+}
+.hall-box.next .front {
+  border-color: var(--gold);
+}
+.hall-box.next.ready .front {
+  animation: box-ready 1.3s ease-in-out infinite;
+}
+@keyframes box-ready {
+  50% {
+    box-shadow:
+      0 3px 0 rgba(0, 0, 0, 0.45),
+      0 0 14px 3px rgba(244, 198, 79, 0.75);
+  }
+}
+.hall-box.locked .front {
+  filter: saturate(0.45) brightness(0.72);
+}
+.box-goods {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  gap: 0 1px;
+  width: 50px;
+}
+.box-goods .art {
+  width: 22px;
+  height: 22px;
+}
+.box-goods.g1 .art {
+  width: 36px;
+  height: 36px;
+}
+.box-goods.g2 .art {
+  width: 24px;
+  height: 24px;
+}
+.box-goods.g5 {
+  width: 54px;
+}
+.box-goods.g5 .art {
+  width: 17px;
+  height: 17px;
+}
+.box-lv {
+  position: absolute;
+  top: -8px;
+  inset-inline-start: -8px;
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #1b1209;
+  border: 2px solid color-mix(in srgb, var(--hc) 70%, white);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+.box-badge {
+  position: absolute;
+  top: -9px;
+  inset-inline-end: -9px;
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5));
+}
+.box-badge .art {
+  width: 100%;
+  height: 100%;
+}
+.box-check {
+  position: absolute;
+  bottom: -7px;
+  inset-inline-end: -7px;
+  width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--good);
+  border: 2px solid #0b2010;
+  color: #0b2010;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+.box-dice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  width: 50px;
+}
+/* Below each C: raising the hall, its ability and its crown */
+.hall-info {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+.hall-info .hall-raise {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.cost-goods {
+  display: inline-flex;
+  gap: 1px;
+}
+.cost-goods .art {
+  width: 15px;
+  height: 15px;
+}
+.hall-info .hall-top {
+  text-align: center;
+  padding: 5px 0;
+}
+.hall-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.hall-line > .art {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.hall-line.on {
+  color: var(--good);
+}
+.hall-line.crown-holder {
+  color: var(--gold);
+}
+.hall-line small {
+  opacity: 0.85;
+}
+.hall-rivals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 2px;
+}
+.rival {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--pc);
+  white-space: nowrap;
+}
+.halls-how {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  margin: 4px 0;
+}
+.hall-top {
+  color: var(--gold);
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+.hall-others {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hall-others li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(8, 16, 34, 0.45);
+  border-inline-start: 4px solid var(--pc);
+  font-size: 0.86rem;
+}
+.hall-others .seat-name {
+  flex: 1;
+  font-weight: 700;
+}
+.hall-levels {
+  display: inline-flex;
+  gap: 8px;
+}
+.modal > h4 {
+  margin: 12px 0 4px;
+  font-size: 0.8rem;
+}
+.rules-list.compact {
+  gap: 3px;
+  font-size: 0.88rem;
+}
+
 /* ------------------------------------------------------------ small screens */
 
 @media (max-width: 1100px) {
@@ -3133,6 +3636,10 @@ svg.board {
     width: 22px;
     height: 22px;
     font-size: 0.8rem;
+  }
+  .event-die .art {
+    width: 17px;
+    height: 17px;
   }
   .dice.empty {
     font-size: 0.7rem;
@@ -3323,6 +3830,21 @@ svg.board {
     height: 20px;
     font-size: 0.74rem;
   }
+  /* Goods sit beside the resources in one row: the icon is enough. */
+  .res-card.good {
+    max-width: 46px;
+  }
+  .res-card.good .label {
+    display: none;
+  }
+  .hand-sep {
+    margin: 4px 0;
+  }
+  .hall-boards {
+    margin: 0 -14px 4px;
+    padding: 10px 14px 10px;
+    gap: 10px;
+  }
   .cards {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -3336,6 +3858,10 @@ svg.board {
     flex: 0 0 auto;
     padding: 4px 8px;
     font-size: 0.78rem;
+  }
+  .dev-card .icon .art {
+    width: 22px;
+    height: 22px;
   }
   .actions {
     flex-direction: column;
@@ -3355,6 +3881,10 @@ svg.board {
   .action-group {
     flex-wrap: nowrap;
     gap: 5px;
+  }
+  /* Each group keeps its full width and the row scrolls, so groups never draw over each other. */
+  .build-row > .action-group {
+    flex-shrink: 0;
   }
   .action-group.guards {
     padding-inline-start: 6px;
@@ -3623,6 +4153,9 @@ svg.board {
   }
   .action-group {
     flex-wrap: wrap;
+  }
+  .build-row > .action-group {
+    flex-shrink: 1;
   }
   .editor-body {
     grid-template-columns: minmax(0, 1fr) 230px;

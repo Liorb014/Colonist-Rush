@@ -252,7 +252,7 @@ describe('the sea', () => {
     expect(game.longestRoadFor(0)).toBe(1);
   });
 
-  it('awards +1 VP for the first outpost on each new island', () => {
+  it('awards +1 VP for the first settlement on each new island', () => {
     const game = pastSetup({ map: 'outer-isles', seed: 6 });
     const p = game.players[0];
     const { board } = game;

@@ -98,7 +98,7 @@ describe('Rush mode', () => {
     }
   });
 
-  it('makes bought cards playable at once, and Windfall and Embargo even off-turn', () => {
+  it('makes bought cards playable at once, and Two Resources and Monopoly even off-turn', () => {
     const game = pastSetup({ seed: 5, rushMode: true });
     give(game, 2, { iron: 1, fiber: 1, grain: 1 });
     const card = game.buyCard(2);

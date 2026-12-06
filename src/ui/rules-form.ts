@@ -1,8 +1,9 @@
 import { TIMER_PRESETS, TIMER_RANGE } from '../game/clock';
 import { bankSize, deckCounts } from '../game/game';
 import { MAP_INFO, customProblems, effectiveSize } from '../game/maps';
-import { BANK_RANGE, CARD_INFO, CARD_TYPES, DECK_MAX, DISCARD_RANGE, MAP_IDS, MAP_SIZES, VP_RANGE, type CardType, type DevDeck } from '../game/types';
+import { BANK_RANGE, CARD_TYPES, DECK_MAX, DEFAULT_RULES, DISCARD_RANGE, MAP_IDS, MAP_SIZES, RAIDERS_VP, VP_RANGE, type CardType, type DevDeck } from '../game/types';
 import { cleanRoomOptions, type RoomOptions } from '../net/protocol';
+import { art } from './art';
 import { esc } from './html';
 import { cardName, errHtml, mapBlurb, mapName, sizeName, sizeNote, t } from './i18n';
 import { loadMaps } from './map-library';
@@ -61,7 +62,7 @@ function amountsHtml(o: RoomOptions, players: number): string {
       ${
         d
           ? `<div class="deck-grid">${CARD_TYPES.map(
-              (c) => `<div class="deck-item"><span>${CARD_INFO[c].icon} ${cardName(c)}</span>${stepper('devDeck', d[c], 0, DECK_MAX, cardName(c), c)}</div>`,
+              (c) => `<div class="deck-item"><span>${art(c)} ${cardName(c)}</span>${stepper('devDeck', d[c], 0, DECK_MAX, cardName(c), c)}</div>`,
             ).join('')}</div>`
           : ''
       }</div>`;
@@ -161,7 +162,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ${mapDetail}
       <div class="mode-toggles">
         ${toggle('rushMode', `⚡ ${t('Rush mode')}`, t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
-        ${toggle('raiders', `🛡️ ${t('Guards & Raiders')}`, t('recruit guards to defend your strongholds from a raider fleet'))}
+        ${toggle('raiders', `🛡️ ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards and crowns; guards defend your cities from a raider fleet'))}
       </div>
       ${slider('targetVp', t('Victory points to win'), VP_RANGE)}
       ${tooBig ? `<p class="hint">${t('High targets play best on a Large or Huge map.')}</p>` : ''}
@@ -193,6 +194,14 @@ export function readRuleChange(target: EventTarget | null, current: RoomOptions,
     const value = (el as HTMLSelectElement).value;
     const map = value === 'current' ? current.customMap : loadMaps()[Number(value)];
     return map ? { ...current, map: 'custom', customMap: map } : null;
+  }
+  if (key === 'raiders' && el instanceof HTMLInputElement) {
+    // The usual goal moves with the mode; a goal the host picked stays.
+    const on = el.checked;
+    let targetVp = current.targetVp;
+    if (on && targetVp === DEFAULT_RULES.targetVp) targetVp = RAIDERS_VP;
+    else if (!on && targetVp === RAIDERS_VP) targetVp = DEFAULT_RULES.targetVp;
+    return cleanRoomOptions({ ...current, raiders: on, targetVp }, current);
   }
   if (key === 'timerOn' && el instanceof HTMLInputElement) {
     return cleanRoomOptions({ ...current, turnTimer: el.checked ? current.turnTimer || TIMER_DEFAULT : 0 }, current);

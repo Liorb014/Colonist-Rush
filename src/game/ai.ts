@@ -1,6 +1,6 @@
 import { PIPS } from './board';
 import { Game, WARDEN_MIN, resCount } from './game';
-import { COSTS, RESOURCES, emptyRes, type BuildKind, type Resource, type ResourceMap } from './types';
+import { COSTS, GOODS, HALL, HALLS, HALL_CARD_INFO, HALL_INFO, RESOURCES, emptyRes, type BuildKind, type Good, type HallCard, type Resource, type ResourceMap } from './types';
 
 const RES_WEIGHT: Record<Resource, number> = { timber: 1, clay: 1, fiber: 0.9, grain: 1, iron: 0.95 };
 const MAX_ACTIONS_PER_TURN = 40;
@@ -223,6 +223,55 @@ function tryGuards(game: Game, pid: number): boolean {
   return false;
 }
 
+/** Guards & Raiders: the hall to raise now, if any: the one closest to its crown. */
+function hallToRaise(game: Game, pid: number) {
+  return argmax(
+    HALLS.filter((h) => game.canRaiseHall(pid, h)),
+    (h) => game.players[pid].halls[h],
+  );
+}
+
+/** Where a hall card that needs a corner goes. */
+function hallCardTarget(game: Game, pid: number, card: HallCard): number | undefined {
+  const spots = game.hallCardSpots(pid, card);
+  switch (HALL_CARD_INFO[card].target) {
+    case 'guardSpot':
+      return guardSpot(game, pid) ?? undefined;
+    case 'promote':
+      return argmax(spots, (v) => game.guards[v]!.rank + (game.guards[v]!.active ? 1 : 0)) ?? undefined;
+    case 'city':
+      return argmax(spots, (v) => resCount(vertexYield(game, v)) + game.board.vertices[v].hexes.filter((h) => h !== game.storm && game.board.hexes[h].terrain).length) ?? undefined;
+    case 'wallSpot':
+      return spots[0];
+    default:
+      return undefined;
+  }
+}
+
+/** Guards & Raiders: play hall cards that help now; one that cannot help only to make room in a full hand. */
+function tryHallCards(game: Game, pid: number): boolean {
+  if (!game.mayPlayHallCards(pid)) return false;
+  const p = game.players[pid];
+  for (const card of [...new Set(p.hallCards)]) {
+    if (!game.hallCardUseful(pid, card)) {
+      if (p.hallCards.length < HALL.hand) continue;
+      game.playHallCard(card);
+      return true;
+    }
+    if (card === 'signal' && game.raidTrack < 3) continue;
+    if (card === 'rally' && !raidDanger(game, pid) && game.raidTrack < 4) continue;
+    game.playHallCard(card, hallCardTarget(game, pid, card));
+    return true;
+  }
+  return false;
+}
+
+/** Guards & Raiders: goods of a hall already at the top are only good for trading. */
+function spareGood(game: Game, pid: number): Good | null {
+  const p = game.players[pid];
+  return GOODS.find((g) => HALLS.some((h) => HALL_INFO[h].good === g && p.halls[h] >= HALL.max) && p.goods[g] >= game.tradeRatio(pid, g)) ?? null;
+}
+
 export function chooseGoal(game: Game, pid: number): BuildKind {
   const p = game.players[pid];
   const hand = p.hand;
@@ -299,6 +348,8 @@ function chooseGold(game: Game, pid: number): ResourceMap {
  */
 function rushMove(game: Game, pid: number): (() => void) | null {
   if (!game.rules.rushMode || pid === game.current || !game.mayBuild(pid)) return null;
+  const hall = game.rules.raiders ? hallToRaise(game, pid) : null;
+  if (hall) return () => game.raiseHall(hall, pid);
   if (raidDanger(game, pid) && game.canAfford(pid, 'activate')) {
     const v = game.validActivateSpots(pid)[0];
     if (v !== undefined) return () => game.activateGuard(v, pid);
@@ -356,6 +407,11 @@ function tryBankTrade(game: Game, pid: number, goal: BuildKind): boolean {
   const hand = game.players[pid].hand;
   const cost = COSTS[goal];
   const need = RESOURCES.filter((r) => hand[r] < (cost[r] ?? 0) && game.bank[r] > 0);
+  const good = game.rules.raiders ? spareGood(game, pid) : null;
+  if (good && need.length) {
+    game.bankTrade(good, need[0]);
+    return true;
+  }
   for (const r of need) {
     const give = argmax(
       RESOURCES.filter((g) => g !== r && hand[g] - (cost[g] ?? 0) >= game.tradeRatio(pid, g)),
@@ -416,6 +472,9 @@ function buildEdge(game: Game, next: { kind: EdgeKind; edge: number }, pid = gam
 function mainStep(game: Game, pid: number): void {
   const p = game.players[pid];
   if (tryPlayCard(game, pid)) return;
+  if (tryHallCards(game, pid)) return;
+  const hall = game.rules.raiders ? hallToRaise(game, pid) : null;
+  if (hall) return game.raiseHall(hall);
   if (tryGuards(game, pid)) return;
 
   if (game.canAfford(pid, 'stronghold')) {

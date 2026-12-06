@@ -251,8 +251,9 @@ describe('Guards & Raiders', () => {
     expect(game.isOpenCorner(spot)).toBe(false);
     game.apply(0, { type: 'promoteGuard', vertex: spot });
     expect(game.guards[spot]!.rank).toBe(2);
-    // Rank 3 needs a stronghold.
+    // Rank 3 needs the Watch Hall at level 2.
     expect(game.validPromoteSpots(0)).not.toContain(spot);
+    expect(() => game.apply(0, { type: 'promoteGuard', vertex: spot })).toThrow('Rank 3 guards need Watch Hall level 3');
     game.apply(0, { type: 'activateGuard', vertex: spot });
     expect(game.guards[spot]!.active).toBe(true);
     expect(game.defenseOf(0)).toBe(2);
@@ -279,19 +280,21 @@ describe('Guards & Raiders', () => {
     throw new Error('the raiders never came');
   }
 
-  it('sacks the weakest stronghold when the guards are too few', () => {
+  const cities = (game: Game, pid: number) => game.buildings.filter((b) => b?.owner === pid && b.type === 'stronghold').length;
+
+  it('sacks a city of every weakest defender when the guards are too few', () => {
     const game = raidGame(6);
-    const v = game.validStrongholdSpots(1)[0];
-    game.buildings[v] = { owner: 1, type: 'stronghold' };
-    game.players[1].strongholdsLeft--;
-    game.players[1].outpostsLeft++;
+    // Everyone starts with one city; a guard keeps player 2 out of the weakest.
+    expect([0, 1, 2].map((p) => cities(game, p))).toEqual([1, 1, 1]);
+    const spot = game.validGuardSpots(2)[0];
+    game.guards[spot] = { owner: 2, rank: 1, active: true };
     rollIntoRaid(game);
-    expect(game.buildings[v]).toEqual({ owner: 1, type: 'outpost' });
     expect(game.log.some((e) => e.k === 'raidLost')).toBe(true);
-    expect(game.log.some((e) => e.k === 'sacked')).toBe(true);
+    expect(game.log.filter((e) => e.k === 'sacked').map((e) => e.player)).toEqual([0, 1]);
+    expect([0, 1, 2].map((p) => cities(game, p))).toEqual([0, 0, 1]);
   });
 
-  it('breaks a palisade instead of the stronghold behind it', () => {
+  it('breaks a wall instead of the city behind it', () => {
     const game = raidGame(6);
     const v = game.validStrongholdSpots(0)[0];
     game.buildings[v] = { owner: 0, type: 'stronghold' };
@@ -305,16 +308,20 @@ describe('Guards & Raiders', () => {
 
   it('rewards the strongest defender with a victory point and stands every guard down', () => {
     const game = raidGame(6);
-    const v = game.validStrongholdSpots(1)[0];
-    game.buildings[v] = { owner: 1, type: 'stronghold' };
-    const spot = game.validGuardSpots(2)[0];
-    game.guards[spot] = { owner: 2, rank: 2, active: true };
+    // The three cities from setup make the raiders 3 strong.
+    expect(game.raidStrength()).toBe(3);
+    const city = game.buildings.findIndex((b) => b?.owner === 1 && b.type === 'stronghold');
+    const [a, b] = game.validGuardSpots(2);
+    game.guards[a] = { owner: 2, rank: 2, active: true };
+    game.guards[b] = { owner: 2, rank: 1, active: true };
     const vp = game.publicVp(2);
     rollIntoRaid(game);
+    expect(game.log.some((e) => e.k === 'raidWon')).toBe(true);
     expect(game.players[2].defender).toBe(1);
     expect(game.publicVp(2)).toBe(vp + 1);
-    expect(game.guards[spot]!.active).toBe(false);
-    expect(game.buildings[v]?.type).toBe('stronghold');
+    expect(game.guards[a]!.active).toBe(false);
+    expect(game.guards[b]!.active).toBe(false);
+    expect(game.buildings[city]?.type).toBe('stronghold');
   });
 
   it('lets a ready guard chase the Storm away', () => {
