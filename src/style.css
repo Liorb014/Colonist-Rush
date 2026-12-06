@@ -551,7 +551,7 @@ label.toggle input {
   height: 17px;
   flex: none;
 }
-label.toggle span {
+label.toggle > span {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -911,6 +911,38 @@ svg.art {
   vertical-align: -0.18em;
   overflow: visible;
   flex: none;
+}
+/* Beside small words a drawing needs a little more room than a letter to show its detail. */
+.b-name .art,
+.roll-btn .art {
+  width: 1.45em;
+  height: 1.45em;
+  vertical-align: -0.4em;
+}
+.cost .art,
+.stats .art,
+.badge .art,
+.strip-stats .art,
+.raid-vs .art,
+.seg.inline .art {
+  width: 1.3em;
+  height: 1.3em;
+  vertical-align: -0.3em;
+}
+.mini-card .art {
+  width: 1.4em;
+  height: 1.4em;
+}
+.tc-face .icon .art,
+.bank-card .icon .art,
+.rob-card .icon .art,
+.chip .art {
+  width: 1.2em;
+  height: 1.2em;
+}
+.brush-icon .art {
+  width: 20px;
+  height: 20px;
 }
 
 /* dice */

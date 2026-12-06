@@ -8,6 +8,7 @@ import {
   HALL_CARDS,
   HALL_CARD_INFO,
   HALL_INFO,
+  RESOURCES,
   RESOURCE_INFO,
   TERRAIN_INFO,
   type CardType,
@@ -82,7 +83,7 @@ export const mapName = (m: MapId) => t(MAP_INFO[m].name);
 export const mapBlurb = (m: MapId) => t(MAP_INFO[m].blurb);
 export const sizeName = (s: MapSize) => t(SIZE_INFO[s].name);
 export const sizeNote = (s: MapSize) => t(SIZE_INFO[s].note);
-export const bundle = (m: Partial<ResourceMap>) => describeRes(m, t('nothing'));
+export const bundle = (m: Partial<ResourceMap>) => withArt(describeRes(m, t('nothing')));
 
 /** A log line's values as `viewer` may see them: with its secret part only if it is meant for them. */
 export function logParams(e: LogEntry, viewer: number): LogParams {
@@ -98,10 +99,11 @@ export function logHtml(e: LogEntry, viewer: number): string {
 }
 
 /**
- * Log lines are stored as text, with emoji for goods, halls, hall cards and
- * crowns; the page shows those as the same drawings as everywhere else.
+ * Log lines are stored as text, with emoji for resources, goods, halls, hall
+ * cards and crowns; the page shows those as the same drawings as everywhere else.
  */
 const LOG_ART = new Map<string, ArtId>([
+  ...RESOURCES.map((r): [string, ArtId] => [RESOURCE_INFO[r].icon, r]),
   ...GOODS.map((g): [string, ArtId] => [GOOD_INFO[g].icon, g]),
   ...HALLS.map((h): [string, ArtId] => [HALL_INFO[h].icon, h]),
   ...HALL_CARDS.map((c): [string, ArtId] => [HALL_CARD_INFO[c].icon, c]),

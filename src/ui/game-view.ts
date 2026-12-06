@@ -87,11 +87,11 @@ const cArc = (level: number) => {
   return `M${a.x} ${a.y} A${C_R} ${C_R} 0 ${level > 4 ? 1 : 0} 0 ${b.x} ${b.y}`;
 };
 
-const icon = (r: Resource) => RESOURCE_INFO[r].icon;
+const icon = (r: Resource) => art(r);
 
 /** A resource or a good, as the bank trades them. */
 const tradeInfo = (x: TradeCard) => (isGood(x) ? GOOD_INFO[x] : RESOURCE_INFO[x]);
-const tradeIcon = (x: TradeCard) => (isGood(x) ? art(x) : RESOURCE_INFO[x].icon);
+const tradeIcon = (x: TradeCard) => art(x);
 const tradeName = (x: TradeCard) => (isGood(x) ? goodName(x) : resName(x));
 
 const costChips = (kind: BuildKind) =>
@@ -609,7 +609,7 @@ export class GameView {
     const who = thief ? `<b>${esc(thief.name)}</b>` : t('Someone');
     const card = res
       ? `<div class="rob-card" style="--c:${RESOURCE_INFO[res].color}"><span class="icon">${icon(res)}</span><span class="label">${resName(res)}</span></div>`
-      : `<div class="rob-card unknown"><span class="icon">🂠</span></div>`;
+      : `<div class="rob-card unknown"><span class="icon">${art('hand')}</span></div>`;
     const el = this.el.rob;
     el.style.setProperty('--pc', thief?.color ?? '#e05a5a');
     el.innerHTML = `${card}<div class="rob-text"><span class="rob-title">🥷 ${tHtml('{name} robbed you!', { name: who })}</span>
@@ -1103,7 +1103,7 @@ export class GameView {
         const kind = this.trailKind();
         const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
         const pick = both
-          ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">🛤️ ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">⛵ ${t('Ship')}</button></span>`
+          ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">${art('road')} ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">${art('ship')} ${t('Ship')}</button></span>`
           : '';
         return tn('Two Roads: place {n} free road or ship.', 'Two Roads: place {n} free roads or ships.', n) + pick;
       }
@@ -1195,7 +1195,7 @@ export class GameView {
     const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready guards.');
     return `<div class="raid-track ${defense >= strength ? 'safe' : 'danger'}" title="${title}">
       <span class="raid-steps">${steps}<span class="raid-ship" style="--pos:${g.raidTrack / RAID.track}">🏴‍☠️</span><span class="raid-isle">🏝️</span></span>
-      <span class="raid-vs">⚔️ ${strength} <small>vs</small> 🛡️ ${defense}</span></div>`;
+      <span class="raid-vs">⚔️ ${strength} <small>vs</small> ${art('guard')} ${defense}</span></div>`;
   }
 
   private renderDice(): string {
@@ -1211,7 +1211,7 @@ export class GameView {
     else if (g.rules.raiders && g.eventShip === false && hall) {
       const title = t('{hall}: every player with this hall at level {n} or higher draws a hall card', { hall: hallName(hall), n: Math.max(1, b - 1) });
       event = `<span class="event-die hall" style="--hc:${HALL_INFO[hall].color}" title="${title}">${art(hall)}</span>`;
-    } else if (g.rules.raiders && g.eventShip === false) event = `<span class="event-die" title="${t('The raiders hold back')}">⚓</span>`;
+    } else if (g.rules.raiders && g.eventShip === false) event = `<span class="event-die" title="${t('The raiders hold back')}">${art('anchor')}</span>`;
     return `<div class="dice${g.hasRolled ? '' : ' stale'}${rolling}" title="${t('{name} rolled {n}', { name: roller.name, n: a + b })}">
       <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b, g.rules.raiders ? 'red' : '')}${event}<span class="sum ${a + b === 7 ? 'seven' : ''}">${a + b}</span>${lucky ? `<span class="lucky-badge">×2</span>` : ''}</div>`;
   }
@@ -1257,10 +1257,10 @@ export class GameView {
         const active = g.current === p.id && g.phase !== 'over';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         const crowns = g.rules.raiders ? art('crown').repeat(g.crownsOf(p.id)) : '';
-        const badges = `${g.longestRoadHolder === p.id ? '🛤️' : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? '🛡️' : ''}${crowns}${p.honors ? art('honor') : ''}`;
+        const badges = `${g.longestRoadHolder === p.id ? art('road') : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}`;
         return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
           <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">🂠${handSize(p)} 🎴${cardTotal(p)}${badges ? ` ${badges}` : ''}</span></span>
+          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${handSize(p)} ${art('card')}${cardTotal(p)}${badges ? ` ${badges}` : ''}</span></span>
           <span class="strip-vp">${vp}</span></button>`;
       })
       .join('');
@@ -1367,15 +1367,15 @@ export class GameView {
       })
       .join('');
 
-    const btn = (kind: BuildMode, label: string, emoji: string) => {
+    const btn = (kind: BuildMode, label: string) => {
       const spots = main ? this.modeSpots(kind).length : 0;
       const ok = main && g.canAfford(this.meId, kind) && spots > 0;
       return `<button class="build ${this.mode === kind ? 'active' : ''}" data-action="mode" data-arg="${kind}" ${ok ? '' : 'disabled'}>
-        <span class="b-name">${emoji} ${label}</span><span class="costs">${costChips(kind)}</span></button>`;
+        <span class="b-name">${art(kind)} ${label}</span><span class="costs">${costChips(kind)}</span></button>`;
     };
     const canBuy = main && g.canAfford(this.meId, 'card') && g.deckSize > 0;
     let turnBtn: string;
-    if (this.myTurn && g.phase === 'roll' && !g.rules.rushMode) turnBtn = `<button class="primary big roll-btn" data-action="roll">🎲 ${t('Roll')}</button>`;
+    if (this.myTurn && g.phase === 'roll' && !g.rules.rushMode) turnBtn = `<button class="primary big roll-btn" data-action="roll">${art('dice')} ${t('Roll')}</button>`;
     else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>${t('End turn')}</button>`;
     const offerOpen = g.tradeOffer && g.tradeOffer.from === this.meId;
     const tradeOk = main || (g.tradeOpen() && g.mayOffer(this.meId));
@@ -1386,12 +1386,12 @@ export class GameView {
       const raisable = main && HALLS.some((h) => g.canRaiseHall(this.meId, h));
       const levels = HALLS.map((h) => `<span class="hall-lv" style="--c:${HALL_INFO[h].color}">${art(h)}${me.halls[h]}</span>`).join('');
       guards = `<div class="action-group guards">
-        <button class="build halls ${this.modal === 'halls' ? 'active' : ''} ${raisable ? 'ready' : ''}" data-action="halls" title="${t('Halls: raise them with goods for abilities, hall cards and crowns')}"><span class="b-name">${t('Halls')}</span><span class="costs">${levels}</span></button>
-        ${btn('guard', t('Guard'), '🛡️')}
-        ${btn('promote', t('Promote'), '⭐')}
-        ${btn('activate', t('Ready'), '🔥')}
-        ${btn('palisade', t('Wall'), '🪵')}
-        ${chase ? `<button class="build chase ${this.mode === 'chase' ? 'active' : ''}" data-action="mode" data-arg="chase"><span class="b-name">⚔️ ${t('Chase')}</span><span class="costs">${t('free')}</span></button>` : ''}
+        <button class="build halls ${this.modal === 'halls' ? 'active' : ''} ${raisable ? 'ready' : ''}" data-action="halls" title="${t('Halls: raise them with goods for abilities, hall cards and crowns')}"><span class="b-name">${art('halls')} ${t('Halls')}</span><span class="costs">${levels}</span></button>
+        ${btn('guard', t('Guard'))}
+        ${btn('promote', t('Promote'))}
+        ${btn('activate', t('Ready'))}
+        ${btn('palisade', t('Wall'))}
+        ${chase ? `<button class="build chase ${this.mode === 'chase' ? 'active' : ''}" data-action="mode" data-arg="chase"><span class="b-name">${art('chase')} ${t('Chase')}</span><span class="costs">${t('free')}</span></button>` : ''}
       </div>`;
     }
 
@@ -1401,16 +1401,16 @@ export class GameView {
       <div class="actions">
         <div class="build-row">
           <div class="action-group">
-            ${btn('road', t('Road'), '🛤️')}
-            ${g.board.seafaring ? btn('ship', t('Ship'), '⛵') : ''}
-            ${btn('outpost', t('Settlement'), '🏠')}
-            ${btn('stronghold', t('City'), '🏰')}
-            <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">🎴 ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
+            ${btn('road', t('Road'))}
+            ${g.board.seafaring ? btn('ship', t('Ship')) : ''}
+            ${btn('outpost', t('Settlement'))}
+            ${btn('stronghold', t('City'))}
+            <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">${art('card')} ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
           </div>
           ${guards}
         </div>
         <div class="action-group turn-group">
-          <button class="build trade ${offerOpen ? 'active' : ''}" data-action="trade-open" ${tradeOk ? '' : 'disabled'}><span class="b-name">🤝 ${t('Trade')}</span><span class="costs">${offerOpen ? t('offer open') : '⇄'}</span></button>
+          <button class="build trade ${offerOpen ? 'active' : ''}" data-action="trade-open" ${tradeOk ? '' : 'disabled'}><span class="b-name">${art('trade')} ${t('Trade')}</span><span class="costs">${offerOpen ? t('offer open') : '⇄'}</span></button>
           ${turnBtn}
         </div>
       </div>`;
@@ -1431,9 +1431,9 @@ export class GameView {
           seat?.kind === 'human' && p.isBot ? `<span class="tag">${t('autopilot')}</span>` : '',
         ].join(' ');
         const badges = [
-          g.longestRoadHolder === p.id ? `<span class="badge">🛤️ ${t('Longest Road')}</span>` : '',
+          g.longestRoadHolder === p.id ? `<span class="badge">${art('road')} ${t('Longest Road')}</span>` : '',
           g.wardenHolder === p.id ? `<span class="badge">${art('scout')} ${t('Warden')}</span>` : '',
-          p.defender ? `<span class="badge">🛡️ ${t('Defender')}${p.defender > 1 ? ` ×${p.defender}` : ''}</span>` : '',
+          p.defender ? `<span class="badge">${art('guard')} ${t('Defender')}${p.defender > 1 ? ` ×${p.defender}` : ''}</span>` : '',
           ...HALLS.filter((h) => g.crowns[h] === p.id).map((h) => `<span class="badge crown" title="${t('Holds the crown of this hall: +2 VP')}">${art('crown')} ${hallName(h)}</span>`),
           p.honors ? `<span class="badge" title="${t('Victory point hall cards, shown at once')}">${art('honor')} ${t('Honors')}${p.honors > 1 ? ` ×${p.honors}` : ''}</span>` : '',
         ].join('');
@@ -1454,12 +1454,12 @@ export class GameView {
               <span class="vp" title="${isMe ? t('Victory points') : t('Victory points (hidden VP cards not shown)')}">${vp}<small>${t('VP')}</small></span>
             </div>
             <div class="stats">
-              <span title="${t('Resource cards')}">🂠 ${handSize(p)}</span>
-              <span title="${t('Development cards')}">🎴 ${cardTotal(p)}</span>
-              <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">🛤️ ${p.longestRoad}</span>
+              <span title="${t('Resource cards')}">${art('hand')} ${handSize(p)}</span>
+              <span title="${t('Development cards')}">${art('card')} ${cardTotal(p)}</span>
+              <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">${art('road')} ${p.longestRoad}</span>
               <span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>
               ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">🏝️ ${p.landfalls.length}</span>` : ''}
-              ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">🛡️ ${g.defenseOf(p.id)}</span>` : ''}
+              ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">${art('guard')} ${g.defenseOf(p.id)}</span>` : ''}
             </div>
             ${halls}
             ${badges ? `<div class="badges">${badges}</div>` : ''}
@@ -1473,7 +1473,7 @@ export class GameView {
     const g = this.g;
     return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row">
       ${RESOURCES.map((r) => `<span title="${resName(r)}">${icon(r)} ${g.bank[r]}</span>`).join('')}
-      <span title="${t('Development cards left')}">🎴 ${g.deckSize}</span></div></section>`;
+      <span title="${t('Development cards left')}">${art('card')} ${g.deckSize}</span></div></section>`;
   }
 
   private renderLog(): string {
@@ -1698,7 +1698,7 @@ export class GameView {
   private modalTrade(): string {
     const tab = this.tradeTab;
     const tabs = `<div class="tabs">
-      <button class="${tab === 'players' ? 'sel' : ''}" data-action="trade-tab" data-arg="players">🤝 ${t('Players')}</button>
+      <button class="${tab === 'players' ? 'sel' : ''}" data-action="trade-tab" data-arg="players">${art('trade')} ${t('Players')}</button>
       <button class="${tab === 'bank' ? 'sel' : ''}" data-action="trade-tab" data-arg="bank">🏦 ${t('Bank & harbors')}</button></div>`;
     return this.wrapModal(
       `<div class="modal-head"><h2>${t('Trade')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
@@ -1844,7 +1844,7 @@ export class GameView {
     const chips = [
       this.mapLabel(),
       r.rushMode ? `⚡ ${t('Rush mode')}` : '',
-      r.raiders ? `🛡️ ${t('Guards & Raiders')}` : '',
+      r.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
       t('{n} VP to win', { n: r.targetVp }),
       t('Discard limit: {n}', { n: r.discardLimit }),
       r.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
@@ -1885,7 +1885,7 @@ export class GameView {
       </ul>
       ${
         r.raiders
-          ? `<h3>🛡️ ${t('Guards & Raiders')}</h3><ul class="rules-list">
+          ? `<h3>${art('guard')} ${t('Guards & Raiders')}</h3><ul class="rules-list">
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
           ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.'))}
           ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a development card.'))}
@@ -1934,7 +1934,7 @@ export class GameView {
     else if (online.room().host === online.room().you) buttons += `<button class="primary" data-action="lobby">${t('Back to lobby')}</button>`;
     else buttons += `<span class="muted">${t('Waiting for the host to start another round…')}</span><button data-action="leave">${t('Leave')}</button>`;
     const tabs = (['score', 'stats', 'dice'] as const)
-      .map((id) => `<button class="${tab === id ? 'sel' : ''}" data-action="over-tab" data-arg="${id}">${{ score: `🏅 ${t('Score')}`, stats: `📊 ${t('Statistics')}`, dice: `🎲 ${t('Dice')}` }[id]}</button>`)
+      .map((id) => `<button class="${tab === id ? 'sel' : ''}" data-action="over-tab" data-arg="${id}">${{ score: `🏅 ${t('Score')}`, stats: `📊 ${t('Statistics')}`, dice: `${art('dice')} ${t('Dice')}` }[id]}</button>`)
       .join('');
     const body = tab === 'score' ? this.overScore() : tab === 'stats' ? this.overStats() : this.overDice();
     return this.wrapModal(
@@ -1954,13 +1954,13 @@ export class GameView {
   private overScore(): string {
     const g = this.g;
     const cols: Array<{ key: keyof ReturnType<typeof g.vpBreakdown>; head: string; title: string; show: boolean }> = [
-      { key: 'outposts', head: '🏠', title: t('Settlements'), show: true },
-      { key: 'strongholds', head: '🏰', title: t('Cities'), show: true },
+      { key: 'outposts', head: art('outpost'), title: t('Settlements'), show: true },
+      { key: 'strongholds', head: art('stronghold'), title: t('Cities'), show: true },
       { key: 'landmarks', head: '🗿', title: t('VP cards'), show: true },
-      { key: 'longestRoad', head: '🛤️', title: t('Longest Road'), show: true },
+      { key: 'longestRoad', head: art('road'), title: t('Longest Road'), show: true },
       { key: 'warden', head: art('scout'), title: t('Warden'), show: true },
       { key: 'landfalls', head: '🏝️', title: t('Landfalls'), show: g.board.seafaring },
-      { key: 'defender', head: '🛡️', title: t('Defender'), show: g.rules.raiders },
+      { key: 'defender', head: art('guard'), title: t('Defender'), show: g.rules.raiders },
       { key: 'crowns', head: art('crown'), title: t('Crowns'), show: g.rules.raiders },
       { key: 'honors', head: art('honor'), title: t('Honors'), show: g.rules.raiders },
     ];
@@ -1987,26 +1987,26 @@ export class GameView {
     const s = (p: { id: number }) => g.stats[p.id];
     const sum = (m: ResourceMap) => resCount(m);
     const rows: Array<[string, (p: (typeof players)[number]) => string]> = [
-      [`🎲 ${t('Dice rolls (7s)')}`, (p) => `${s(p).rolls} <small>(${s(p).sevens})</small>`],
-      [`🌾 ${t('Cards from dice')}`, (p) => `<b>${sum(s(p).produced)}</b>`],
+      [`${art('dice')} ${t('Dice rolls (7s)')}`, (p) => `${s(p).rolls} <small>(${s(p).sevens})</small>`],
+      [`${art('hand')} ${t('Cards from dice')}`, (p) => `<b>${sum(s(p).produced)}</b>`],
       [t('…by resource'), (p) => `<span class="res-line">${bundle(s(p).produced)}</span>`],
       [`🎁 ${t('Other cards gained')}`, (p) => String(s(p).received)],
       [`🗡️ ${t('Cards stolen')}`, (p) => String(s(p).stolen)],
       [`💀 ${t('Cards lost to robbers')}`, (p) => String(s(p).lost)],
       [`⛈️ ${t('Cards discarded')}`, (p) => String(s(p).discarded)],
       [`🏦 ${t('Bank trades')}`, (p) => String(s(p).bankTrades)],
-      [`🤝 ${t('Player trades')}`, (p) => String(s(p).playerTrades)],
-      [`🎴 ${t('Dev cards bought')}`, (p) => String(s(p).cardsBought)],
+      [`${art('trade')} ${t('Player trades')}`, (p) => String(s(p).playerTrades)],
+      [`${art('card')} ${t('Dev cards bought')}`, (p) => String(s(p).cardsBought)],
       [`🃏 ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
-      [`🛤️ ${t('Roads built')}`, (p) => String(s(p).built.road)],
-      ...(g.board.seafaring ? [[`⛵ ${t('Ships built')}`, (p: (typeof players)[number]) => String(s(p).built.ship)] as [string, (p: (typeof players)[number]) => string]] : []),
-      [`🏠 ${t('Settlements built')}`, (p) => String(s(p).built.outpost)],
-      [`🏰 ${t('Cities built')}`, (p) => String(s(p).built.stronghold)],
+      [`${art('road')} ${t('Roads built')}`, (p) => String(s(p).built.road)],
+      ...(g.board.seafaring ? [[`${art('ship')} ${t('Ships built')}`, (p: (typeof players)[number]) => String(s(p).built.ship)] as [string, (p: (typeof players)[number]) => string]] : []),
+      [`${art('outpost')} ${t('Settlements built')}`, (p) => String(s(p).built.outpost)],
+      [`${art('stronghold')} ${t('Cities built')}`, (p) => String(s(p).built.stronghold)],
       ...(g.rules.raiders
         ? ([
-            [`🛡️ ${t('Guards recruited')}`, (p) => String(s(p).built.guard)],
+            [`${art('guard')} ${t('Guards recruited')}`, (p) => String(s(p).built.guard)],
             [`📦 ${t('Goods made')}`, (p) => String(s(p).goods ?? 0)],
-            [`🏛️ ${t('Hall levels')}`, (p) => String(HALLS.reduce((n, h) => n + p.halls[h], 0))],
+            [`${art('halls')} ${t('Hall levels')}`, (p) => String(HALLS.reduce((n, h) => n + p.halls[h], 0))],
           ] as Array<[string, (p: (typeof players)[number]) => string]>)
         : []),
     ];

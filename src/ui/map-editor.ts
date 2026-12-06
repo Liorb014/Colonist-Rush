@@ -15,6 +15,7 @@ import {
   type HarborType,
   type Terrain,
 } from '../game/types';
+import { art } from './art';
 import { sound } from './audio';
 import { BoardCamera } from './camera';
 import { esc } from './html';
@@ -155,11 +156,11 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     const my = (a.y + b.y) / 2;
     const ox = x + (mx - x) * 1.55;
     const oy = y + (my - y) * 1.55;
-    const icon = h.type === 'random' ? '🎲' : h.type === 'any' ? '⚓' : RESOURCE_INFO[h.type].icon;
+    const icon = h.type === 'random' ? 'dice' : h.type === 'any' ? 'anchor' : h.type;
     const rate = h.type === 'random' ? '?' : h.type === 'any' ? '3:1' : '2:1';
     return `<g class="ed-harbor">
       <line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(ox)}" y2="${f(oy)}" /><line x1="${f(b.x)}" y1="${f(b.y)}" x2="${f(ox)}" y2="${f(oy)}" />
-      <circle cx="${f(ox)}" cy="${f(oy)}" r="0.3" /><text x="${f(ox)}" y="${f(oy - 0.02)}" font-size="0.26">${icon}</text>
+      <circle cx="${f(ox)}" cy="${f(oy)}" r="0.3" /><use href="#art-${icon}" x="${f(ox - 0.14)}" y="${f(oy - 0.2)}" width="0.28" height="0.28" />
       <text x="${f(ox)}" y="${f(oy + 0.2)}" font-size="0.13" class="ed-rate">${rate}</text></g>`;
   };
 
@@ -231,7 +232,7 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
       ${brush('fog', t('Cloud'), '☁️', FOG, t('Hides a land tile until someone sails or builds next to it'))}
       <h4>${t('Extras')}</h4>
       ${brush('number', t('Number'), '🔢', '#f3e6c4', t('Put a number token on a tile'))}
-      ${brush('harbor', t('Harbor'), '⚓', '#c79a5b', t('Put a harbor on a coast'))}
+      ${brush('harbor', t('Harbor'), art('anchor'), '#c79a5b', t('Put a harbor on a coast'))}
       ${brush('home', t('Starting tile'), '🚩', undefined, t('Mark where players may start. No marks: anywhere on land.'))}
       ${brush('erase', t('Erase'), '🧽', undefined, t('Remove a tile from the map'))}`;
   };
@@ -249,9 +250,9 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
         <button type="button" class="opt num ${num === 0 ? 'sel' : ''}" data-num="0" title="${t('Remove')}">✕</button></div>`;
     } else if (tool === 'harbor') {
       const pick = (v: HarborPick, label: string) => `<button type="button" class="opt ${harborPick === v ? 'sel' : ''}" data-harbor="${v}">${label}</button>`;
-      html = `<h4>⚓ ${t('Harbor')}</h4><p class="muted">${t('Click near the coast side of a land tile that faces the sea. Maps without harbors get them spread at random.')}</p>
-        <div class="opt-list">${pick('any', `⚓ 3:1 ${t('Any')}`)}${RESOURCES.map((r) => pick(r, `${RESOURCE_INFO[r].icon} 2:1 ${t(RESOURCE_INFO[r].label)}`)).join('')}
-        ${pick('random', `🎲 ${t('Random')}`)}${pick('remove', `✕ ${t('Remove')}`)}</div>`;
+      html = `<h4>${art('anchor')} ${t('Harbor')}</h4><p class="muted">${t('Click near the coast side of a land tile that faces the sea. Maps without harbors get them spread at random.')}</p>
+        <div class="opt-list">${pick('any', `${art('anchor')} 3:1 ${t('Any')}`)}${RESOURCES.map((r) => pick(r, `${art(r)} 2:1 ${t(RESOURCE_INFO[r].label)}`)).join('')}
+        ${pick('random', `${art('dice')} ${t('Random')}`)}${pick('remove', `✕ ${t('Remove')}`)}</div>`;
     } else if (tool === 'random') {
       const randomCount = [...cells.values()].filter((c) => c.t === 'random').length;
       const required = TERRAINS.reduce((s, x) => s + (pool[x] ?? 0), 0);

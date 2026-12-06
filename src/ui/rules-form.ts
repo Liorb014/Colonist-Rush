@@ -82,7 +82,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
     const chips = [
       o.map === 'custom' ? '' : sizeName(size),
       o.rushMode ? `⚡ ${t('Rush mode')}` : '',
-      o.raiders ? `🛡️ ${t('Guards & Raiders')}` : '',
+      o.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
       t('{n} VP to win', { n: o.targetVp }),
       t('Discard limit: {n}', { n: o.discardLimit }),
       o.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
@@ -133,7 +133,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       <input type="range" min="${range.min}" max="${range.max}" value="${o[key]}" data-rule="${key}" aria-label="${label}" />
       ${note ? `<small class="muted">${note}</small>` : ''}</div>`;
   const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'rushMode' | 'raiders', label: string, note: string) => `
-    <label class="toggle ${o[key] ? 'on' : ''}"><input type="checkbox" data-rule="${key}" ${o[key] ? 'checked' : ''} /> <span>${label} <small>${note}</small></span></label>`;
+    <label class="toggle ${o[key] ? 'on' : ''}"><input type="checkbox" data-rule="${key}" ${o[key] ? 'checked' : ''} /> <span><span>${label}</span> <small>${note}</small></span></label>`;
   const seg = (key: string, items: Array<[string | number, string, string?]>, current: string | number) =>
     `<div class="seg">${items
       .map(([val, label, title]) => `<button type="button" data-rule="${key}" data-val="${val}" class="${current === val ? 'sel' : ''}" ${title ? `title="${title}"` : ''}>${label}</button>`)
@@ -162,7 +162,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ${mapDetail}
       <div class="mode-toggles">
         ${toggle('rushMode', `⚡ ${t('Rush mode')}`, t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
-        ${toggle('raiders', `🛡️ ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards and crowns; guards defend your cities from a raider fleet'))}
+        ${toggle('raiders', `${art('guard')} ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards and crowns; guards defend your cities from a raider fleet'))}
       </div>
       ${slider('targetVp', t('Victory points to win'), VP_RANGE)}
       ${tooBig ? `<p class="hint">${t('High targets play best on a Large or Huge map.')}</p>` : ''}

@@ -1,6 +1,6 @@
 import { PIPS, hexCorner } from '../game/board';
 import type { Game } from '../game/game';
-import { RESOURCE_INFO, TERRAIN_INFO, type Harbor, type Hex, type Terrain } from '../game/types';
+import { RESOURCE_INFO, TERRAIN_INFO, type Harbor, type Hex, type Resource, type Terrain } from '../game/types';
 
 export type Highlight =
   | { kind: 'none' }
@@ -168,10 +168,10 @@ class Painter {
     }
     const s = at(0, 0.64);
     const generic = h.type === 'any';
-    const icon = generic ? '⚓' : RESOURCE_INFO[h.type as Exclude<typeof h.type, 'any'>].icon;
-    const color = generic ? '#f3e6c4' : RESOURCE_INFO[h.type as Exclude<typeof h.type, 'any'>].color;
+    const icon = generic ? 'anchor' : (h.type as Resource);
+    const color = generic ? '#f3e6c4' : RESOURCE_INFO[h.type as Resource].color;
     out.push(`<g class="dock-badge"><circle cx="${f(s.x)}" cy="${f(s.y - 0.12)}" r="0.24" fill="${color}" class="dock-sign" />`);
-    out.push(`<text x="${f(s.x)}" y="${f(s.y - 0.16)}" class="harbor-icon">${icon}</text>`);
+    out.push(`<use href="#art-${icon}" x="${f(s.x - 0.135)}" y="${f(s.y - 0.335)}" width="0.27" height="0.27" class="harbor-icon" />`);
     out.push(`<text x="${f(s.x)}" y="${f(s.y + 0.02)}" class="harbor-text">${generic ? '3:1' : '2:1'}</text></g>`);
     out.push('</g>');
     return out.join('');
