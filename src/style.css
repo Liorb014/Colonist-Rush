@@ -19,6 +19,13 @@
   color: var(--ink);
   color-scheme: dark;
 }
+/* Tells browsers with a dark mode of their own (Samsung Internet) that this page is dark already,
+   so they leave its colors alone instead of darkening the logo's light lettering. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+}
 
 * {
   box-sizing: border-box;
@@ -225,7 +232,10 @@ kbd {
 
 .start {
   position: relative;
+  /* dvh: the height the page really gets. On phones vh also counts the space behind the
+     browser's toolbars, which hid the bottom of the card where scrolling couldn't reach. */
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -886,6 +896,7 @@ p.waiting {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   height: 100vh;
+  height: 100dvh;
 }
 .stage {
   position: relative;
@@ -2377,6 +2388,7 @@ svg.board {
   padding: 22px 24px;
   width: min(460px, 94vw);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   animation: pop 0.2s ease-out;
@@ -2832,6 +2844,7 @@ svg.board {
 .editor {
   width: min(1320px, 98vw);
   height: min(900px, 96vh);
+  height: min(900px, 96dvh);
   background: linear-gradient(180deg, #152443, #0d1830);
   border: 1px solid var(--line);
   border-radius: 20px;
