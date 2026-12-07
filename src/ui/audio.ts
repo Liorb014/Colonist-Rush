@@ -34,6 +34,12 @@ const CHORDS = [
 ];
 const BAR = 3.2;
 
+/** The volumes to play at: a muted channel is silent but keeps its slider setting. */
+function levels(): { sfx: number; music: number } {
+  const p = prefs();
+  return { sfx: p.muteSfx ? 0 : p.sfx, music: p.muteMusic ? 0 : p.music };
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private sfxBus: GainNode | null = null;
@@ -87,7 +93,7 @@ class SoundEngine {
   }
 
   private applyVolumes(): void {
-    const p = prefs();
+    const p = levels();
     if (!this.ctx || !this.sfxBus || !this.musicBus) return;
     const now = this.ctx.currentTime;
     this.sfxBus.gain.setTargetAtTime(p.sfx * 0.9, now, 0.05);
@@ -138,7 +144,7 @@ class SoundEngine {
   // ---------------------------------------------------------------- sfx
 
   play(name: Sfx): void {
-    if (!this.ctx || prefs().sfx <= 0) return;
+    if (!this.ctx || levels().sfx <= 0) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const t = this.ctx.currentTime + 0.01;
     switch (name) {

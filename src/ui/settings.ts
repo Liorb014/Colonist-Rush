@@ -34,6 +34,15 @@ export function openSettings(opts: SettingsOptions): void {
     const p = prefs();
     const pct = (v: number) => Math.round(v * 100);
     const notify = 'Notification' in window ? Notification.permission : 'unsupported';
+    /** A volume slider with its own Mute box; muting keeps the volume for when it is turned back on. */
+    const volume = (key: 'sfx' | 'music', mute: 'muteSfx' | 'muteMusic', icon: string, label: string, muteLabel: string) => {
+      const off = p[mute];
+      return `<div class="field slider ${off ? 'off' : ''}">
+          <span><label for="set-${key}">${icon} ${label}</label>
+            <span class="slider-end"><label class="mute-check" title="${muteLabel}"><input type="checkbox" data-set="${mute}" aria-label="${muteLabel}" ${off ? 'checked' : ''} /> ${t('Mute')}</label>
+            <output>${pct(p[key])}%</output></span></span>
+          <input id="set-${key}" type="range" min="0" max="100" value="${pct(p[key])}" data-set="${key}" ${off ? 'disabled' : ''} /></div>`;
+    };
     overlay.innerHTML = `
       <div class="modal settings" role="dialog" aria-label="${t('Settings')}">
         <div class="modal-head"><h2>${art('gear')} ${t('Settings')}</h2><button class="ghost icon-btn" data-set="close" aria-label="${t('Close')}">✕</button></div>
@@ -50,10 +59,8 @@ export function openSettings(opts: SettingsOptions): void {
             <button type="button" data-lang="he" class="${p.lang === 'he' ? 'sel' : ''}">עברית</button>
           </div></section>
         <section class="set-group"><h3>${t('Sound')}</h3>
-          <label class="field slider"><span><span>${art('sound')} ${t('Sound effects')}</span> <output>${pct(p.sfx)}%</output></span>
-            <input type="range" min="0" max="100" value="${pct(p.sfx)}" data-set="sfx" /></label>
-          <label class="field slider"><span><span>${art('music')} ${t('Music')}</span> <output>${pct(p.music)}%</output></span>
-            <input type="range" min="0" max="100" value="${pct(p.music)}" data-set="music" /></label></section>
+          ${volume('sfx', 'muteSfx', art('sound'), t('Sound effects'), t('Mute sound effects'))}
+          ${volume('music', 'muteMusic', art('music'), t('Music'), t('Mute music'))}</section>
         <section class="set-group"><h3>${t('Board')}</h3>
           <div class="seg">
             <button type="button" data-view="3d" class="${p.view3d ? 'sel' : ''}">${art('hex')} ${t('3D')}</button>
@@ -115,6 +122,15 @@ export function openSettings(opts: SettingsOptions): void {
   overlay.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement;
     if (el.dataset.set === 'sfx') sound.play('coin');
+    if (el.dataset.set === 'muteSfx' || el.dataset.set === 'muteMusic') {
+      savePrefs({ [el.dataset.set]: el.checked });
+      // Updated in place, so the box keeps keyboard focus.
+      const row = el.closest('.field');
+      row?.classList.toggle('off', el.checked);
+      const slider = row?.querySelector<HTMLInputElement>('input[type="range"]');
+      if (slider) slider.disabled = el.checked;
+      if (el.dataset.set === 'muteSfx' && !el.checked) sound.play('coin');
+    }
     if (el.matches('[data-custom-color]')) {
       const c = cleanColor(el.value);
       if (c) savePrefs({ color: c });

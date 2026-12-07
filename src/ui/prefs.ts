@@ -10,6 +10,9 @@ export interface Prefs {
   /** Sound effects and music volume, 0 to 1. */
   sfx: number;
   music: number;
+  /** Silenced without losing the volume set above. */
+  muteSfx: boolean;
+  muteMusic: boolean;
   /** Draw the board tilted, with raised tiles. */
   view3d: boolean;
   /** Chime, flash the tab and send a notification when it is your turn. */
@@ -32,6 +35,8 @@ export function loadPrefs(): Prefs {
     lang: navigator.language?.startsWith('he') ? 'he' : 'en',
     sfx: 0.7,
     music: 0.35,
+    muteSfx: false,
+    muteMusic: false,
     view3d: true,
     alerts: true,
     bots: 3,
@@ -45,6 +50,8 @@ export function loadPrefs(): Prefs {
       lang: saved.lang === 'he' || saved.lang === 'en' ? saved.lang : defaults.lang,
       sfx: unit(saved.sfx, defaults.sfx),
       music: unit(saved.music, defaults.music),
+      muteSfx: saved.muteSfx === true,
+      muteMusic: saved.muteMusic === true,
       view3d: typeof saved.view3d === 'boolean' ? saved.view3d : defaults.view3d,
       alerts: typeof saved.alerts === 'boolean' ? saved.alerts : defaults.alerts,
       bots: Number.isInteger(saved.bots) ? Math.min(MAX_BOTS, Math.max(1, saved.bots as number)) : defaults.bots,

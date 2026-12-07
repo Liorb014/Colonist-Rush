@@ -24,6 +24,8 @@ if (!existsSync(join(ROOT, 'index.html'))) {
 }
 
 const server = createServer((req, res) => {
+  // The game server's own requests: one server handing its rooms to the next.
+  if (rooms.handleHttp(req, res)) return;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405).end();
     return;
@@ -51,8 +53,24 @@ const server = createServer((req, res) => {
   else createReadStream(file).pipe(res);
 });
 
-attachGameServer(server);
+const rooms = attachGameServer(server);
+/** The address players use. Render sets it; anywhere else, set it yourself to get the same handover. */
+const PUBLIC_URL = process.env.PUBLIC_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim() || undefined;
+// Render starts the new server first and moves players to it, then stops this one a minute later:
+// a player who reloads in that minute reaches the new server, so the games go there as soon as it answers.
+if (PUBLIC_URL) rooms.watchForReplacement(PUBLIC_URL);
 
 server.listen(PORT, () => {
   console.log(`Colonist Rush is running on http://localhost:${PORT}`);
 });
+
+// Hosts stop the server with SIGTERM (Render does on every deploy), and Ctrl+C sends SIGINT.
+// Each game goes to the next server and to its players first, so the next server can carry it on.
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  void rooms.shutdown(PUBLIC_URL).finally(() => process.exit(0));
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

@@ -305,6 +305,10 @@ kbd {
 .start-logo.small {
   font-size: 1.5rem;
 }
+/* Narrow phones: smaller, so the room card's corner buttons stay clear of it. */
+.lobby-card .start-logo {
+  font-size: clamp(1.1rem, 6vw, 1.5rem);
+}
 .tagline {
   margin: -6px 0 0;
   color: var(--muted);
@@ -335,12 +339,18 @@ kbd {
   align-items: center;
   z-index: 5;
 }
-/* The ✕ that leaves a screen: in a card's top corner, */
+/* Settings and the ✕ that leaves a screen: in a card's two top corners, */
+.card-settings,
 .card-close {
   position: absolute;
   top: 12px;
+  z-index: 2; /* above the logo, whose drop shadow would otherwise cover them */
+}
+.card-settings {
+  inset-inline-start: 12px;
+}
+.card-close {
   inset-inline-end: 12px;
-  z-index: 2; /* above the logo, whose drop shadow would otherwise cover it */
   font-size: 1.25rem;
 }
 /* or next to the settings button in the page's corner. */
@@ -804,6 +814,30 @@ p.waiting {
   padding: 0;
   background: none;
   border: none;
+}
+.slider-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+.mute-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.mute-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.field.slider.off output,
+.field.slider.off input[type='range'] {
+  opacity: 0.35;
 }
 .mode-toggles {
   display: grid;

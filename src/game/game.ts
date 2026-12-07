@@ -1,7 +1,7 @@
 import { assembleBoard, paysOn, tokenLabel, type FogTile } from './board';
 import { describeRes, logTextEn } from './log-text';
 import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
-import { makeRng, randInt, shuffle, type Rng } from './rng';
+import { makeRng, randInt, rngPosition, shuffle, type Rng } from './rng';
 import {
   CARD_INFO,
   CARD_TYPES,
@@ -102,6 +102,16 @@ function buildDeck(players: number, targetVp: number): CardType[] {
 }
 
 export class GameError extends Error {}
+
+/** A whole game, hidden parts included, as `Game.save` writes it and `Game.restore` reads it back. */
+export interface GameSave {
+  /** Every field of the game except the few kept below in another form. */
+  state: Record<string, unknown>;
+  /** What lies under each unexplored fog tile. */
+  fog: Array<[number, FogTile]>;
+  /** How far the random numbers have got, so dice and draws carry on as they would have. */
+  rng: number | null;
+}
 
 /** What anyone may do at any time in Rush mode (each action still checks the details). */
 const RUSH_ACTIONS = new Set<Action['type']>([
@@ -534,6 +544,31 @@ export class Game {
     const players = s.players.map((p) => ({ name: p.name, color: p.color, isBot: p.isBot }));
     const g = new Game({ ...s.rules, players, seed: 1 }, board);
     g.applySnapshot(s);
+    return g;
+  }
+
+  /**
+   * Everything a restarted server needs to carry this game on, hidden parts
+   * included: hands, the deck, the fog and where the dice have got to. Never
+   * send it to players as it is (the server locks it first).
+   */
+  save(): GameSave {
+    const { listeners: _listeners, rng: _rng, fogHidden: _fog, hexAdj: _adj, ...state } = this as unknown as Record<string, unknown>;
+    return { state, fog: [...this.fogHidden], rng: rngPosition(this.rng) };
+  }
+
+  /** Rebuilds a game written by `save`. Anything a save from an older version lacks keeps its starting value. */
+  static restore(save: GameSave): Game {
+    const s = save.state as unknown as Pick<Game, 'board' | 'rules' | 'seed' | 'players' | 'stats'>;
+    const players = s.players.map((p) => ({ name: p.name, color: p.color, isBot: p.isBot }));
+    const g = new Game({ ...s.rules, players, seed: s.seed }, s.board);
+    const fresh = { players: g.players, stats: g.stats };
+    Object.assign(g, save.state, {
+      players: s.players.map((p, i) => ({ ...fresh.players[i], ...p })),
+      stats: s.stats ? s.stats.map((st, i) => ({ ...fresh.stats[i], ...st })) : fresh.stats,
+    });
+    g.fogHidden = new Map(save.fog);
+    g.rng = makeRng(save.rng ?? Math.floor(Math.random() * 2 ** 31));
     return g;
   }
 

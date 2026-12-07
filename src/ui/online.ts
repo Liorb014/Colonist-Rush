@@ -8,10 +8,10 @@ import { GameView } from './game-view';
 import { esc, showToast } from './html';
 import { errHtml, t } from './i18n';
 import { openMapEditor } from './map-editor';
-import { savePrefs } from './prefs';
+import { onPrefs, prefs, savePrefs } from './prefs';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './rules-form';
 import type { OnlineHooks, Session } from './session';
-import { colorPickerHtml } from './settings';
+import { colorPickerHtml, openSettings } from './settings';
 
 export interface OnlineStart {
   mode: 'create' | 'join';
@@ -21,12 +21,23 @@ export interface OnlineStart {
   options: RoomOptions;
   /** Offered when the game server cannot be reached: play against bots in this browser instead. */
   offline?: () => void;
+  /** A refreshed tab going back to its room (not a code typed in or a link): worth waiting for after an update. */
+  resume?: boolean;
 }
 
 const TOKEN_KEY = 'colonist-rush.token';
 export const JOINED_KEY = 'colonist-rush.joined';
+/** The room as a server handed it over before stopping for an update, until the next server takes it back. */
+const SAVED_KEY = 'colonist-rush.saved-room';
 /** How long to wait for the server before offering to play offline. */
 const SLOW_MS = 6000;
+/**
+ * How long to keep asking for a room the server doesn't have, when I was in
+ * it. Right after an update the old server may still be handing it over (it
+ * checks every 5 seconds whether the new one is taking players).
+ */
+const MISSING_MS = 20_000;
+const MISSING_RETRY_MS = 2000;
 
 /** One id per browser tab, so a refreshed tab gets its seat back while a second tab joins as someone new. */
 function tabToken(): string {
@@ -36,6 +47,24 @@ function tabToken(): string {
     sessionStorage.setItem(TOKEN_KEY, tok);
   }
   return tok;
+}
+
+/** The sealed room kept for `code`, if any. It survives a page refresh. */
+function savedRoom(code: string): string | undefined {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(SAVED_KEY) ?? 'null') as { code: string; sealed: string } | null;
+    return kept?.code === code ? kept.sealed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keepSavedRoom(code: string, sealed: string): void {
+  try {
+    sessionStorage.setItem(SAVED_KEY, JSON.stringify({ code, sealed }));
+  } catch {
+    // storage full or blocked: the other players can still bring the room back
+  }
 }
 
 function setRoomInUrl(code: string | null): void {
@@ -93,6 +122,11 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   let view: GameView | null = null;
   let lobby: LobbyView | null = null;
   let finished = false;
+  /** From the server saying it is stopping for an update until the next server gives the room back. */
+  let updating = false;
+  /** Since when the server has said it doesn't have my room (see `MISSING_MS`). */
+  let missingSince: number | null = null;
+  let missingTimer: number | null = null;
   let slowTimer: number | null = null;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((fn) => fn());
@@ -103,14 +137,19 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
     return { name: s?.name ?? start.name, color: s?.color ?? start.color };
   };
 
+  /** Connected, and to a server that has my room. */
+  const inRoom = () => net.status === 'open' && missingSince === null;
+
   const finish = (message?: string) => {
     if (finished) return;
     finished = true;
     if (slowTimer !== null) clearTimeout(slowTimer);
+    if (missingTimer !== null) clearTimeout(missingTimer);
     net.close();
     view?.destroy();
     lobby?.destroy();
     sessionStorage.removeItem(JOINED_KEY);
+    sessionStorage.removeItem(SAVED_KEY);
     setRoomInUrl(null);
     exit(message);
   };
@@ -118,7 +157,8 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   const hooks: OnlineHooks = {
     room: () => room!,
     chat: () => chat,
-    connected: () => net.status === 'open',
+    connected: inRoom,
+    updating: () => updating,
     deadline: () => deadline,
     sendChat: (text) => net.send({ t: 'chat', text }),
     backToLobby: () => net.send({ t: 'reset' }),
@@ -153,14 +193,15 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
     view = null;
     session = null;
     board = null;
-    if (!lobby) lobby = new LobbyView(app, net, () => hooks.leave());
+    if (!lobby) lobby = new LobbyView(app, net, () => hooks.leave(), () => updating);
     lobby.render(room!);
   };
 
+  // A rejoin carries the sealed room, in case the server was restarted and no longer has it.
   net.rejoin = () => {
     const me = myself();
-    if (room) return { t: 'join', code: room.code, name: me.name, color: me.color, token };
-    return start.mode === 'join' ? { t: 'join', code: start.code ?? '', name: me.name, color: me.color, token } : null;
+    const code = room?.code ?? (start.mode === 'join' ? (start.code ?? '') : null);
+    return code === null ? null : { t: 'join', code, name: me.name, color: me.color, token, sealed: savedRoom(code) };
   };
 
   net.onStatus(() => {
@@ -169,8 +210,28 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
       slowTimer = null;
     }
     notify();
-    lobby?.setConnection(net.status === 'open');
+    lobby?.setConnection(inRoom());
   });
+
+  /**
+   * The server doesn't have my room. If I was in it (or this tab is coming back
+   * to it after a refresh), an update may still be bringing it over from the
+   * last server: ask again every few seconds, for a while. False once that
+   * while is over.
+   */
+  const keepLooking = (): boolean => {
+    const now = Date.now();
+    missingSince ??= now;
+    if (now - missingSince >= MISSING_MS) return false;
+    missingTimer ??= window.setTimeout(() => {
+      missingTimer = null;
+      const again = net.rejoin?.();
+      if (again && !finished) net.send(again);
+    }, MISSING_RETRY_MS);
+    notify();
+    lobby?.setConnection(false);
+    return true;
+  };
 
   net.on((msg) => {
     switch (msg.t) {
@@ -179,6 +240,13 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         room = msg.room;
         if (slowTimer !== null) clearTimeout(slowTimer);
         slowTimer = null;
+        // This server has the room, so the sealed copy has done its job.
+        updating = false;
+        missingSince = null;
+        if (missingTimer !== null) clearTimeout(missingTimer);
+        missingTimer = null;
+        sessionStorage.removeItem(SAVED_KEY);
+        lobby?.setConnection(inRoom());
         sessionStorage.setItem(JOINED_KEY, JSON.stringify({ code: room.code, ...myself() }));
         setRoomInUrl(room.code);
         if (room.host === room.you) savePrefs({ options: room.options });
@@ -206,12 +274,25 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         notify();
         break;
       case 'error':
-        if (msg.fatal || !room) finish(msg.message);
+        if (msg.missing && (room || start.resume)) {
+          if (!keepLooking()) finish(updating ? t('The server was updated, but this game could not be brought back.') : msg.message);
+        } else if (missingSince !== null) {
+          // About something sent before the room was back (a click, a chat line): nothing to show.
+        } else if (updating) finish(t('The server was updated, but this game could not be brought back.'));
+        else if (msg.fatal || !room) finish(msg.message);
         else if (session) session.reportError(msg.message);
         else lobby?.toast(msg.message);
         break;
       case 'left':
         finish();
+        break;
+      case 'moving':
+        // The server is stopping for an update. Keep the room it sealed; reconnecting hands it to the next server.
+        if (!room) break;
+        keepSavedRoom(room.code, msg.sealed);
+        updating = true;
+        notify();
+        lobby?.setConnection(inRoom());
         break;
     }
   });
@@ -236,7 +317,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   net.send(
     start.mode === 'create'
       ? { t: 'create', name: start.name, color: start.color, token, options: start.options }
-      : { t: 'join', code: start.code ?? '', name: start.name, color: start.color, token },
+      : { t: 'join', code: start.code ?? '', name: start.name, color: start.color, token, sealed: savedRoom(start.code ?? '') },
   );
 }
 
@@ -246,11 +327,15 @@ class LobbyView {
   private readonly toastBox: HTMLDivElement;
   private readonly screen: HTMLDivElement;
   private seatCount = 0;
+  private lang = prefs().lang;
+  private readonly offPrefs: () => void;
 
   constructor(
     private readonly root: HTMLElement,
     private readonly net: NetClient,
     private readonly onLeave: () => void,
+    /** True while the server is stopping for an update and the room is on its way to the next one. */
+    private readonly updating: () => boolean,
   ) {
     this.screen = document.createElement('div');
     this.toastBox = document.createElement('div');
@@ -260,6 +345,12 @@ class LobbyView {
     root.addEventListener('change', this.onChange);
     root.addEventListener('input', this.onInput);
     root.addEventListener('keydown', this.onKeyDown);
+    // The settings window can switch the language.
+    this.offPrefs = onPrefs((p) => {
+      if (p.lang === this.lang) return;
+      this.lang = p.lang;
+      if (this.room) this.render(this.room);
+    });
   }
 
   destroy(): void {
@@ -267,6 +358,7 @@ class LobbyView {
     this.root.removeEventListener('change', this.onChange);
     this.root.removeEventListener('input', this.onInput);
     this.root.removeEventListener('keydown', this.onKeyDown);
+    this.offPrefs();
   }
 
   private sendOptions(options: RoomOptions | null): void {
@@ -369,6 +461,9 @@ class LobbyView {
       case 'leave':
         this.onLeave();
         break;
+      case 'settings':
+        openSettings({ profile: false });
+        break;
     }
   };
 
@@ -405,9 +500,16 @@ class LobbyView {
     this.screen.innerHTML = `
       <div class="start">
         <div class="start-card wide lobby-card">
+          <button type="button" class="ghost icon-btn card-settings" data-action="settings" title="${t('Settings')}" aria-label="${t('Settings')}">${art('gear')}</button>
           <button type="button" class="ghost icon-btn card-close" data-action="leave" title="${t('Leave room')}" aria-label="${t('Leave room')}">✕</button>
           <div class="start-logo small">COLONIST <span>RUSH</span></div>
-          ${this.connected ? '' : `<div class="net-banner">${t('Connection lost. Reconnecting…')}</div>`}
+          ${
+            this.updating()
+              ? `<div class="net-banner">${t('The server is updating. Back in a moment…')}</div>`
+              : this.connected
+                ? ''
+                : `<div class="net-banner">${t('Connection lost. Reconnecting…')}</div>`
+          }
           <div class="start-cols"><div class="start-col">
           <div class="room-code"><span class="muted">${t('Room')}</span> <b>${esc(room.code)}</b></div>
           <div class="share"><input readonly data-link="main" value="${esc(this.link)}" /><button data-action="copy" data-arg="main">${art('copy')} ${t('Copy link')}</button>

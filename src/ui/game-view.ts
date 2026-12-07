@@ -1227,7 +1227,13 @@ export class GameView {
       this.unreadChat ? `<span class="unread">${this.unreadChat}</span>` : ''
     }</button>`;
     return online
-      ? `${online.connected() ? '' : `<span class="net-pill">${t('Reconnecting…')}</span>`}
+      ? `${
+          online.updating()
+            ? `<span class="net-pill">${t('Server updating…')}</span>`
+            : online.connected()
+              ? ''
+              : `<span class="net-pill">${t('Reconnecting…')}</span>`
+        }
          <span class="room-chip wide-only" title="${t('Room code')}">${esc(online.room().code)}</span>
          ${common}
          <button class="ghost wide-only" data-action="leave">${t('Leave')}</button>

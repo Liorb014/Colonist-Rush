@@ -282,7 +282,7 @@ function resume(): boolean {
   try {
     const joined = JSON.parse(sessionStorage.getItem(JOINED_KEY) ?? 'null') as { code: string; name: string; color: string } | null;
     if (!code || !joined || joined.code !== code) return false;
-    runOnline(app, { mode: 'join', code, name: joined.name, color: joined.color, options: prefs().options, offline: showOffline }, showStart);
+    runOnline(app, { mode: 'join', code, name: joined.name, color: joined.color, options: prefs().options, offline: showOffline, resume: true }, showStart);
     return true;
   } catch {
     return false;

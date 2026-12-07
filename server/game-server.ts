@@ -1,10 +1,10 @@
-import { randomInt } from 'node:crypto';
-import type { IncomingMessage, Server } from 'node:http';
+import { randomInt, randomUUID } from 'node:crypto';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { WebSocket, WebSocketServer } from 'ws';
 import { botNeedsToAct, botStep, timeOut } from '../src/game/ai';
 import { TurnClock } from '../src/game/clock';
-import { Game, GameError } from '../src/game/game';
+import { Game, GameError, type GameSave } from '../src/game/game';
 import type { Action } from '../src/game/types';
 import {
   BOT_NAMES,
@@ -20,6 +20,7 @@ import {
   type RoomView,
   type ServerMsg,
 } from '../src/net/protocol';
+import { MAX_SEALED, seal, unseal } from './seal';
 
 export interface ServerOptions {
   /** How long a disconnected player's seat waits before a bot plays for them. */
@@ -54,6 +55,22 @@ interface Conn {
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const CHAT_LIMIT = 60;
+const MAX_ROOMS = 1000;
+
+/** A room as one server hands it to the next through its players (sealed, so they can't read or change it). */
+interface RoomSave {
+  v: typeof SAVE_VERSION;
+  code: string;
+  /** When it was saved: an old save is refused, so a long-gone game can't come back. */
+  at: number;
+  seats: Array<Pick<Seat, 'kind' | 'name' | 'color' | 'token'>>;
+  host: number;
+  options: RoomOptions;
+  chat: ChatEntry[];
+  game: GameSave | null;
+}
+const SAVE_VERSION = 1;
+const SAVE_MAX_AGE_MS = 15 * 60_000;
 
 function check(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new GameError(msg);
@@ -353,6 +370,55 @@ class Room {
       this.afterChange();
     }
   }
+
+  /** Everything the next server needs to carry this room on. */
+  save(): RoomSave {
+    return {
+      v: SAVE_VERSION,
+      code: this.code,
+      at: Date.now(),
+      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, color: s.color, token: s.token })),
+      host: this.host ? this.seats.indexOf(this.host) : -1,
+      options: this.options,
+      chat: this.chat,
+      game: this.game?.save() ?? null,
+    };
+  }
+
+  /** Brings back a room that a server saved before stopping. Nobody is connected yet. */
+  static restore(save: RoomSave, cfg: Required<ServerOptions>, lanHosts: () => string[]): Room {
+    const room = new Room(save.code, cfg, lanHosts);
+    room.seats = save.seats.map((s) => ({
+      kind: s.kind === 'bot' ? 'bot' : 'human',
+      name: s.name,
+      color: s.color,
+      token: s.token,
+      socket: null,
+      awayTimer: null,
+      isLocal: false,
+    }));
+    room.host = room.seats[save.host] ?? null;
+    room.options = cleanRoomOptions(save.options, room.options);
+    room.chat = Array.isArray(save.chat) ? save.chat.slice(-CHAT_LIMIT) : [];
+    room.game = save.game ? Game.restore(save.game) : null;
+    check(!room.game || room.game.players.length === room.seats.length, 'The saved game does not match its room');
+    room.emptySince = Date.now();
+    for (const s of room.seats) if (s.kind === 'human') room.expectBack(s);
+    return room;
+  }
+
+  /** A player of a restored room gets the usual grace period to reconnect, as if they had just dropped. */
+  private expectBack(seat: Seat): void {
+    seat.awayTimer = setTimeout(() => {
+      seat.awayTimer = null;
+      if (seat.socket) return;
+      if (this.game) this.autopilot(seat);
+      else {
+        this.removeSeat(seat);
+        this.broadcastRoom();
+      }
+    }, this.cfg.awayMs);
+  }
 }
 
 export class GameServer {
@@ -361,6 +427,14 @@ export class GameServer {
   private readonly cfg: Required<ServerOptions>;
   private readonly sweeper: Timer;
   private http: Server | null = null;
+  /** Set by `shutdown`: rooms have been handed to their players and nothing may change any more. */
+  private closing = false;
+  private stopping: Promise<void> | null = null;
+  /** Asks every few seconds whether a newer server answers at the public address (see `watchForReplacement`). */
+  private watcher: Timer | null = null;
+  /** Tells this server apart from the one that replaces it. */
+  readonly instanceId = randomUUID();
+  readonly startedAt = Date.now();
 
   constructor(opts: ServerOptions = {}) {
     this.cfg = {
@@ -369,8 +443,8 @@ export class GameServer {
       emptyRoomMs: opts.emptyRoomMs ?? 10 * 60_000,
       timerUnitMs: opts.timerUnitMs ?? 1000,
     };
-    // Room options can carry a hand-drawn map of up to 400 tiles.
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+    // Room options can carry a hand-drawn map of up to 400 tiles, and a rejoin a whole sealed room.
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_SEALED + 64 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     this.sweeper = setInterval(() => this.sweep(), 30_000);
     this.sweeper.unref();
@@ -387,6 +461,8 @@ export class GameServer {
         return;
       }
       if (path !== '/ws') return;
+      // A stopping server takes no one new: they try again and reach the next one.
+      if (this.closing) return void socket.destroy();
       this.wss.handleUpgrade(req, socket, head, (ws) => this.wss.emit('connection', ws, req));
     });
     return this;
@@ -402,10 +478,168 @@ export class GameServer {
 
   close(): void {
     clearInterval(this.sweeper);
+    if (this.watcher) clearInterval(this.watcher);
     for (const room of this.rooms.values()) room.stopTimers();
     this.rooms.clear();
     for (const ws of this.wss.clients) ws.terminate();
     this.wss.close();
+  }
+
+  /**
+   * Answers the requests servers send each other: who answers at this address
+   * (`/api/instance`) and a room handed over by the server this one replaced
+   * (`/api/handoff`). Returns false for any other request.
+   */
+  handleHttp(req: IncomingMessage, res: ServerResponse): boolean {
+    let path = '';
+    try {
+      path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    } catch {
+      return false;
+    }
+    if (path === '/api/instance' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ id: this.instanceId, startedAt: this.startedAt }));
+      return true;
+    }
+    if (path !== '/api/handoff' || req.method !== 'POST') return false;
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= MAX_SEALED) return void chunks.push(chunk);
+      if (!res.headersSent) res.writeHead(413, { Connection: 'close' }).end();
+      req.destroy();
+    });
+    req.on('end', () => {
+      if (!res.headersSent) res.writeHead(this.adopt(Buffer.concat(chunks).toString('utf8').trim()) ? 204 : 400).end();
+    });
+    return true;
+  }
+
+  /**
+   * On a host that starts the new server before stopping the old one (Render
+   * keeps the old one running for a minute after players start reaching the new
+   * one), asks the public address every few seconds who answers there. Once a
+   * newer server does, this one hands its rooms over at once instead of waiting
+   * to be stopped, so a player who reloads in that minute finds their game.
+   */
+  watchForReplacement(publicUrl: string, everyMs = 5000): void {
+    const base = publicUrl.replace(/\/+$/, '');
+    let asking = false;
+    if (this.watcher) clearInterval(this.watcher);
+    this.watcher = setInterval(async () => {
+      if (asking || this.closing || this.rooms.size === 0) return;
+      asking = true;
+      try {
+        const res = await fetch(`${base}/api/instance`, { signal: AbortSignal.timeout(4000) });
+        const who = (await res.json()) as { id?: unknown; startedAt?: unknown };
+        if (who.id === this.instanceId || typeof who.startedAt !== 'number' || who.startedAt <= this.startedAt) return;
+      } catch {
+        return; // no answer: ask again next time
+      } finally {
+        asking = false;
+      }
+      console.log('[server] a newer server answers at the public address: handing the rooms over');
+      void this.shutdown(base);
+    }, everyMs);
+    this.watcher.unref();
+  }
+
+  /**
+   * Call before this server stops (a deploy or restart), or once it has been
+   * replaced. Seals every room and, given the new server's address, sends the
+   * rooms straight to it. Then hands each room to its connected players too and
+   * closes their connections: their browsers reconnect to the new server and
+   * bring the room along in case it doesn't have it (see `restoreRoom`).
+   * Calling it again gives the same handover, however it was started.
+   */
+  shutdown(handOverTo?: string, waitMs = 3000): Promise<void> {
+    return (this.stopping ??= this.handOver(handOverTo, waitMs));
+  }
+
+  private async handOver(handOverTo: string | undefined, waitMs: number): Promise<void> {
+    this.closing = true;
+    clearInterval(this.sweeper);
+    if (this.watcher) clearInterval(this.watcher);
+    const saved: Array<{ room: Room; sealed: string }> = [];
+    for (const room of this.rooms.values()) {
+      room.stopTimers();
+      try {
+        saved.push({ room, sealed: seal(room.save()) });
+      } catch (err) {
+        console.error(`[room ${room.code}] could not be saved`, err);
+      }
+    }
+    // Straight to the new server first, so each room is there when its players arrive.
+    if (handOverTo && saved.length) {
+      const url = `${handOverTo.replace(/\/+$/, '')}/api/handoff`;
+      const sent = await Promise.all(
+        saved.map(({ sealed }) =>
+          fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: sealed, signal: AbortSignal.timeout(5000) }).then(
+            (res) => res.ok,
+            () => false, // its players still carry it
+          ),
+        ),
+      );
+      console.log(`[server] sent ${sent.filter(Boolean).length} of ${saved.length} room(s) to the new server`);
+    }
+    let handed = 0;
+    for (const { room, sealed } of saved) {
+      const here = room.seats.filter((s) => s.kind === 'human' && s.socket?.readyState === WebSocket.OPEN);
+      for (const s of here) room.send(s, { t: 'moving', sealed });
+      if (here.length) handed++;
+    }
+    if (handed) console.log(`[server] handed ${handed} room(s) to their players`);
+    const open = [...this.wss.clients];
+    if (!open.length) return;
+    await new Promise<void>((resolve) => {
+      let left = open.length;
+      const timer = setTimeout(resolve, waitMs);
+      for (const ws of open) {
+        ws.once('close', () => {
+          if (--left > 0) return;
+          clearTimeout(timer);
+          resolve();
+        });
+        // Anything sent above still arrives first.
+        ws.close(1012, 'Server restarting');
+      }
+    });
+  }
+
+  /** Takes in a room another server handed over. False if it can't be opened, is too old, or is here already. */
+  adopt(sealed: unknown): boolean {
+    if (this.closing || this.rooms.size >= MAX_ROOMS) return false;
+    const save = this.openSave(sealed);
+    if (!save || this.rooms.has(save.code)) return false;
+    return !!this.install(save);
+  }
+
+  /** A room the last server handed to its players before stopping: `sealed` must be a recent save of it, and this player in it. */
+  private restoreRoom(code: string, sealed: unknown, token: string | null): Room | undefined {
+    if (!token || sealed === undefined || this.rooms.size >= MAX_ROOMS) return undefined;
+    const save = this.openSave(sealed);
+    if (!save || save.code !== code || !save.seats.some((s) => s.kind === 'human' && s.token === token)) return undefined;
+    return this.install(save);
+  }
+
+  /** A saved room, if `sealed` is genuine (locked with this deployment's key), of this version and recent. */
+  private openSave(sealed: unknown): RoomSave | null {
+    const save = unseal(sealed) as RoomSave | null;
+    if (!save || save.v !== SAVE_VERSION || typeof save.code !== 'string' || !Array.isArray(save.seats)) return null;
+    return Date.now() - save.at < SAVE_MAX_AGE_MS ? save : null;
+  }
+
+  private install(save: RoomSave): Room | undefined {
+    try {
+      const room = Room.restore(save, this.cfg, () => this.lanHosts());
+      this.rooms.set(save.code, room);
+      return room;
+    } catch (err) {
+      console.error(`[room ${save.code}] could not be restored`, err);
+      return undefined;
+    }
   }
 
   private newCode(): string {
@@ -419,7 +653,7 @@ export class GameServer {
     const conn: Conn = { room: null, seat: null, lastChat: 0, local: isLocalRequest(req) };
     const reply = (msg: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
     ws.on('message', (data, isBinary) => {
-      if (isBinary) return;
+      if (isBinary || this.closing) return;
       let msg: ClientMsg;
       try {
         msg = JSON.parse(data.toString());
@@ -437,7 +671,9 @@ export class GameServer {
         }
       }
     });
-    ws.on('close', () => this.leave(ws, conn, false));
+    ws.on('close', () => {
+      if (!this.closing) this.leave(ws, conn, false);
+    });
     ws.on('error', () => {});
   }
 
@@ -445,7 +681,7 @@ export class GameServer {
     switch (msg.t) {
       case 'create': {
         this.leave(ws, conn, true);
-        check(this.rooms.size < 1000, 'The server is full. Try again later.');
+        check(this.rooms.size < MAX_ROOMS, 'The server is full. Try again later.');
         const room = new Room(this.newCode(), this.cfg, () => this.lanHosts());
         room.options = cleanRoomOptions(msg.options, room.options);
         this.rooms.set(room.code, room);
@@ -457,9 +693,9 @@ export class GameServer {
       }
       case 'join': {
         const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
-        const room = this.rooms.get(code);
-        check(room, `No room with code "${code.slice(0, 8)}". Check it and try again.`);
         const token = cleanToken(msg.token);
+        const room = this.rooms.get(code) ?? this.restoreRoom(code, msg.sealed, token);
+        if (!room) return reply({ t: 'error', message: `No room with code "${code.slice(0, 8)}". Check it and try again.`, missing: true });
         const existing = token ? room.seats.find((s) => s.kind === 'human' && s.token === token) : undefined;
         if (existing && existing === conn.seat && existing.socket === ws) {
           room.broadcastRoom();

@@ -91,7 +91,8 @@ export interface ChatEntry {
 
 export type ClientMsg =
   | { t: 'create'; name: string; color: string; token: string; options?: RoomOptions }
-  | { t: 'join'; code: string; name: string; color: string; token: string }
+  /** `sealed`: the room as the last server handed it over, in case this server doesn't have it (it was just restarted). */
+  | { t: 'join'; code: string; name: string; color: string; token: string; sealed?: string }
   | { t: 'leave' }
   | { t: 'addBot' }
   | { t: 'removeSeat'; seat: number }
@@ -109,5 +110,8 @@ export type ServerMsg =
   /** `timerMs`: time left for whoever the game is waiting on, when a turn timer is running. */
   | { t: 'state'; state: Snapshot; timerMs?: number }
   | { t: 'chat'; entries: ChatEntry[]; replace?: boolean }
-  | { t: 'error'; message: string; fatal?: boolean }
-  | { t: 'left' };
+  /** `missing`: this server has no room with that code. Right after an update it may still be on its way from the last server. */
+  | { t: 'error'; message: string; fatal?: boolean; missing?: boolean }
+  | { t: 'left' }
+  /** The server is about to stop (an update): keep `sealed`, the whole room locked, and hand it to the next server on rejoining. */
+  | { t: 'moving'; sealed: string };

@@ -6,6 +6,10 @@ import { GameServer } from '../server/game-server';
 import { Game } from '../src/game/game';
 import { RESOURCES, type Action, type Board, type Snapshot } from '../src/game/types';
 import { DEFAULT_ROOM_OPTIONS, MAX_SEATS, type ClientMsg, type RoomOptions, type RoomView, type ServerMsg } from '../src/net/protocol';
+import { MAX_SEALED, seal, unseal } from '../server/seal';
+
+// Rooms sealed by one test server must open in the next, as across a deploy.
+process.env.ROOM_SECRET ??= 'test room secret';
 
 let http: Server;
 let server: GameServer;
@@ -296,6 +300,267 @@ describe('online rooms', () => {
     } finally {
       fast.close();
       await new Promise((resolve) => http2.close(resolve));
+    }
+  });
+});
+
+/** Another server on its own port, like the one a deploy starts. */
+async function startServer(opts: ConstructorParameters<typeof GameServer>[0] = {}) {
+  const gs = new GameServer({ awayMs: 10_000, botDelayMs: 0, ...opts });
+  const h = createServer((req, res) => {
+    if (!gs.handleHttp(req, res)) res.writeHead(404).end();
+  });
+  gs.attach(h);
+  await new Promise<void>((resolve) => h.listen(0, '127.0.0.1', resolve));
+  const port = (h.address() as AddressInfo).port;
+  return {
+    gs,
+    at: `ws://127.0.0.1:${port}/ws`,
+    /** Where other servers reach it, like the address players use. */
+    base: `http://127.0.0.1:${port}`,
+    stop: async () => {
+      gs.close();
+      await new Promise((resolve) => h.close(resolve));
+    },
+  };
+}
+
+describe('server restarts', () => {
+  it('hands a game to its players on shutdown and carries it on in the next server', async () => {
+    const a = await startServer();
+    const b = await startServer();
+    try {
+      const hal = await Client.open(a.at);
+      hal.send({ t: 'create', name: 'Hal', color: '#e5484d', token: 'token-hal-restart' });
+      const { room } = await hal.waitFor('room');
+      const ivy = await Client.open(a.at);
+      ivy.send({ t: 'join', code: room.code, name: 'Ivy', color: '#3e7bfa', token: 'token-ivy-restart' });
+      await hal.waitFor('room', (m) => m.room.seats.length === 2);
+      hal.send({ t: 'addBot' });
+      await hal.waitFor('room', (m) => m.room.seats.length === 3);
+      hal.send({ t: 'start' });
+      await hal.waitFor('state');
+      await ivy.waitFor('state');
+      hal.play();
+      ivy.play();
+      await hal.waitFor('state', (m) => m.state.turn >= 3, 10_000);
+
+      await a.gs.shutdown();
+      const moving = await hal.waitFor('moving');
+      expect((await ivy.waitFor('moving')).sealed).toBe(moving.sealed);
+      // Locked: nothing of the game shows through.
+      expect(moving.sealed).not.toMatch(/Hal|Ivy|timber/);
+      // A stopped server takes no one new.
+      await expect(Client.open(a.at)).rejects.toThrow();
+      const states = hal.msgs.filter((m): m is Extract<ServerMsg, { t: 'state' }> => m.t === 'state');
+      const last = states[states.length - 1].state;
+
+      // The next server has never heard of the room until a player brings it back.
+      const hal2 = await Client.open(b.at);
+      hal2.send({ t: 'join', code: room.code, name: 'Hal', color: '#e5484d', token: 'token-hal-restart', sealed: moving.sealed });
+      expect((await hal2.waitFor('game')).seat).toBe(0);
+      const resumed = (await hal2.waitFor('state')).state;
+      expect(resumed.turn).toBe(last.turn);
+      expect(resumed.phase).toBe(last.phase);
+      expect(resumed.current).toBe(last.current);
+      expect(resumed.buildings).toEqual(last.buildings);
+      expect(resumed.roads).toEqual(last.roads);
+      expect(resumed.players[0].hand).toEqual(last.players[0].hand);
+      const { room: back } = await hal2.waitFor('room');
+      expect(back.seats.map((s) => s.kind)).toEqual(['human', 'human', 'bot']);
+      expect(back.seats.slice(0, 2).map((s) => s.name)).toEqual(['Hal', 'Ivy']);
+
+      // Ivy brings the same sealed room, but the server has it now: she just gets her seat back.
+      const ivy2 = await Client.open(b.at);
+      ivy2.send({ t: 'join', code: room.code, name: 'Ivy', color: '#3e7bfa', token: 'token-ivy-restart', sealed: moving.sealed });
+      expect((await ivy2.waitFor('game')).seat).toBe(1);
+      await ivy2.waitFor('state');
+      hal2.play();
+      ivy2.play();
+      const end = await hal2.waitFor('state', (m) => m.state.phase === 'over', 60_000);
+      expect(end.state.winner).not.toBeNull();
+      await Promise.all([hal2.close(), ivy2.close()]);
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
+  }, 70_000);
+
+  it("refuses a sealed room that was changed, is too old, or isn't the player's", async () => {
+    const a = await startServer();
+    const b = await startServer();
+    try {
+      const jo = await Client.open(a.at);
+      jo.send({ t: 'create', name: 'Jo', color: '#e5484d', token: 'token-jo-restart' });
+      const { room } = await jo.waitFor('room');
+      jo.send({ t: 'addBot' });
+      await jo.waitFor('room', (m) => m.room.seats.length === 2);
+      jo.send({ t: 'start' });
+      await jo.waitFor('state');
+      await a.gs.shutdown();
+      const { sealed } = await jo.waitFor('moving');
+
+      const opened: Client[] = [];
+      const join = async (code: string, token: string, s: string) => {
+        const c = await Client.open(b.at);
+        opened.push(c);
+        c.send({ t: 'join', code, name: 'Jo', color: '#e5484d', token, sealed: s });
+        return c;
+      };
+      const refused = async (code: string, token: string, s: string) => {
+        const error = await (await join(code, token, s)).waitFor('error');
+        expect(error.message).toMatch(/No room/);
+        // So a player who was in it keeps asking for a while: it may still be on its way.
+        expect(error.missing).toBe(true);
+      };
+
+      const i = Math.floor(sealed.length / 2);
+      await refused(room.code, 'token-jo-restart', sealed.slice(0, i) + (sealed[i] === 'A' ? 'B' : 'A') + sealed.slice(i + 1));
+      await refused(room.code, 'token-someone-else', sealed);
+      await refused(room.code === 'ZZZZ' ? 'YYYY' : 'ZZZZ', 'token-jo-restart', sealed);
+      const old = unseal(sealed) as { at: number };
+      old.at -= 16 * 60_000;
+      await refused(room.code, 'token-jo-restart', seal(old));
+      // The real thing still works.
+      expect((await (await join(room.code, 'token-jo-restart', sealed)).waitFor('game')).seat).toBe(0);
+      await Promise.all(opened.map((c) => c.close()));
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
+  });
+
+  it('brings a lobby back too, freeing the seat of a player who never returns', async () => {
+    const a = await startServer();
+    const b = await startServer({ awayMs: 100 });
+    try {
+      const kim = await Client.open(a.at);
+      kim.send({ t: 'create', name: 'Kim', color: '#e5484d', token: 'token-kim-restart' });
+      const { room } = await kim.waitFor('room');
+      const lee = await Client.open(a.at);
+      lee.send({ t: 'join', code: room.code, name: 'Lee', color: '#3e7bfa', token: 'token-lee-restart' });
+      await kim.waitFor('room', (m) => m.room.seats.length === 2);
+      await a.gs.shutdown();
+      const { sealed } = await kim.waitFor('moving');
+
+      const kim2 = await Client.open(b.at);
+      kim2.send({ t: 'join', code: room.code, name: 'Kim', color: '#e5484d', token: 'token-kim-restart', sealed });
+      const { room: back } = await kim2.waitFor('room');
+      expect(back.inGame).toBe(false);
+      expect(back.seats.map((s) => s.name)).toEqual(['Kim', 'Lee']);
+      expect(back.host).toBe(0);
+      const later = await kim2.waitFor('room', (m) => m.room.seats.length === 1, 3000);
+      expect(later.room.seats[0].name).toBe('Kim');
+      await kim2.close();
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
+  });
+
+  it('sends its rooms straight to a newer server once that one answers at the public address', async () => {
+    const a = await startServer();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const b = await startServer();
+    try {
+      expect(b.gs.startedAt).toBeGreaterThan(a.gs.startedAt);
+      const mia = await Client.open(a.at);
+      mia.send({ t: 'create', name: 'Mia', color: '#e5484d', token: 'token-mia-handoff' });
+      const { room } = await mia.waitFor('room');
+      mia.send({ t: 'addBot' });
+      await mia.waitFor('room', (m) => m.room.seats.length === 2);
+      mia.send({ t: 'start' });
+      await mia.waitFor('state');
+      mia.play();
+      await mia.waitFor('state', (m) => m.state.turn >= 3, 10_000);
+
+      // Players still reach this server: nothing happens.
+      a.gs.watchForReplacement(a.base, 20);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(mia.msgs.some((m) => m.t === 'moving')).toBe(false);
+
+      // Now the new server answers there: the room goes to it, and then its player is moved.
+      a.gs.watchForReplacement(b.base, 20);
+      const moving = await mia.waitFor('moving');
+      expect(b.gs.rooms.has(room.code)).toBe(true);
+      const states = mia.msgs.filter((m): m is Extract<ServerMsg, { t: 'state' }> => m.t === 'state');
+      const last = states[states.length - 1].state;
+      expect(moving.sealed).toBeTruthy();
+      // Stopping again (as the host does a minute later) is the same handover, already done.
+      await a.gs.shutdown();
+
+      // A reload in that minute carries no sealed room, and still finds the game.
+      const mia2 = await Client.open(b.at);
+      mia2.send({ t: 'join', code: room.code, name: 'Mia', color: '#e5484d', token: 'token-mia-handoff' });
+      expect((await mia2.waitFor('game')).seat).toBe(0);
+      const resumed = (await mia2.waitFor('state')).state;
+      expect(resumed.turn).toBe(last.turn);
+      expect(resumed.buildings).toEqual(last.buildings);
+      expect(resumed.players[0].hand).toEqual(last.players[0].hand);
+      mia2.play();
+      await mia2.waitFor('state', (m) => m.state.turn >= last.turn + 2, 10_000);
+      await mia2.close();
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
+  });
+
+  it('never hands its rooms to an older server', async () => {
+    const old = await startServer();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const a = await startServer();
+    try {
+      const ned = await Client.open(a.at);
+      ned.send({ t: 'create', name: 'Ned', color: '#e5484d', token: 'token-ned-handoff' });
+      const { room } = await ned.waitFor('room');
+      a.gs.watchForReplacement(old.base, 20);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(ned.msgs.some((m) => m.t === 'moving')).toBe(false);
+      expect(old.gs.rooms.has(room.code)).toBe(false);
+      await ned.close();
+    } finally {
+      await a.stop();
+      await old.stop();
+    }
+  });
+
+  it('takes in only genuine, recent rooms it does not have, by HTTP too', async () => {
+    const a = await startServer();
+    const b = await startServer();
+    try {
+      const who = (await (await fetch(`${b.base}/api/instance`)).json()) as { id: string; startedAt: number };
+      expect(who).toEqual({ id: b.gs.instanceId, startedAt: b.gs.startedAt });
+
+      const oz = await Client.open(a.at);
+      oz.send({ t: 'create', name: 'Oz', color: '#e5484d', token: 'token-oz-handoff' });
+      const { room } = await oz.waitFor('room');
+      await a.gs.shutdown();
+      const { sealed } = await oz.waitFor('moving');
+
+      const post = (body: string) => fetch(`${b.base}/api/handoff`, { method: 'POST', body }).then((r) => r.status, () => 413);
+      expect(await post('not a room')).toBe(400);
+      const i = Math.floor(sealed.length / 2);
+      expect(await post(sealed.slice(0, i) + (sealed[i] === 'A' ? 'B' : 'A') + sealed.slice(i + 1))).toBe(400);
+      const old = unseal(sealed) as { at: number };
+      old.at -= 16 * 60_000;
+      expect(await post(seal(old))).toBe(400);
+      expect(await post('x'.repeat(MAX_SEALED + 10))).toBe(413);
+      expect(b.gs.rooms.has(room.code)).toBe(false);
+
+      expect(await post(sealed)).toBe(204);
+      expect(b.gs.rooms.has(room.code)).toBe(true);
+      // Already here: the copy this server has wins.
+      expect(b.gs.adopt(sealed)).toBe(false);
+      // A stopping server takes nothing in.
+      expect(a.gs.adopt(sealed)).toBe(false);
+      const oz2 = await Client.open(b.at);
+      oz2.send({ t: 'join', code: room.code, name: 'Oz', color: '#e5484d', token: 'token-oz-handoff' });
+      expect((await oz2.waitFor('room')).room.seats[0].name).toBe('Oz');
+      await oz2.close();
+    } finally {
+      await a.stop();
+      await b.stop();
     }
   });
 });

@@ -9,6 +9,8 @@ export interface OnlineHooks {
   room(): RoomView;
   chat(): ChatEntry[];
   connected(): boolean;
+  /** True while the server is stopping for an update and the game is on its way to the next one. */
+  updating(): boolean;
   /** When the turn timer runs out (Date.now() clock), or null when no timer is running. */
   deadline(): number | null;
   sendChat(text: string): void;
