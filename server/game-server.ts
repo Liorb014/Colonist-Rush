@@ -876,6 +876,8 @@ export class GameServer {
       if (!this.closing) this.leave(ws, conn, false);
     });
     ws.on('error', () => {});
+    // Tells the browser this server answers pings, so it may use them to notice a dead connection.
+    reply({ t: 'pong' });
   }
 
   private handle(ws: WebSocket, conn: Conn, msg: ClientMsg, reply: (m: ServerMsg) => void): void {
@@ -927,6 +929,9 @@ export class GameServer {
       case 'leave':
         this.leave(ws, conn, true);
         reply({ t: 'left' });
+        return;
+      case 'ping':
+        reply({ t: 'pong' });
         return;
     }
 

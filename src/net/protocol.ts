@@ -102,7 +102,9 @@ export type ClientMsg =
   | { t: 'start' }
   | { t: 'reset' }
   | { t: 'action'; action: Action }
-  | { t: 'chat'; text: string };
+  | { t: 'chat'; text: string }
+  /** Is the connection still alive? The server answers `pong`. */
+  | { t: 'ping' };
 
 export type ServerMsg =
   | { t: 'room'; room: RoomView }
@@ -120,4 +122,6 @@ export type ServerMsg =
    * without handing the room over (a crash, a forced stop), rejoining with it
    * brings the game back on the next server, as it was when this was sent.
    */
-  | { t: 'saved'; sealed: string };
+  | { t: 'saved'; sealed: string }
+  /** Sent on connecting, to say this server answers pings, and then in answer to each ping. */
+  | { t: 'pong' };

@@ -184,6 +184,15 @@ describe('online rooms', () => {
     await Promise.all([ann.close(), ben.close(), stranger.close()]);
   });
 
+  it('says on connecting that it answers pings, and answers them, in a room or not', async () => {
+    const c = await Client.open();
+    await c.waitFor('pong');
+    c.send({ t: 'ping' });
+    await c.waitFor('pong', () => c.msgs.filter((m) => m.t === 'pong').length === 2);
+    expect(c.errors).toEqual([]);
+    await c.close();
+  });
+
   it('plays a full game with two people and two bots, keeping hands private', async () => {
     const { clients } = await makeRoom(['Cy', 'Di'], 2);
     const [cy, di] = clients;
