@@ -42,6 +42,32 @@ body {
     linear-gradient(180deg, #0c1d38 0%, var(--bg) 100%);
 }
 
+/* Scrollbars: a thin gold line that still scrolls. Chrome, Edge and Safari draw it from the
+   ::-webkit-scrollbar rules. Firefox has no such rules, so it gets its thinnest scrollbar in
+   the same gold; that part stays Firefox-only because Chrome ignores the ::-webkit-scrollbar
+   rules on any element that sets scrollbar-width or scrollbar-color. */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(244, 198, 79, 0.5);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gold);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(244, 198, 79, 0.5) transparent;
+  }
+}
+
 button {
   font: inherit;
   color: inherit;
@@ -3281,7 +3307,6 @@ svg.board {
   scroll-snap-type: x mandatory;
   padding: 10px 2px 10px;
   margin-bottom: 4px;
-  scrollbar-width: thin;
 }
 .hall-board {
   flex: 0 0 212px;
@@ -4004,6 +4029,9 @@ svg.board {
     scrollbar-width: none;
     padding-top: 6px;
   }
+  .cards::-webkit-scrollbar {
+    display: none;
+  }
   .cards:has(> .muted:only-child) {
     display: none;
   }
@@ -4205,6 +4233,9 @@ svg.board {
     overflow-x: auto;
     scrollbar-width: none;
   }
+  .editor-templates::-webkit-scrollbar {
+    display: none;
+  }
   .editor-templates .muted {
     white-space: nowrap;
   }
@@ -4234,6 +4265,9 @@ svg.board {
     border-top: 1px solid var(--line);
     padding: 6px 8px;
     scrollbar-width: none;
+  }
+  .palette::-webkit-scrollbar {
+    display: none;
   }
   .palette h4 {
     display: none;
