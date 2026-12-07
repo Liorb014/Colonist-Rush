@@ -17,6 +17,8 @@ export interface Prefs {
   view3d: boolean;
   /** Chime, flash the tab and send a notification when it is your turn. */
   alerts: boolean;
+  /** Warning signs: the raider fleet glows red two steps from the island, and my card count while a 7 would cost me half. */
+  warnings: boolean;
   /** Opponents in an offline game. */
   bots: number;
   /** The options a new room (or offline game) starts with. */
@@ -39,6 +41,7 @@ export function loadPrefs(): Prefs {
     muteMusic: false,
     view3d: true,
     alerts: true,
+    warnings: true,
     bots: 3,
     options: DEFAULT_ROOM_OPTIONS,
   };
@@ -54,6 +57,7 @@ export function loadPrefs(): Prefs {
       muteMusic: saved.muteMusic === true,
       view3d: typeof saved.view3d === 'boolean' ? saved.view3d : defaults.view3d,
       alerts: typeof saved.alerts === 'boolean' ? saved.alerts : defaults.alerts,
+      warnings: typeof saved.warnings === 'boolean' ? saved.warnings : defaults.warnings,
       bots: Number.isInteger(saved.bots) ? Math.min(MAX_BOTS, Math.max(1, saved.bots as number)) : defaults.bots,
       // Older saves kept targetVp and rushRolls (now luckyDoubles) at the top level.
       options: cleanRoomOptions({ ...saved, ...(saved.options ?? {}) }, DEFAULT_ROOM_OPTIONS),

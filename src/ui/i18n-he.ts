@@ -590,6 +590,14 @@ export const HE: Record<string, string> = {
   "{hall}: every player with this hall at level {n} or higher draws a hall card": "{hall}: כל שחקן שההיכל הזה אצלו ברמה {n} ומעלה שולף קלף היכל",
   "{n} card left": "נשאר קלף אחד",
   "{n} cards left": "נשארו {n} קלפים",
+  "The raiders attack!": "הפושטים תוקפים!",
+  "The raiders attack in {n} step.": "הפושטים תוקפים בעוד צעד אחד.",
+  "The raiders attack in {n} steps.": "הפושטים תוקפים בעוד {n} צעדים.",
+  "vs": "מול",
+  "You hold more than {n} cards: a 7 takes half of them.": "יש לכם יותר מ-{n} קלפים: 7 ייקח מכם חצי מהם.",
+  "Warning signs": "סימני אזהרה",
+  "Light up dangers in red": "סימון סכנות באדום",
+  "The raider fleet glows when it is two steps from the island, and your card count when a 7 would cost you half your cards.": "צי הפושטים זוהר כשהוא במרחק שני צעדים מהאי, וכך גם מספר הקלפים שלכם כש-7 יעלה לכם חצי מהם.",
 };
 
 const heRes = (r: Resource) => HE[RESOURCE_INFO[r].label] ?? RESOURCE_INFO[r].label;

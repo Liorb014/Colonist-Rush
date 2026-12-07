@@ -71,6 +71,10 @@ export function openSettings(opts: SettingsOptions): void {
           <label class="toggle"><input type="checkbox" data-set="alerts" ${p.alerts ? 'checked' : ''} />
             <span>${t('Chime and flash the tab when it is your turn')}
             <small>${notify === 'granted' ? t('Notifications are on for when the game is in the background.') : notify === 'denied' ? t('Notifications are blocked in this browser.') : notify === 'default' ? t('Turning this on also asks to show notifications.') : ''}</small></span></label></section>
+        <section class="set-group"><h3>${t('Warning signs')}</h3>
+          <label class="toggle"><input type="checkbox" data-set="warnings" ${p.warnings ? 'checked' : ''} />
+            <span>${t('Light up dangers in red')}
+            <small>${t('The raider fleet glows when it is two steps from the island, and your card count when a 7 would cost you half your cards.')}</small></span></label></section>
         <div class="modal-actions"><button class="primary" data-set="close">${t('Done')}</button></div>
       </div>`;
   };
@@ -142,6 +146,7 @@ export function openSettings(opts: SettingsOptions): void {
         void Notification.requestPermission().then(render, render);
       } else render();
     }
+    if (el.dataset.set === 'warnings') savePrefs({ warnings: el.checked });
     if (el.dataset.set === 'name') {
       savePrefs({ name: el.value.trim().slice(0, 16) });
     }

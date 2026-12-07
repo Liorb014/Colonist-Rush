@@ -24,6 +24,7 @@ import {
   type Hall,
   type HallCard,
   type LogEntry,
+  type Player,
   type Resource,
   type ResourceMap,
   type TradeCard,
@@ -32,7 +33,8 @@ import { art } from './art';
 import { sound, type Sfx } from './audio';
 import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './board-view';
 import { BoardCamera } from './camera';
-import { buzz, esc, isPhone, setHtml, showToast } from './html';
+import { fitFleet } from './fleet';
+import { buzz, esc, isPhone, morphHtml, setHtml, showToast } from './html';
 import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
 import { onPrefs, prefs } from './prefs';
 import type { Session } from './session';
@@ -155,6 +157,9 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/** How long the fleet's attack on the island plays (sailing in, then three blows), in ms. Keep in step with style.css. */
+const FLEET_RAID_MS = 2600;
+
 /** Log lines that make a sound, by line key. */
 const LOG_SOUNDS: Record<string, Sfx> = {
   roll: 'dice',
@@ -244,6 +249,15 @@ export class GameView {
   private diceTimer: number | null = null;
   private bannerTimer: number | null = null;
   private robTimer: number | null = null;
+  /** Guards & Raiders: the fleet's step as last drawn, and whether it has just come home from a raid. */
+  private fleetShown: number | null = null;
+  private fleetHome = false;
+  /** Counts the fleet's moves, so each one throws up fresh spray. */
+  private fleetMoves = 0;
+  /** Until then the fleet is drawn at the island, attacking it. */
+  private fleetRaidUntil = 0;
+  private fleetTimer: number | null = null;
+  private fleetResize: ResizeObserver | null = null;
   /** Phones: the players, log and chat slide up in a sheet. */
   private sheetOpen = false;
   /** Chat lines seen so far, and how many arrived while the sheet was closed. */
@@ -259,7 +273,7 @@ export class GameView {
     topActions: HTMLElement;
     offer: HTMLElement;
     strip: HTMLElement;
-    hud: HTMLElement;
+    fleet: HTMLElement;
     sheetHead: HTMLElement;
     board: HTMLElement;
     banner: HTMLElement;
@@ -296,7 +310,7 @@ export class GameView {
               <button type="button" data-cam="out" aria-label="−">−</button>
               <button type="button" data-cam="reset" aria-label="⟲">⟲</button>
             </div>
-            <div class="board-hud"></div>
+            <div class="fleet-slot"></div>
             <div class="turn-banner"></div>
             <div class="rob-alert" data-action="rob-close" hidden></div>
           </div>
@@ -324,7 +338,7 @@ export class GameView {
       topActions: q('.top-actions'),
       offer: q('.offer-slot'),
       strip: q('.players-strip'),
-      hud: q('.board-hud'),
+      fleet: q('.fleet-slot'),
       sheetHead: q('.sheet-head'),
       board: q('.board-slot'),
       banner: q('.turn-banner'),
@@ -367,6 +381,9 @@ export class GameView {
     window.addEventListener('keydown', this.onKey);
     document.addEventListener('visibilitychange', this.onVisible);
     this.timerTick = window.setInterval(() => this.updateTimer(), 250);
+    // The open sea around the map changes with the board's size (the window, a phone turned on its side).
+    this.fleetResize = new ResizeObserver(() => this.placeFleet());
+    this.fleetResize.observe(q('.board-wrap'));
     this.render();
     this.renderChat();
     // Joining a game that is waiting on me should still get my attention.
@@ -382,6 +399,8 @@ export class GameView {
     if (this.diceTimer !== null) clearTimeout(this.diceTimer);
     if (this.bannerTimer !== null) clearTimeout(this.bannerTimer);
     if (this.robTimer !== null) clearTimeout(this.robTimer);
+    if (this.fleetTimer !== null) clearTimeout(this.fleetTimer);
+    this.fleetResize?.disconnect();
     this.stopTitleFlash();
     this.camera.destroy();
     this.session.destroy();
@@ -503,6 +522,7 @@ export class GameView {
       sounds.add(mine ? 'win' : 'lose');
       return;
     }
+    if (k === 'raidWon' || k === 'raidLost' || k === 'raidNothing') this.fleetRaid();
     const s = LOG_SOUNDS[k] ?? (mine ? OWN_SOUNDS[k] : undefined);
     if (s) sounds.add(s);
     const involvesMe = p.victim === myName || p.other === myName;
@@ -1127,9 +1147,11 @@ export class GameView {
     setHtml(this.el.dice, this.renderDice());
     setHtml(this.el.topActions, this.renderTopActions());
     setHtml(this.el.offer, this.renderIncomingOffer());
-    setHtml(this.el.strip, this.renderStrip());
-    // Phones show the raid track over the board, where the top bar has no room for it.
-    setHtml(this.el.hud, g.rules.raiders ? this.renderRaid() : '');
+    // Updated in place (like the side panel below), so the red light around my card count runs on smoothly.
+    morphHtml(this.el.strip, this.renderStrip());
+    // Guards & Raiders: the raider fleet in the open sea beside the map, updated in place so the ship sails from tile to tile.
+    this.placeFleet();
+    morphHtml(this.el.fleet, g.rules.raiders ? this.renderFleet() : '');
     setHtml(this.el.sheetHead, this.renderSheetHead());
     setHtml(this.el.board, renderBoard(g, this.highlight(), look, this.camera.viewBox()));
     this.camera.apply();
@@ -1137,10 +1159,11 @@ export class GameView {
     setHtml(this.el.dock, this.renderDock());
     const log = this.el.side.querySelector('.log-list');
     const atBottom = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    setHtml(this.el.side, `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`);
+    morphHtml(this.el.side, `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`);
     const newLog = this.el.side.querySelector('.log-list');
     if (newLog && atBottom) newLog.scrollTop = newLog.scrollHeight;
-    setHtml(this.el.modal, this.renderModal());
+    // Updated in place, so a window does not flash or lose its scroll each time it changes.
+    morphHtml(this.el.modal, this.renderModal());
     this.root.querySelector('.chat h3')?.replaceChildren(t('Chat'));
     const chatInput = this.root.querySelector<HTMLInputElement>('.chat-form input');
     if (chatInput) chatInput.placeholder = t('Say something…');
@@ -1188,19 +1211,97 @@ export class GameView {
       <div class="turn">${turn}<span class="turn-goal"> · ${t('First to {n} VP', { n: g.targetVp })}</span></div>
       <span class="map-chip">${this.mapLabel()}</span>
       ${g.rules.rushMode ? `<span class="map-chip rush" title="${t('Rush mode: dice roll by themselves; everyone builds, trades and plays cards any time')}">${art('rush')}<span class="chip-text"> ${t('Rush')}</span></span>` : ''}
-      ${g.rules.raiders ? this.renderRaid() : ''}
       ${g.phase === 'discard' ? '' : `<span class="turn-timer" hidden>${art('timer')} <span class="tt-left"></span></span>`}`;
   }
 
-  private renderRaid(): string {
+  /**
+   * Guards & Raiders: the raider fleet sailing a row of sea tiles toward the island, with the raid's
+   * strength against the island's defense. placeFleet puts it beside the map. The ship's element stays
+   * from one redraw to the next (morphHtml), so a new step makes it sail there.
+   */
+  private renderFleet(): string {
     const g = this.g;
+    const raiding = Date.now() < this.fleetRaidUntil;
+    // During a raid the ship is at the island, one step past the last tile.
+    const step = raiding ? RAID.track : g.raidTrack;
+    if (this.fleetShown !== null && step !== this.fleetShown) {
+      // Back from a raid the ship turns up in the open sea again; any other change is a move, which throws up spray.
+      this.fleetHome = this.fleetShown === RAID.track && !raiding;
+      if (!this.fleetHome) this.fleetMoves++;
+    }
+    this.fleetShown = step;
+    const warn = prefs().warnings;
+    const near = warn && step >= RAID.track - 2;
+    const tiles = Array.from({ length: RAID.track }, (_, i) => {
+      const cls = `${i < step ? ' passed' : ''}${warn && i >= RAID.track - 2 ? ' late' : ''}`;
+      return `<span class="fleet-tile${cls}"></span>`;
+    }).join('');
+    const left = RAID.track - step;
+    const where = raiding ? t('The raiders attack!') : tn('The raiders attack in {n} step.', 'The raiders attack in {n} steps.', left, { n: left });
+    const wake = this.fleetMoves && !this.fleetHome ? `<span class="fleet-wake" data-key="w${this.fleetMoves}"></span>` : '';
+    const ship = `<span class="fleet-ship${near ? ' near' : ''}${this.fleetHome ? ' home' : ''}" style="--step:${step}">${wake}<span class="fleet-hull">${art('raiders')}</span></span>`;
     const strength = g.raidStrength();
     const defense = g.players.reduce((s, p) => s + g.defenseOf(p.id), 0);
-    const steps = Array.from({ length: RAID.track }, (_, i) => `<span class="raid-step ${i < g.raidTrack ? 'on' : ''}"></span>`).join('');
     const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready guards.');
-    return `<div class="raid-track ${defense >= strength ? 'safe' : 'danger'}" title="${title}">
-      <span class="raid-steps">${steps}<span class="raid-ship" style="--pos:${g.raidTrack / RAID.track}">${art('raiders')}</span><span class="raid-isle">${art('island')}</span></span>
-      <span class="raid-vs">${art('raiders')} ${strength} <small>vs</small> ${art('guard')} ${defense}</span></div>`;
+    return `<div class="fleet${raiding ? ' raiding' : ''}">
+      <div class="fleet-track" title="${where}">${tiles}<span class="fleet-isle">${art('island')}</span>${ship}</div>
+      <div class="fleet-vs ${defense >= strength ? 'safe' : 'danger'}" title="${title}"><span>${art('raiders')} ${strength}</span><small>${t('vs')}</small><span>${art('guard')} ${defense}</span></div>
+    </div>`;
+  }
+
+  /**
+   * Puts the fleet in the open sea around the map, beside it or above it, wherever its tiles come out
+   * biggest; floating over the top of the map when there is no room around it (see fitFleet).
+   */
+  private placeFleet(): void {
+    const slot = this.el.fleet;
+    const wrap = slot.parentElement!;
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    if (!this.g.rules.raiders || !w || !h) {
+      delete slot.dataset.place;
+      delete slot.dataset.dir;
+      return;
+    }
+    // Where the fitted map leaves open sea (the board's SVG fits its view box in the middle).
+    const box = boardBox(this.g, prefs().view3d ? LOOK_3D : LOOK_FLAT);
+    const scale = Math.min(w / box.w, h / box.h);
+    const { place, dir, cell, room } = fitFleet(w, h, (w - box.w * scale) / 2, (h - box.h * scale) / 2, RAID.track);
+    const cellPx = `${cell}px`;
+    const roomPx = `${Math.floor(room)}px`;
+    const same = slot.dataset.place === place && slot.dataset.dir === dir;
+    if (same && slot.style.getPropertyValue('--cell') === cellPx && slot.style.getPropertyValue('--room') === roomPx) return;
+    slot.dataset.place = place;
+    slot.dataset.dir = dir;
+    slot.style.setProperty('--cell', cellPx);
+    slot.style.setProperty('--room', roomPx);
+    // A new place or size is not a move: the ship goes there at once instead of sailing.
+    const ship = slot.querySelector<HTMLElement>('.fleet-ship');
+    if (ship) {
+      ship.style.transition = 'none';
+      void ship.offsetWidth;
+      ship.style.removeProperty('transition');
+    }
+  }
+
+  /** The fleet reached the island: it sails onto it and attacks, then turns up again in the open sea. */
+  private fleetRaid(): void {
+    this.fleetRaidUntil = Date.now() + FLEET_RAID_MS;
+    if (this.fleetTimer !== null) clearTimeout(this.fleetTimer);
+    this.fleetTimer = window.setTimeout(() => {
+      this.fleetTimer = null;
+      this.render();
+    }, FLEET_RAID_MS + 50);
+  }
+
+  /** A player's card count. Mine lights up red (a warning sign) while a 7 would cost me half my hand. */
+  private handCount(p: Player): string {
+    const n = handSize(p);
+    const g = this.g;
+    if (p.id !== this.meId || !prefs().warnings || g.phase === 'over') return String(n);
+    const limit = g.discardLimitFor(p.id);
+    if (n <= limit) return String(n);
+    return `<span class="hand-count over-limit" title="${t('You hold more than {n} cards: a 7 takes half of them.', { n: limit })}">${n}</span>`;
   }
 
   private renderDice(): string {
@@ -1273,7 +1374,7 @@ export class GameView {
         const cards = g.rules.raiders ? `${art('hallcard')}${hallCardTotal(p)}` : `${art('card')}${cardTotal(p)}`;
         return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
           <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${handSize(p)} ${cards}${badges ? ` ${badges}` : ''}</span></span>
+          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${this.handCount(p)} ${cards}${badges ? ` ${badges}` : ''}</span></span>
           <span class="strip-vp">${vp}</span></button>`;
       })
       .join('');
@@ -1472,7 +1573,7 @@ export class GameView {
               <span class="vp" title="${isMe || g.rules.raiders ? t('Victory points') : t('Victory points (hidden VP cards not shown)')}">${vp}<small>${t('VP')}</small></span>
             </div>
             <div class="stats">
-              <span title="${t('Resource cards')}">${art('hand')} ${handSize(p)}</span>
+              <span title="${t('Resource cards')}">${art('hand')} ${this.handCount(p)}</span>
               ${g.rules.raiders ? '' : `<span title="${t('Development cards')}">${art('card')} ${cardTotal(p)}</span>`}
               <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">${art('road')} ${p.longestRoad}</span>
               ${g.rules.raiders ? '' : `<span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>`}
@@ -1555,7 +1656,7 @@ export class GameView {
             r: red,
             n: Math.max(1, red - 1),
           })}</p>`;
-    return this.wrapModal(
+    return this.wrapModal('halls', 
       `<div class="modal-head"><h2>${t('Halls')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
       <div class="goods-have"><div class="mini-cards res-row">${GOODS.map((x) => tradeCards(x, me.goods[x])).join('')}</div>
         <small class="muted">${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}</small></div>
@@ -1636,8 +1737,9 @@ export class GameView {
     </section>`;
   }
 
-  private wrapModal(body: string, cls = ''): string {
-    return `<div class="overlay"><div class="modal ${cls}">${body}</div></div>`;
+  /** A window over the game. `key` names it, so a redraw of the same window updates it in place (see morphHtml) and another one opens afresh. */
+  private wrapModal(key: string, body: string, cls = ''): string {
+    return `<div class="overlay" data-key="${key}"><div class="modal ${cls}">${body}</div></div>`;
   }
 
   private modalDiscard(): string {
@@ -1649,7 +1751,7 @@ export class GameView {
           <span class="stepper"><button data-action="discard-dec" data-arg="${r}">−</button><b>${this.discardSel[r]}</b><button data-action="discard-inc" data-arg="${r}">+</button></span></div>`,
       )
       .join('');
-    return this.wrapModal(`
+    return this.wrapModal('discard', `
       <h2>${art('storm')} ${t('The Storm hits!')}</h2>
       <p>${t('You hold more cards than your discard limit ({limit}). Discard {n} ({picked}/{n} chosen).', { limit: this.g.discardLimitFor(this.meId), n: need, picked })}</p>
       ${rows}
@@ -1665,7 +1767,7 @@ export class GameView {
     const title = from === 'gold' ? `${art('gold')} ${t('Gold!')}` : from === 'lore' ? `${art('lore')} ${hallName('lore')}` : `${art('hand')} ${t('Your pick')}`;
     if (due === 0) {
       const why = from === 'gold' ? t('You struck gold, but the bank has nothing left to pay you with.') : t('The bank has nothing left to pay you with.');
-      return this.wrapModal(`
+      return this.wrapModal('gold', `
         <h2>${title}</h2><p>${why}</p>
         <div class="modal-actions"><button class="primary" data-action="gold-confirm">${t('OK')}</button></div>`);
     }
@@ -1678,7 +1780,7 @@ export class GameView {
         from === 'lore'
           ? t('Your roll brought you nothing, so your Lore Hall pays 1 resource of your choice.')
           : tn('Pick {n} resource of your choice ({picked}/{n} chosen).', 'Pick {n} resources of your choice ({picked}/{n} chosen).', due, { picked });
-      return this.wrapModal(
+      return this.wrapModal('gold', 
         `<h2>${title}</h2><p>${text}</p>${rowsPick}
         <div class="modal-actions"><button class="primary" data-action="gold-confirm" ${picked === due ? '' : 'disabled'}>${t('Take them')}</button></div>`,
         'gold-modal',
@@ -1688,7 +1790,7 @@ export class GameView {
       (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(bank {n})', { n: g.bank[r] })}</small></span>
         <span class="stepper"><button data-action="gold-dec" data-arg="${r}">−</button><b>${this.goldSel[r]}</b><button data-action="gold-inc" data-arg="${r}" ${g.bank[r] > this.goldSel[r] && picked < due ? '' : 'disabled'}>+</button></span></div>`,
     ).join('');
-    return this.wrapModal(
+    return this.wrapModal('gold', 
       `
       <h2>${art('gold')} ${t('Gold!')}</h2>
       <p>${tn('Your gold vein pays {n} resource of your choice ({picked}/{n} chosen).', 'Your gold vein pays {n} resources of your choice ({picked}/{n} chosen).', due, { picked })}</p>
@@ -1708,7 +1810,7 @@ export class GameView {
       )
       .join('');
     const sea = g.raider === 'maelstrom';
-    return this.wrapModal(
+    return this.wrapModal('steal', 
       `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('statue')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
     );
   }
@@ -1718,7 +1820,7 @@ export class GameView {
     const tabs = `<div class="tabs">
       <button class="${tab === 'players' ? 'sel' : ''}" data-action="trade-tab" data-arg="players">${art('trade')} ${t('Players')}</button>
       <button class="${tab === 'bank' ? 'sel' : ''}" data-action="trade-tab" data-arg="bank">${art('bank')} ${t('Bank & harbors')}</button></div>`;
-    return this.wrapModal(
+    return this.wrapModal('trade', 
       `<div class="modal-head"><h2>${t('Trade')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
       ${tabs}
       ${tab === 'players' ? this.tradePlayers() : this.tradeBank()}`,
@@ -1832,7 +1934,7 @@ export class GameView {
     const chips = RESOURCES.map(
       (r) => `<button class="chip" data-action="windfall-pick" data-arg="${r}" ${picks.length < 2 && this.g.bank[r] > picks.filter((p) => p === r).length ? '' : 'disabled'}>${icon(r)}<small>${resName(r)}</small></button>`,
     ).join('');
-    return this.wrapModal(`
+    return this.wrapModal('windfall', `
       <h2>${art('windfall')} ${cardName('windfall')}</h2><p>${t('Pick any 2 resources from the bank.')}</p>
       <div class="chips res-row">${chips}</div>
       <p class="picks">${picks.map((r) => icon(r)).join(' ') || '&nbsp;'}</p>
@@ -1845,7 +1947,7 @@ export class GameView {
 
   private modalEmbargo(): string {
     const chips = RESOURCES.map((r) => `<button class="chip" data-action="embargo" data-arg="${r}">${icon(r)}<small>${resName(r)}</small></button>`).join('');
-    return this.wrapModal(`
+    return this.wrapModal('embargo', `
       <h2>${art('embargo')} ${cardName('embargo')}</h2><p>${cardText('embargo')}</p>
       <div class="chips res-row">${chips}</div>
       <div class="modal-actions"><button data-action="close">${t('Cancel')}</button></div>`);
@@ -1875,7 +1977,7 @@ export class GameView {
     ].filter(Boolean);
     const li = (title: string, body: string) => `<li><b>${title}</b> ${body}</li>`;
     const row = (kind: BuildKind, name: string, note: string) => `<tr><td>${name}</td><td><span class="costs res-row">${costChips(kind)}</span></td><td>${note}</td></tr>`;
-    return this.wrapModal(
+    return this.wrapModal('rules', 
       `
       <div class="modal-head"><h2>${t('How to play')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
       <p>${r.rushMode ? t('Every match is a freshly grown island. First to {n} victory points wins the moment they reach it.', { n: r.targetVp }) : t('Every match is a freshly grown island. First to {n} victory points on their own turn wins.', { n: r.targetVp })}</p>
@@ -1966,7 +2068,7 @@ export class GameView {
       .map((id) => `<button class="${tab === id ? 'sel' : ''}" data-action="over-tab" data-arg="${id}">${{ score: `${art('honor')} ${t('Score')}`, stats: `${art('stats')} ${t('Statistics')}`, dice: `${art('dice')} ${t('Dice')}` }[id]}</button>`)
       .join('');
     const body = tab === 'score' ? this.overScore() : tab === 'stats' ? this.overStats() : this.overDice();
-    return this.wrapModal(
+    return this.wrapModal('over', 
       `<div class="over-hero" style="--pc:${winner.color}"><h2>${title}</h2><p>${tn('The island is claimed after {n} turn.', 'The island is claimed after {n} turns.', g.turn)}</p></div>
       <div class="tabs">${tabs}</div>
       <div class="over-body">${body}</div>
