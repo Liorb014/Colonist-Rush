@@ -488,6 +488,18 @@ describe('server restarts', () => {
       expect(moving.sealed).toBeTruthy();
       // Stopping again (as the host does a minute later) is the same handover, already done.
       await a.gs.shutdown();
+      // The new server's diary shows how the room got there, from both sides.
+      const diary = (await (await fetch(`${b.base}/api/instance?events`)).json()) as {
+        events: Array<{ text: string }>;
+        previous: { id: string; events: Array<{ text: string }> } | null;
+      };
+      expect(diary.events.map((e) => e.text).join('\n')).toMatch(/took in a game sent by another server/);
+      expect(diary.previous?.id).toBe(a.gs.instanceId);
+      const told = diary.previous!.events.map((e) => e.text).join('\n');
+      expect(told).toMatch(/stopping \(a server started \d+s after this one answers/);
+      expect(told).toMatch(/sent 1 of 1 room\(s\) to the new server/);
+      expect(told).toMatch(/gave 1 room\(s\) to their players/);
+      expect(JSON.stringify(diary)).not.toContain(room.code);
 
       // A reload in that minute carries no sealed room, and still finds the game.
       const mia2 = await Client.open(b.at);
@@ -551,13 +563,73 @@ describe('server restarts', () => {
       expect(await post(sealed)).toBe(204);
       expect(b.gs.rooms.has(room.code)).toBe(true);
       // Already here: the copy this server has wins.
-      expect(b.gs.adopt(sealed)).toBe(false);
-      // A stopping server takes nothing in.
-      expect(a.gs.adopt(sealed)).toBe(false);
+      expect(b.gs.adopt(sealed)).toBe(409);
+      // A stopping server takes nothing in, and says so in a way that makes the sender try again.
+      expect(a.gs.adopt(sealed)).toBe(503);
       const oz2 = await Client.open(b.at);
       oz2.send({ t: 'join', code: room.code, name: 'Oz', color: '#e5484d', token: 'token-oz-handoff' });
       expect((await oz2.waitFor('room')).room.seats[0].name).toBe('Oz');
       await oz2.close();
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
+  });
+
+  it('tries again when its handover comes back to itself, and its players still get the room', async () => {
+    const a = await startServer();
+    try {
+      const kit = await Client.open(a.at);
+      kit.send({ t: 'create', name: 'Kit', color: '#e5484d', token: 'token-kit-self' });
+      await kit.waitFor('room');
+      // Just after a switch, the public address can still lead to the old server.
+      await a.gs.shutdown(a.base);
+      expect((await kit.waitFor('moving')).sealed).toBeTruthy();
+      const diary = (await (await fetch(`${a.base}/api/instance?events`)).json()) as { events: Array<{ text: string }> };
+      expect(diary.events.map((e) => e.text).join('\n')).toMatch(/sent 0 of 1 room\(s\) to the new server \(other answers: 1× 503 from this server\)/);
+    } finally {
+      await a.stop();
+    }
+  });
+
+  it('keeps a fresh copy with its players, so a game outlives a server that dies without handing it over', async () => {
+    const a = await startServer({ keepSafeMs: 100 });
+    const b = await startServer();
+    try {
+      const pia = await Client.open(a.at);
+      pia.send({ t: 'create', name: 'Pia', color: '#e5484d', token: 'token-pia-saved' });
+      const { room } = await pia.waitFor('room');
+      pia.send({ t: 'addBot' });
+      await pia.waitFor('room', (m) => m.room.seats.length === 2);
+      const began = Date.now();
+      pia.send({ t: 'start' });
+      await pia.waitFor('state');
+      pia.play();
+      await pia.waitFor('state', (m) => m.state.turn >= 3, 10_000);
+      // Pia stops playing, so the game soon waits on her; the last copy catches up within keepSafeMs.
+      pia.autoplay = false;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const copies = pia.msgs.filter((m): m is Extract<ServerMsg, { t: 'saved' }> => m.t === 'saved');
+      expect(copies.length).toBeGreaterThan(1);
+      // At most one copy per keepSafeMs, however busy the game.
+      expect(copies.length).toBeLessThanOrEqual((Date.now() - began) / 100 + 2);
+      const states = pia.msgs.filter((m): m is Extract<ServerMsg, { t: 'state' }> => m.t === 'state');
+      const last = states[states.length - 1].state;
+
+      // The server dies without a word.
+      await a.stop();
+      const pia2 = await Client.open(b.at);
+      pia2.send({ t: 'join', code: room.code, name: 'Pia', color: '#e5484d', token: 'token-pia-saved', sealed: copies[copies.length - 1].sealed });
+      expect((await pia2.waitFor('game')).seat).toBe(0);
+      const back = (await pia2.waitFor('state')).state;
+      expect(back.turn).toBe(last.turn);
+      expect(back.phase).toBe(last.phase);
+      expect(back.current).toBe(last.current);
+      expect(back.buildings).toEqual(last.buildings);
+      expect(back.players[0].hand).toEqual(last.players[0].hand);
+      // The restored room sends a copy of its own straight away.
+      await pia2.waitFor('saved');
+      await pia2.close();
     } finally {
       await a.stop();
       await b.stop();

@@ -7,7 +7,9 @@ services:
     plan: free
     branch: main
     buildCommand: npm ci && npm run build
-    startCommand: npm start
+    # Node itself, not `npm start`: npm and its shell may not pass on the stop signal,
+    # and the server needs it to hand its games to the next version.
+    startCommand: node --import tsx server/index.ts
     healthCheckPath: /
     # Deploy only versions of main that passed CI.
     autoDeployTrigger: checksPass

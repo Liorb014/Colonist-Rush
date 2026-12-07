@@ -27,7 +27,7 @@ export interface OnlineStart {
 
 const TOKEN_KEY = 'colonist-rush.token';
 export const JOINED_KEY = 'colonist-rush.joined';
-/** The room as a server handed it over before stopping for an update, until the next server takes it back. */
+/** A sealed copy of my room, in case a server stops without handing it over (see `KeptRoom`). */
 const SAVED_KEY = 'colonist-rush.saved-room';
 /** How long to wait for the server before offering to play offline. */
 const SLOW_MS = 6000;
@@ -38,6 +38,13 @@ const SLOW_MS = 6000;
  */
 const MISSING_MS = 20_000;
 const MISSING_RETRY_MS = 2000;
+/**
+ * A copy the server saved along the way can be some seconds behind the game.
+ * Right after an update the old server may still be handing the game over as
+ * it really is, so such a copy is only offered once the room has been missing
+ * this long.
+ */
+const USE_COPY_AFTER_MS = 8000;
 
 /** One id per browser tab, so a refreshed tab gets its seat back while a second tab joins as someone new. */
 function tabToken(): string {
@@ -49,19 +56,29 @@ function tabToken(): string {
   return tok;
 }
 
-/** The sealed room kept for `code`, if any. It survives a page refresh. */
-function savedRoom(code: string): string | undefined {
+/**
+ * A sealed copy of my room. The server sends one every so often (in case it
+ * dies), and an `exact` one when it stops for an update: the room as it stopped.
+ */
+interface KeptRoom {
+  code: string;
+  sealed: string;
+  exact: boolean;
+}
+
+/** The copy kept for `code`, if any. It survives a page refresh. */
+function keptRoom(code: string): KeptRoom | undefined {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(SAVED_KEY) ?? 'null') as { code: string; sealed: string } | null;
-    return kept?.code === code ? kept.sealed : undefined;
+    const kept = JSON.parse(sessionStorage.getItem(SAVED_KEY) ?? 'null') as KeptRoom | null;
+    return kept?.code === code && typeof kept.sealed === 'string' ? kept : undefined;
   } catch {
     return undefined;
   }
 }
 
-function keepSavedRoom(code: string, sealed: string): void {
+function keepRoom(kept: KeptRoom): void {
   try {
-    sessionStorage.setItem(SAVED_KEY, JSON.stringify({ code, sealed }));
+    sessionStorage.setItem(SAVED_KEY, JSON.stringify(kept));
   } catch {
     // storage full or blocked: the other players can still bring the room back
   }
@@ -197,11 +214,19 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
     lobby.render(room!);
   };
 
+  /** The sealed room to offer when joining `code`, in case the server no longer has it (see `USE_COPY_AFTER_MS`). */
+  const copyOf = (code: string): string | undefined => {
+    const kept = keptRoom(code);
+    if (!kept) return undefined;
+    const waited = missingSince !== null && Date.now() - missingSince >= USE_COPY_AFTER_MS;
+    return kept.exact || waited ? kept.sealed : undefined;
+  };
+
   // A rejoin carries the sealed room, in case the server was restarted and no longer has it.
   net.rejoin = () => {
     const me = myself();
     const code = room?.code ?? (start.mode === 'join' ? (start.code ?? '') : null);
-    return code === null ? null : { t: 'join', code, name: me.name, color: me.color, token, sealed: savedRoom(code) };
+    return code === null ? null : { t: 'join', code, name: me.name, color: me.color, token, sealed: copyOf(code) };
   };
 
   net.onStatus(() => {
@@ -240,13 +265,16 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         room = msg.room;
         if (slowTimer !== null) clearTimeout(slowTimer);
         slowTimer = null;
-        // This server has the room, so the sealed copy has done its job.
         updating = false;
         missingSince = null;
         if (missingTimer !== null) clearTimeout(missingTimer);
         missingTimer = null;
-        sessionStorage.removeItem(SAVED_KEY);
         lobby?.setConnection(inRoom());
+        // This server has the room, and the game goes on from here: a copy from an update is no longer the latest.
+        {
+          const kept = keptRoom(room.code);
+          if (kept?.exact) keepRoom({ ...kept, exact: false });
+        }
         sessionStorage.setItem(JOINED_KEY, JSON.stringify({ code: room.code, ...myself() }));
         setRoomInUrl(room.code);
         if (room.host === room.you) savePrefs({ options: room.options });
@@ -289,10 +317,14 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
       case 'moving':
         // The server is stopping for an update. Keep the room it sealed; reconnecting hands it to the next server.
         if (!room) break;
-        keepSavedRoom(room.code, msg.sealed);
+        keepRoom({ code: room.code, sealed: msg.sealed, exact: true });
         updating = true;
         notify();
         lobby?.setConnection(inRoom());
+        break;
+      case 'saved':
+        // Sent every so often: if this server dies without handing the room over, the next one brings it back from this.
+        if (room) keepRoom({ code: room.code, sealed: msg.sealed, exact: false });
         break;
     }
   });
@@ -317,7 +349,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   net.send(
     start.mode === 'create'
       ? { t: 'create', name: start.name, color: start.color, token, options: start.options }
-      : { t: 'join', code: start.code ?? '', name: start.name, color: start.color, token, sealed: savedRoom(start.code ?? '') },
+      : { t: 'join', code: start.code ?? '', name: start.name, color: start.color, token, sealed: copyOf(start.code ?? '') },
   );
 }
 

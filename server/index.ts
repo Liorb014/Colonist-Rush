@@ -65,12 +65,18 @@ server.listen(PORT, () => {
 });
 
 // Hosts stop the server with SIGTERM (Render does on every deploy), and Ctrl+C sends SIGINT.
-// Each game goes to the next server and to its players first, so the next server can carry it on.
+// Each game goes to the next server and to its players first, so the next server can carry it on;
+// then the next server hears what this one did, for its diary (/api/instance?events).
 let stopping = false;
-const stop = () => {
+const stop = (signal: NodeJS.Signals) => {
   if (stopping) return;
   stopping = true;
-  void rooms.shutdown(PUBLIC_URL).finally(() => process.exit(0));
+  rooms.note(`${signal} received`);
+  void rooms
+    .shutdown(PUBLIC_URL, `${signal} received`)
+    .then(() => (PUBLIC_URL ? rooms.report(PUBLIC_URL) : undefined))
+    .catch((err) => console.error('[server] stopping:', err))
+    .finally(() => process.exit(0));
 };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

@@ -114,4 +114,10 @@ export type ServerMsg =
   | { t: 'error'; message: string; fatal?: boolean; missing?: boolean }
   | { t: 'left' }
   /** The server is about to stop (an update): keep `sealed`, the whole room locked, and hand it to the next server on rejoining. */
-  | { t: 'moving'; sealed: string };
+  | { t: 'moving'; sealed: string }
+  /**
+   * The room, locked, sent every so often while it changes. If the server stops
+   * without handing the room over (a crash, a forced stop), rejoining with it
+   * brings the game back on the next server, as it was when this was sent.
+   */
+  | { t: 'saved'; sealed: string };

@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { basename } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { botNeedsToAct, botStep, timeOut } from '../src/game/ai';
 import { TurnClock } from '../src/game/clock';
@@ -20,7 +22,7 @@ import {
   type RoomView,
   type ServerMsg,
 } from '../src/net/protocol';
-import { MAX_SEALED, seal, unseal } from './seal';
+import { MAX_SEALED, keySource, seal, unseal } from './seal';
 
 export interface ServerOptions {
   /** How long a disconnected player's seat waits before a bot plays for them. */
@@ -31,6 +33,8 @@ export interface ServerOptions {
   emptyRoomMs?: number;
   /** Length of one turn-timer second in ms (tests shorten it). */
   timerUnitMs?: number;
+  /** How often, at most, a changing room's players get a sealed copy of it (see `Room.keepSafe`). */
+  keepSafeMs?: number;
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -108,6 +112,9 @@ class Room {
   game: Game | null = null;
   chat: ChatEntry[] = [];
   emptySince: number | null = null;
+  /** When the players last got a sealed copy of the room, and the next one if it is waiting its turn. */
+  private savedAt = 0;
+  private saveTimer: Timer | null = null;
   private botTimer: Timer | null = null;
   private botErrors = 0;
   private readonly clock: TurnClock;
@@ -203,6 +210,35 @@ class Room {
 
   broadcastRoom(): void {
     for (const s of this.seats) this.send(s, { t: 'room', room: this.view(s) });
+    this.keepSafe();
+  }
+
+  /**
+   * After a change, makes sure the players get a sealed copy of the room within
+   * `keepSafeMs`. A server is meant to hand its rooms over before it stops, but
+   * if it dies first (a crash, a forced stop), each player still has the room
+   * as it was moments before, and the next server brings it back from that.
+   */
+  private keepSafe(): void {
+    if (this.saveTimer) return;
+    const wait = this.savedAt + this.cfg.keepSafeMs - Date.now();
+    if (wait <= 0) return this.sendSaved();
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.sendSaved();
+    }, wait);
+  }
+
+  private sendSaved(): void {
+    const here = this.seats.filter((s) => s.kind === 'human' && s.socket?.readyState === WebSocket.OPEN);
+    if (!here.length) return;
+    this.savedAt = Date.now();
+    try {
+      const msg: ServerMsg = { t: 'saved', sealed: seal(this.save()) };
+      for (const s of here) this.send(s, msg);
+    } catch (err) {
+      console.error(`[room ${this.code}] could not be saved`, err);
+    }
   }
 
   sendGame(seat: Seat): void {
@@ -221,6 +257,7 @@ class Room {
     if (!g) return;
     const timerMs = this.timerMs();
     this.seats.forEach((s, i) => this.send(s, { t: 'state', state: g.snapshot(i), timerMs }));
+    this.keepSafe();
   }
 
   sendChat(seat: Seat): void {
@@ -323,6 +360,8 @@ class Room {
     this.stopBots();
     this.stopTurnTimer();
     for (const s of this.seats) if (s.awayTimer) clearTimeout(s.awayTimer);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
   }
 
   /** A player's connection dropped. In the lobby they leave; mid-game a bot covers for them after a grace period. */
@@ -421,20 +460,74 @@ class Room {
   }
 }
 
+/** A line in a server's diary of rooms moving between servers (see `GameServer.note`). */
+interface ServerEvent {
+  at: number;
+  text: string;
+}
+
+/** What a stopping server tells the one replacing it about its last moments (see `/api/instance?events`). */
+interface ServerReport {
+  id: string;
+  startedAt: number;
+  events: ServerEvent[];
+}
+
+const EVENTS_KEPT = 60;
+
+/** Reads a request body of at most `limit` bytes; `done` gets null when it is longer. */
+function readBody(req: IncomingMessage, limit: number, done: (body: string | null) => void): void {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let over = false;
+  req.on('data', (chunk: Buffer) => {
+    if (over) return;
+    size += chunk.length;
+    if (size <= limit) return void chunks.push(chunk);
+    over = true;
+    done(null);
+    req.destroy();
+  });
+  req.on('end', () => {
+    if (!over) done(Buffer.concat(chunks).toString('utf8').trim());
+  });
+}
+
+function errorText(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const cause = err.cause instanceof Error ? `: ${err.cause.message}` : '';
+  return `${err.message}${cause}`.slice(0, 160);
+}
+
+/** On Linux, the program that started this server: whether a stop signal reaches the server depends on it. */
+function parentProgram(): string | null {
+  try {
+    const args = readFileSync(`/proc/${process.ppid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+    return args.slice(0, 2).map((a) => basename(a).slice(0, 24)).join(' ') || null;
+  } catch {
+    return null;
+  }
+}
+
 export class GameServer {
   readonly rooms = new Map<string, Room>();
   readonly wss: WebSocketServer;
   private readonly cfg: Required<ServerOptions>;
   private readonly sweeper: Timer;
   private http: Server | null = null;
-  /** Set by `shutdown`: rooms have been handed to their players and nothing may change any more. */
+  /** Set by `shutdown`: rooms have been handed over and nothing may change any more. */
   private closing = false;
   private stopping: Promise<void> | null = null;
   /** Asks every few seconds whether a newer server answers at the public address (see `watchForReplacement`). */
   private watcher: Timer | null = null;
+  private watching = false;
   /** Tells this server apart from the one that replaces it. */
   readonly instanceId = randomUUID();
   readonly startedAt = Date.now();
+  /** What happened to rooms moving between servers, newest last (see `note`). */
+  private readonly events: ServerEvent[] = [];
+  /** The last moments of the server this one replaced, as it reported them. */
+  private previous: ServerReport | null = null;
 
   constructor(opts: ServerOptions = {}) {
     this.cfg = {
@@ -442,6 +535,7 @@ export class GameServer {
       botDelayMs: opts.botDelayMs ?? -1,
       emptyRoomMs: opts.emptyRoomMs ?? 10 * 60_000,
       timerUnitMs: opts.timerUnitMs ?? 1000,
+      keepSafeMs: opts.keepSafeMs ?? 20_000,
     };
     // Room options can carry a hand-drawn map of up to 400 tiles, and a rejoin a whole sealed room.
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_SEALED + 64 * 1024 });
@@ -486,35 +580,62 @@ export class GameServer {
   }
 
   /**
+   * Notes what happened to rooms moving between servers, in the log and in the
+   * diary `/api/instance?events` shows: after a deploy, that is where to find
+   * out what went wrong. Anyone can read it, so never a room code or a name.
+   */
+  note(text: string): void {
+    console.log(`[server] ${text}`);
+    this.events.push({ at: Date.now(), text });
+    if (this.events.length > EVENTS_KEPT) this.events.shift();
+  }
+
+  /**
    * Answers the requests servers send each other: who answers at this address
-   * (`/api/instance`) and a room handed over by the server this one replaced
-   * (`/api/handoff`). Returns false for any other request.
+   * (`/api/instance`, with `?events` the diary too), a room handed over by the
+   * server this one replaced (`/api/handoff`) and that server's last words
+   * (`/api/report`). Returns false for any other request.
    */
   handleHttp(req: IncomingMessage, res: ServerResponse): boolean {
-    let path = '';
+    let url: URL;
     try {
-      path = new URL(req.url ?? '/', 'http://localhost').pathname;
+      url = new URL(req.url ?? '/', 'http://localhost');
     } catch {
       return false;
     }
-    if (path === '/api/instance' && req.method === 'GET') {
+    if (url.pathname === '/api/instance' && req.method === 'GET') {
+      const me = { id: this.instanceId, startedAt: this.startedAt };
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ id: this.instanceId, startedAt: this.startedAt }));
+      res.end(JSON.stringify(url.searchParams.has('events') ? { ...me, ...this.status() } : me));
       return true;
     }
-    if (path !== '/api/handoff' || req.method !== 'POST') return false;
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= MAX_SEALED) return void chunks.push(chunk);
-      if (!res.headersSent) res.writeHead(413, { Connection: 'close' }).end();
-      req.destroy();
-    });
-    req.on('end', () => {
-      if (!res.headersSent) res.writeHead(this.adopt(Buffer.concat(chunks).toString('utf8').trim()) ? 204 : 400).end();
+    const take =
+      url.pathname === '/api/handoff' ? (body: string) => this.adopt(body) : url.pathname === '/api/report' ? (body: string) => this.takeReport(body) : null;
+    if (!take || req.method !== 'POST') return false;
+    readBody(req, MAX_SEALED, (body) => {
+      if (res.headersSent) return;
+      // Says who answered: a server whose request came back to itself (the address still led there) tries again.
+      if (body === null) res.writeHead(413, { 'X-Instance-Id': this.instanceId, Connection: 'close' }).end();
+      else res.writeHead(take(body), { 'X-Instance-Id': this.instanceId }).end();
     });
     return true;
+  }
+
+  /** For `/api/instance?events`: enough to see whether rooms got from one server to the next, and if not, why. */
+  private status() {
+    let players = 0;
+    for (const room of this.rooms.values()) players += room.seats.filter((s) => s.kind === 'human' && s.socket).length;
+    return {
+      rooms: this.rooms.size,
+      players,
+      watching: this.watching,
+      key: keySource(),
+      pid: process.pid,
+      parent: parentProgram(),
+      node: process.version,
+      events: this.events,
+      previous: this.previous,
+    };
   }
 
   /**
@@ -526,42 +647,57 @@ export class GameServer {
    */
   watchForReplacement(publicUrl: string, everyMs = 5000): void {
     const base = publicUrl.replace(/\/+$/, '');
-    let asking = false;
     if (this.watcher) clearInterval(this.watcher);
+    this.watching = true;
+    this.note(`watching ${base} for a newer server every ${Math.round(everyMs / 1000)}s while there are rooms`);
+    let asking = false;
+    let failing = false;
+    let sawOlder = false;
     this.watcher = setInterval(async () => {
       if (asking || this.closing || this.rooms.size === 0) return;
       asking = true;
+      let who: { id?: unknown; startedAt?: unknown } = {};
       try {
         const res = await fetch(`${base}/api/instance`, { signal: AbortSignal.timeout(4000) });
-        const who = (await res.json()) as { id?: unknown; startedAt?: unknown };
-        if (who.id === this.instanceId || typeof who.startedAt !== 'number' || who.startedAt <= this.startedAt) return;
-      } catch {
-        return; // no answer: ask again next time
+        who = (await res.json()) as typeof who;
+        if (failing) this.note('the public address answers again');
+        failing = false;
+      } catch (err) {
+        if (!failing) this.note(`no answer from the public address (${errorText(err)}); asking again`);
+        failing = true;
+        return;
       } finally {
         asking = false;
       }
-      console.log('[server] a newer server answers at the public address: handing the rooms over');
-      void this.shutdown(base);
+      if (who.id === this.instanceId || typeof who.startedAt !== 'number') return;
+      if (who.startedAt <= this.startedAt) {
+        if (!sawOlder) this.note('an older server answers at the public address: keeping the rooms here');
+        sawOlder = true;
+        return;
+      }
+      const later = Math.round((who.startedAt - this.startedAt) / 1000);
+      void this.shutdown(base, `a server started ${later}s after this one answers at the public address`);
     }, everyMs);
     this.watcher.unref();
   }
 
   /**
    * Call before this server stops (a deploy or restart), or once it has been
-   * replaced. Seals every room and, given the new server's address, sends the
-   * rooms straight to it. Then hands each room to its connected players too and
-   * closes their connections: their browsers reconnect to the new server and
-   * bring the room along in case it doesn't have it (see `restoreRoom`).
-   * Calling it again gives the same handover, however it was started.
+   * replaced; `why` goes in the diary. Seals every room and, given the new
+   * server's address, sends the rooms straight to it. Then each room's
+   * connected players get it too, and their connections close: their browsers
+   * reconnect to the new server and bring the room along in case it doesn't
+   * have it (see `restoreRoom`). Calling it again gives the same handover.
    */
-  shutdown(handOverTo?: string, waitMs = 3000): Promise<void> {
-    return (this.stopping ??= this.handOver(handOverTo, waitMs));
+  shutdown(handOverTo?: string, why = 'told to stop', waitMs = 3000): Promise<void> {
+    return (this.stopping ??= this.handOver(handOverTo?.replace(/\/+$/, ''), why, waitMs));
   }
 
-  private async handOver(handOverTo: string | undefined, waitMs: number): Promise<void> {
+  private async handOver(base: string | undefined, why: string, waitMs: number): Promise<void> {
     this.closing = true;
     clearInterval(this.sweeper);
     if (this.watcher) clearInterval(this.watcher);
+    const connected = (room: Room) => room.seats.filter((s) => s.kind === 'human' && s.socket?.readyState === WebSocket.OPEN);
     const saved: Array<{ room: Room; sealed: string }> = [];
     for (const room of this.rooms.values()) {
       room.stopTimers();
@@ -571,29 +707,75 @@ export class GameServer {
         console.error(`[room ${room.code}] could not be saved`, err);
       }
     }
+    const players = saved.reduce((n, { room }) => n + connected(room).length, 0);
+    this.note(`stopping (${why}): ${saved.length} of ${this.rooms.size} room(s) saved, ${players} player(s) connected`);
     // Straight to the new server first, so each room is there when its players arrive.
-    if (handOverTo && saved.length) {
-      const url = `${handOverTo.replace(/\/+$/, '')}/api/handoff`;
-      const sent = await Promise.all(
-        saved.map(({ sealed }) =>
-          fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: sealed, signal: AbortSignal.timeout(5000) }).then(
-            (res) => res.ok,
-            () => false, // its players still carry it
-          ),
-        ),
-      );
-      console.log(`[server] sent ${sent.filter(Boolean).length} of ${saved.length} room(s) to the new server`);
-    }
+    if (base && saved.length) await this.sendRooms(base, saved.map((s) => s.sealed));
     let handed = 0;
     for (const { room, sealed } of saved) {
-      const here = room.seats.filter((s) => s.kind === 'human' && s.socket?.readyState === WebSocket.OPEN);
-      for (const s of here) room.send(s, { t: 'moving', sealed });
-      if (here.length) handed++;
+      const to = connected(room);
+      for (const s of to) room.send(s, { t: 'moving', sealed });
+      if (to.length) handed++;
     }
-    if (handed) console.log(`[server] handed ${handed} room(s) to their players`);
+    if (handed) this.note(`gave ${handed} room(s) to their players and closed their connections`);
+    await this.closeConnections(waitMs);
+    if (base) await this.report(base);
+  }
+
+  private async sendRooms(base: string, rooms: string[]): Promise<void> {
+    const answers = await Promise.all(rooms.map((sealed) => this.post(`${base}/api/handoff`, sealed)));
+    const tally = new Map<string, number>();
+    for (const a of answers) tally.set(a, (tally.get(a) ?? 0) + 1);
+    const sent = tally.get('204') ?? 0;
+    const others = [...tally].filter(([a]) => a !== '204').map(([a, n]) => `${n}× ${a}`);
+    this.note(`sent ${sent} of ${rooms.length} room(s) to the new server${others.length ? ` (other answers: ${others.join(', ')})` : ''}`);
+  }
+
+  /**
+   * POSTs `body` to another server. Tries again, for a few seconds, while
+   * nothing answers or the request came back to this server itself (just after
+   * a switch the address can still lead here). Returns the final answer.
+   */
+  private async post(url: string, body: string, tries = 3): Promise<string> {
+    let answer = '';
+    for (let i = 0; i < tries; i++) {
+      if (i) await new Promise((resolve) => setTimeout(resolve, 1000));
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body, signal: AbortSignal.timeout(4000) });
+        const self = res.headers.get('x-instance-id') === this.instanceId;
+        answer = `${res.status}${self ? ' from this server' : ''}`;
+        if (!self && res.status !== 503) return answer;
+      } catch (err) {
+        answer = errorText(err);
+      }
+    }
+    return answer;
+  }
+
+  /** Tells the server at `base` what this one did in its last moments (shown there by `/api/instance?events`). */
+  async report(base: string): Promise<void> {
+    const report: ServerReport = { id: this.instanceId, startedAt: this.startedAt, events: this.events };
+    await this.post(`${base.replace(/\/+$/, '')}/api/report`, seal(report), 2);
+  }
+
+  private takeReport(sealed: string): number {
+    const r = unseal(sealed) as Partial<ServerReport> | null;
+    if (!r || typeof r.id !== 'string' || !Array.isArray(r.events)) return 400;
+    // Its own words came back to it: the sender tries again, to reach the new server.
+    if (r.id === this.instanceId) return 503;
+    this.previous = {
+      id: r.id,
+      startedAt: Number(r.startedAt),
+      events: r.events.slice(-EVENTS_KEPT).map((e: Partial<ServerEvent>) => ({ at: Number(e?.at), text: String(e?.text).slice(0, 300) })),
+    };
+    return 204;
+  }
+
+  /** Closes every connection (anything sent before still arrives first), waiting up to `waitMs` for them to go. */
+  private closeConnections(waitMs: number): Promise<void> {
     const open = [...this.wss.clients];
-    if (!open.length) return;
-    await new Promise<void>((resolve) => {
+    if (!open.length) return Promise.resolve();
+    return new Promise((resolve) => {
       let left = open.length;
       const timer = setTimeout(resolve, waitMs);
       for (const ws of open) {
@@ -602,26 +784,44 @@ export class GameServer {
           clearTimeout(timer);
           resolve();
         });
-        // Anything sent above still arrives first.
         ws.close(1012, 'Server restarting');
       }
     });
   }
 
-  /** Takes in a room another server handed over. False if it can't be opened, is too old, or is here already. */
-  adopt(sealed: unknown): boolean {
-    if (this.closing || this.rooms.size >= MAX_ROOMS) return false;
+  /**
+   * Takes in a room another server handed over. Answers 204 when it did, 409
+   * when the room is here already, 503 when this server is stopping or full
+   * (the sender tries again: the address may still lead back to it), and 400
+   * when it is not a genuine, recent room.
+   */
+  adopt(sealed: unknown): number {
+    if (this.closing || this.rooms.size >= MAX_ROOMS) return 503;
     const save = this.openSave(sealed);
-    if (!save || this.rooms.has(save.code)) return false;
-    return !!this.install(save);
+    if (!save) {
+      this.note('refused a room sent by another server: it does not open with this key, or is too old');
+      return 400;
+    }
+    if (this.rooms.has(save.code)) {
+      this.note('a room sent by another server was here already (a player brought it first)');
+      return 409;
+    }
+    if (!this.install(save)) return 400;
+    this.note(`took in a ${save.game ? 'game' : 'lobby'} sent by another server`);
+    return 204;
   }
 
   /** A room the last server handed to its players before stopping: `sealed` must be a recent save of it, and this player in it. */
   private restoreRoom(code: string, sealed: unknown, token: string | null): Room | undefined {
-    if (!token || sealed === undefined || this.rooms.size >= MAX_ROOMS) return undefined;
+    if (sealed === undefined || !token || this.rooms.size >= MAX_ROOMS) return undefined;
     const save = this.openSave(sealed);
-    if (!save || save.code !== code || !save.seats.some((s) => s.kind === 'human' && s.token === token)) return undefined;
-    return this.install(save);
+    if (!save || save.code !== code || !save.seats.some((s) => s.kind === 'human' && s.token === token)) {
+      this.note("refused a room a player brought: it does not open with this key, is too old, or isn't theirs");
+      return undefined;
+    }
+    const room = this.install(save);
+    if (room) this.note(`brought back a ${save.game ? 'game' : 'lobby'} from a player's copy saved ${Math.round((Date.now() - save.at) / 1000)}s earlier`);
+    return room;
   }
 
   /** A saved room, if `sealed` is genuine (locked with this deployment's key), of this version and recent. */
@@ -638,6 +838,7 @@ export class GameServer {
       return room;
     } catch (err) {
       console.error(`[room ${save.code}] could not be restored`, err);
+      this.note(`a saved room could not be rebuilt (${errorText(err)})`);
       return undefined;
     }
   }

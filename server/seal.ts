@@ -31,6 +31,12 @@ function secret(): string {
   return made;
 }
 
+/** Where the key comes from (never the key itself): servers can only pass rooms on if theirs match. */
+export function keySource(): 'ROOM_SECRET' | 'Render service' | 'this computer' {
+  if (process.env.ROOM_SECRET?.trim()) return 'ROOM_SECRET';
+  return process.env.RENDER_SERVICE_ID ? 'Render service' : 'this computer';
+}
+
 let key: Buffer | null = null;
 const roomKey = () => (key ??= createHash('sha256').update(secret()).digest());
 

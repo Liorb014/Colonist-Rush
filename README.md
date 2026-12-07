@@ -33,7 +33,7 @@ If the game server can't be reached, the page offers **Play offline against bots
 
 In a game there is chat, and **Trade** opens the trade window: on the **Players** tab you build a deal and offer it to everyone, each player accepts or declines, and you pick who to trade with; on the **Bank & harbors** tab you trade at your best rate, several at a time. If someone's connection drops, their seat is held for them; after 20 seconds a bot plays it until they come back. Refreshing the page puts you back in your seat.
 
-**Server updates:** games and lobbies carry on when the server restarts or a new version goes live. Before the old server stops, it hands every room to the new one, and a locked copy to each player's browser in case the new server doesn't have it. Players see **Server updating…** for a moment, then play on from where they were. Refreshing the page during an update works too.
+**Server updates:** games and lobbies carry on when the server restarts or a new version goes live. Before the old server stops, it hands every room to the new one, and a locked copy to each player's browser in case the new server doesn't have it. Players see **Server updating…** for a moment, then play on from where they were. Refreshing the page during an update works too. Each browser also keeps a locked copy that the server refreshes every 20 seconds, so even a server that crashes takes at most the last 20 seconds of play with it.
 
 **Settings** (⚙️ on the welcome page, in a room's lobby and in a game): name and color, language, sound effects and music volume (each with a **Mute** box that keeps the volume for later), 3D or flat board, and turn alerts. When it's your turn you hear a chime and see a banner; if the tab is in the background the title flashes and, if you allow it, a notification pops up.
 
@@ -51,7 +51,7 @@ In a game there is chat, and **Trade** opens the trade window: on the **Players*
 
 Any other host that runs Node works too: run `npm ci`, `npm run build` and `npm start` (it listens on `PORT`, default 8787). Put HTTPS in front of it: the game connects back over `wss://` automatically.
 
-For games to outlive an update, the old and the new server must share the key that locks a saved room. On Render, and when restarting on the same computer, that happens by itself. On another host, set `ROOM_SECRET` to a long random text that stays the same from one version to the next. If that host starts the new server before stopping the old one, also set `PUBLIC_URL` to the address players use: the old server then hands its rooms over as soon as the new one answers there.
+For games to outlive an update, the old and the new server must share the key that locks a saved room. On Render, and when restarting on the same computer, that happens by itself. On another host, set `ROOM_SECRET` to a long random text that stays the same from one version to the next. If that host starts the new server before stopping the old one, also set `PUBLIC_URL` to the address players use: the old server then hands its rooms over as soon as the new one answers there. To see how rooms got through the last update, open `/api/instance?events` on the site: the new server's diary, and what the old one reported before it stopped.
 
 ## Game options
 
