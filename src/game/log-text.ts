@@ -106,7 +106,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   raidWon: (p) => `The guards (${num(p, 'defense')}) drive off the raiders (${num(p, 'strength')})!`,
   raidLost: (p) => `The raiders (${num(p, 'strength')}) overwhelm the guards (${num(p, 'defense')})!`,
   defender: (p) => `${str(p, 'name')} is Defender of the Isle (+1 VP).`,
-  defenderTie: (p) => `${str(p, 'name')} shares the defence and draws a development card.`,
+  defenderTie: (p) => `${str(p, 'name')} ties for the strongest defence.`,
   sacked: (p) => `${str(p, 'name')}'s city is sacked and falls back to a settlement.`,
   razed: (p) => `${str(p, 'name')}'s city is razed.`,
   palisadeLost: (p) => `${str(p, 'name')}'s wall breaks, saving the city behind it.`,
@@ -126,6 +126,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   hallGain: (p) => `${str(p, 'name')} plays ${hallCard(p)} and collects ${gains(p)}.`,
   hallRally: (p) => `${str(p, 'name')} plays ${hallCard(p)} and readies ${plural(num(p, 'n'), 'guard')}.`,
   hallSignal: (p) => `${str(p, 'name')} plays ${hallCard(p)}: the raider fleet falls back (${num(p, 'track')}/${num(p, 'max')}).`,
+  // Logged by the Lore Hall card this one replaced, which drew a development card; kept for games saved then.
   hallScholar: (p) => `${str(p, 'name')} plays ${hallCard(p)} and draws a development card.`,
   hallPicks: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${plural(num(p, 'n'), 'resource')} of their choice.`,
   hallWasted: (p) => `${str(p, 'name')} plays ${hallCard(p)}, but it does nothing now.`,

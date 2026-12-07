@@ -62,11 +62,11 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | Map | **Classic**: one big hexagon-shaped island with harbors all around. **Heartland**: one big island in a new shape every game. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. **Custom**: a map you draw yourself in the map editor. |
 | Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. Custom maps are as big as you draw them. |
 | ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards (a card can be played the moment you buy it) and trade with the bank, their harbors or each other at any time, without waiting for their turn. Two Resources and Monopoly can be played even on other players' turns. The first to reach the target wins on the spot. |
-| 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards and crowns; guards and walls defend against a raider fleet. Switching it on moves a 10 VP goal to 13. See the rules below. |
+| 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards (in place of development cards) and crowns; guards and walls defend against a raider fleet. Switching it on moves a 10 VP goal to 13. See the rules below. |
 | Victory points | 8 to 25. Longer games get more pieces, a bigger bank and a bigger development deck. |
 | Discard limit | 7 to 20: when a 7 is rolled, you lose half your hand only if you hold more cards than this. |
 | Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
-| Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). |
+| Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). Not offered with Guards & Raiders, which has no development cards. |
 | Dice | **Random**, or **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds. |
 | Nice Robber | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
 | Lucky doubles | Doubles make every producing tile pay out twice. |
@@ -118,12 +118,12 @@ On every map except Heartland:
 
 ### 🛡️ Guards & Raiders
 
-An optional, longer mode with more to build and a threat from the sea. It plays to 13 VP unless you pick another goal.
+An optional, longer mode with more to build and a threat from the sea. It plays to 13 VP unless you pick another goal. There are no development cards in this mode (so no Knights and no Warden): the halls' cards take their place.
 
 - **Setup:** everyone places a settlement and a road, then a **city** and a road in reverse order. The city pays out at once.
 - **The fleet:** an event die rolls with the two dice, one of which is red. Half its faces move the raider fleet one step closer; after 7 steps the raiders attack. The other half each show one of the three halls (see below).
 - **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
-- **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a development card.
+- **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a card from the hall they have raised highest (if their hand has room).
 - **Defeat:** the weakest defenders who own cities lose one. A wall breaks instead if they have one; otherwise the city falls back to a settlement.
 - **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.
 - **Chase:** on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.
@@ -160,7 +160,7 @@ You hold at most 4 hall cards; with 4 in hand you draw nothing. Victory point ca
 | --- | --- |
 | ⚖️ Harbor Hall | 🐫 Caravan (3): take 1 of each good. 💰 Tribute (3): every opponent holding more resource cards than you gives you 1 at random. 🏷️ Harbor Dues (3): pick 1 resource per harbor you have settled (1 to 3). 🏺 Bazaar (3): every opponent hands you 1 of the good they hold most of. 🏅 Golden Charter (1): 1 VP. |
 | 🗼 Watch Hall | 📯 Rally (3): ready up to 2 guards for free. 🪖 Muster (3): recruit a guard for free. 🎖️ Drill (3): promote a guard for free. 🏮 Signal Fire (3): the raider fleet falls back 2 steps. 🚩 Hero's Banner (1): 1 VP. |
-| 📚 Lore Hall | ⚗️ Assay (3): pick 1 resource per city you own. 🌻 Harvest (3): every tile around one of your cities pays you 1 of its resource. 🎓 Scholar (3): draw a development card for free. ⚒️ Masonry (3): a free wall around one of your cities. 🔭 Observatory (1): 1 VP. |
+| 📚 Lore Hall | ⚗️ Assay (3): pick 1 resource per city you own. 🌻 Harvest (3): every tile around one of your cities pays you 1 of its resource. 📐 Surveyors (3): build 2 roads (or ships, on sea maps) for free. ⚒️ Masonry (3): a free wall around one of your cities. 🔭 Observatory (1): 1 VP. |
 
 A card that does nothing at the moment (Muster with no free corner, say) can still be played to make room in your hand.
 

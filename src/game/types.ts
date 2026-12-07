@@ -470,7 +470,8 @@ export const HALL_CARD_INFO: Record<HallCard, { hall: Hall; label: string; icon:
   banner: { hall: 'watch', label: 'Hero’s Banner', icon: '🚩', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
   assay: { hall: 'lore', label: 'Assay', icon: '⚗️', text: 'Pick 1 resource for each city you own.', count: 3 },
   harvest: { hall: 'lore', label: 'Harvest', icon: '🌻', text: 'Pick one of your cities: every tile around it pays you 1 of its resource.', count: 3, target: 'city' },
-  scholar: { hall: 'lore', label: 'Scholar', icon: '🎓', text: 'Draw a development card for free.', count: 3 },
+  // Still keyed 'scholar', the card it replaced, so games saved with one in hand still load.
+  scholar: { hall: 'lore', label: 'Surveyors', icon: '📐', text: 'Build 2 roads (or ships, on sea maps) for free.', count: 3 },
   masonry: { hall: 'lore', label: 'Masonry', icon: '⚒️', text: 'Build a wall around one of your cities for free.', count: 3, target: 'wallSpot' },
   observatory: { hall: 'lore', label: 'Observatory', icon: '🔭', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
 };
@@ -491,6 +492,8 @@ export interface PlayerStats {
   playerTrades: number;
   cardsBought: number;
   cardsPlayed: number;
+  /** Guards & Raiders: hall cards played, including those played for nothing. */
+  hallCardsPlayed: number;
   rolls: number;
   sevens: number;
   built: { road: number; ship: number; outpost: number; stronghold: number; guard: number };
@@ -508,6 +511,7 @@ export const emptyStats = (): PlayerStats => ({
   playerTrades: 0,
   cardsBought: 0,
   cardsPlayed: 0,
+  hallCardsPlayed: 0,
   rolls: 0,
   sevens: 0,
   built: { road: 0, ship: 0, outpost: 0, stronghold: 0, guard: 0 },

@@ -1014,14 +1014,25 @@ const DRAWINGS: Record<ArtId, string> = {
     <path d="M20 37 L21 57 M28 37 L28.4 57 M36 37 L35.6 57 M44 37 L43 57" fill="none" stroke="#8a5d2c" stroke-opacity=".45" stroke-width="1.2"/>
     <rect x="6" y="31" width="52" height="7" rx="3.5" fill="url(#ag-wood)"/>`,
 
-  scholar: `${shadow(31, 57, 16)}
-    <path d="M30 34 C35 22 44 11 56 4 C54 15 46 26 35.5 33 Z" fill="url(#ag-cloth)"/>
-    <path d="M31.5 34.5 L53 7.5" fill="none" stroke-width="1.2"/>
-    <path d="M38.5 25 L44 26 M42 20.5 L47.5 21.5 M45.5 16 L50.5 17" fill="none" stroke-opacity=".5" stroke-width="1"/>
-    <rect x="25" y="29" width="12" height="6.5" rx="1.5" fill="url(#ag-ink)"/>
-    <path d="M18 40 C18 36 23 34.5 31 34.5 C39 34.5 44 36 44 40 V50 C44 54 39 56 31 56 C23 56 18 54 18 50 Z" fill="url(#ag-ink)"/>
-    <rect x="23" y="42" width="16" height="8" rx="1" fill="url(#ag-parch)" stroke-width="1.2"/>
-    ${shine('M21.5 41 V50', 1.8)}`,
+  // Surveyors (keyed 'scholar', the card it replaced): a sighting scope on a tripod, and a ranging pole down the new road.
+  scholar: `${shadow(31, 58, 26)}
+    <path d="M5 57 C11 47 53 47 59 57 Z" fill="url(#ag-green)"/>
+    <path d="M24 56.5 C28 52.5 40 51.5 51 51" fill="none" stroke="#f0dba6" stroke-width="3" stroke-dasharray="4 3"/>
+    <path d="M24 27 L28.5 50" fill="none" stroke-width="5"/>
+    <path d="M24 27 L28.5 50" fill="none" stroke="#a8693a" stroke-width="2.4"/>
+    <path d="M22.5 27 L12 55 M25.5 27 L36 55" fill="none" stroke-width="5.4"/>
+    <path d="M22.5 27 L12 55 M25.5 27 L36 55" fill="none" stroke="#dba46a" stroke-width="2.8"/>
+    <path d="M18 22.5 H30 L28 28.5 H20 Z" fill="url(#ag-dark)"/>
+    <rect x="18" y="8.5" width="12" height="4.5" rx="2.2" fill="url(#ag-blue)" stroke-width="1.2"/>
+    <circle cx="24.5" cy="10.7" r="1.1" fill="#fff" stroke="none"/>
+    <rect x="10" y="12.5" width="28" height="10" rx="2.5" fill="url(#ag-gold)"/>
+    <rect x="5" y="14" width="6" height="7" rx="1.5" fill="url(#ag-dark)"/>
+    <rect x="37" y="10.5" width="7" height="14" rx="2" fill="url(#ag-gold)"/>
+    ${shine('M13 15 H34', 1.6)}
+    <rect x="50" y="22" width="4.5" height="31" rx="1.5" fill="#fff6e6"/>
+    <path d="M50 29 H54.5 V36 H50 Z M50 43 H54.5 V50 H50 Z" fill="url(#ag-red)" stroke="none"/>
+    <rect x="50" y="22" width="4.5" height="31" rx="1.5" fill="none"/>
+    <path d="M54.5 22.5 L61 25.5 L54.5 28.5 Z" fill="url(#ag-yellow)" stroke-width="1.4"/>`,
 
   masonry: `${shadow(32, 58, 26)}
     ${[

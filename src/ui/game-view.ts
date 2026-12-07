@@ -1102,13 +1102,15 @@ export class GameView {
         return t('Choose who to rob.');
       case 'trailblazer': {
         const n = g.freeRoads;
-        if (!g.board.seafaring) return tn('Two Roads: place {n} free road.', 'Two Roads: place {n} free roads.', n);
+        // In Guards & Raiders the free roads come from the Surveyors hall card.
+        const card = g.rules.raiders ? hallCardName('scholar') : cardName('trailblazer');
+        if (!g.board.seafaring) return tn('{card}: place {n} free road.', '{card}: place {n} free roads.', n, { card });
         const kind = this.trailKind();
         const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
         const pick = both
           ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">${art('road')} ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">${art('ship')} ${t('Ship')}</button></span>`
           : '';
-        return tn('Two Roads: place {n} free road or ship.', 'Two Roads: place {n} free roads or ships.', n) + pick;
+        return tn('{card}: place {n} free road or ship.', '{card}: place {n} free roads or ships.', n, { card }) + pick;
       }
       case 'main':
         return this.mode ? this.modePrompt() : `${t('Build, trade, or end your turn')} <kbd>E</kbd>`;
@@ -1267,9 +1269,11 @@ export class GameView {
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         const crowns = g.rules.raiders ? art('crown').repeat(g.crownsOf(p.id)) : '';
         const badges = `${g.longestRoadHolder === p.id ? art('road') : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}`;
+        // Guards & Raiders has hall cards where other games have development cards.
+        const cards = g.rules.raiders ? `${art('hallcard')}${hallCardTotal(p)}` : `${art('card')}${cardTotal(p)}`;
         return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
           <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${handSize(p)} ${art('card')}${cardTotal(p)}${badges ? ` ${badges}` : ''}</span></span>
+          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${handSize(p)} ${cards}${badges ? ` ${badges}` : ''}</span></span>
           <span class="strip-vp">${vp}</span></button>`;
       })
       .join('');
@@ -1382,7 +1386,12 @@ export class GameView {
       return `<button class="build ${this.mode === kind ? 'active' : ''}" data-action="mode" data-arg="${kind}" ${ok ? '' : 'disabled'}>
         <span class="b-name">${art(kind)} ${label}</span><span class="costs res-row">${costChips(kind)}</span></button>`;
     };
+    // Guards & Raiders has no development cards, so no button to buy one.
     const canBuy = main && g.canAfford(this.meId, 'card') && g.deckSize > 0;
+    const buyBtn = g.rules.raiders
+      ? ''
+      : `<button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">${art('card')} ${t('Dev card')}</span><span class="costs res-row">${costChips('card')}</span></button>`;
+    const noCards = g.rules.raiders ? t('No hall cards yet') : t('No development cards yet');
     let turnBtn: string;
     if (this.myTurn && g.phase === 'roll' && !g.rules.rushMode) turnBtn = `<button class="primary big roll-btn" data-action="roll">${art('dice')} ${t('Roll')}</button>`;
     else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>${t('End turn')}</button>`;
@@ -1406,7 +1415,7 @@ export class GameView {
 
     return `
       <div class="hand res-row">${hand}${goods}</div>
-      <div class="cards">${hallCards}${cards || (hallCards ? '' : `<span class="muted">${t('No development cards yet')}</span>`)}</div>
+      <div class="cards">${hallCards}${cards || (hallCards ? '' : `<span class="muted">${noCards}</span>`)}</div>
       <div class="actions">
         <div class="build-row">
           <div class="action-group">
@@ -1414,7 +1423,7 @@ export class GameView {
             ${g.board.seafaring ? btn('ship', t('Ship')) : ''}
             ${btn('outpost', t('Settlement'))}
             ${btn('stronghold', t('City'))}
-            <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">${art('card')} ${t('Dev card')}</span><span class="costs res-row">${costChips('card')}</span></button>
+            ${buyBtn}
           </div>
           ${guards}
         </div>
@@ -1460,13 +1469,13 @@ export class GameView {
             <div class="player-head">
               <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
               <span class="name">${esc(p.name)} ${tags}</span>
-              <span class="vp" title="${isMe ? t('Victory points') : t('Victory points (hidden VP cards not shown)')}">${vp}<small>${t('VP')}</small></span>
+              <span class="vp" title="${isMe || g.rules.raiders ? t('Victory points') : t('Victory points (hidden VP cards not shown)')}">${vp}<small>${t('VP')}</small></span>
             </div>
             <div class="stats">
               <span title="${t('Resource cards')}">${art('hand')} ${handSize(p)}</span>
-              <span title="${t('Development cards')}">${art('card')} ${cardTotal(p)}</span>
+              ${g.rules.raiders ? '' : `<span title="${t('Development cards')}">${art('card')} ${cardTotal(p)}</span>`}
               <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">${art('road')} ${p.longestRoad}</span>
-              <span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>
+              ${g.rules.raiders ? '' : `<span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>`}
               ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">${art('island')} ${p.landfalls.length}</span>` : ''}
               ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">${art('guard')} ${g.defenseOf(p.id)}</span>` : ''}
             </div>
@@ -1482,7 +1491,7 @@ export class GameView {
     const g = this.g;
     return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row res-row">
       ${RESOURCES.map((r) => `<span title="${resName(r)}">${icon(r)} ${g.bank[r]}</span>`).join('')}
-      <span title="${t('Development cards left')}">${art('card')} ${g.deckSize}</span></div></section>`;
+      ${g.rules.raiders ? '' : `<span title="${t('Development cards left')}">${art('card')} ${g.deckSize}</span>`}</div></section>`;
   }
 
   private renderLog(): string {
@@ -1861,7 +1870,7 @@ export class GameView {
       r.luckyDoubles ? t('Lucky doubles') : '',
       r.twoTwelve ? t('2 & 12 together') : '',
       r.bankCards ? t('Bank: {n} of each', { n: r.bankCards }) : '',
-      r.devDeck ? t('{n} development cards', { n: CARD_TYPES.reduce((n, c) => n + r.devDeck![c], 0) }) : '',
+      r.devDeck && !r.raiders ? t('{n} development cards', { n: CARD_TYPES.reduce((n, c) => n + r.devDeck![c], 0) }) : '',
       timer ? `${art('timer')} ${t('Timed turns')}` : '',
     ].filter(Boolean);
     const li = (title: string, body: string) => `<li><b>${title}</b> ${body}</li>`;
@@ -1872,7 +1881,16 @@ export class GameView {
       <p>${r.rushMode ? t('Every match is a freshly grown island. First to {n} victory points wins the moment they reach it.', { n: r.targetVp }) : t('Every match is a freshly grown island. First to {n} victory points on their own turn wins.', { n: r.targetVp })}</p>
       <div class="rules-summary">${chips.map((c) => `<span class="rule-chip">${c}</span>`).join('')}</div>
       <ul class="rules-list">
-        ${r.rushMode ? li(`${art('rush')} ${t('Rush mode:')}`, t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.')) : ''}
+        ${
+          r.rushMode
+            ? li(
+                `${art('rush')} ${t('Rush mode:')}`,
+                r.raiders
+                  ? t('the dice roll by themselves at the start of every turn. Everyone may build and trade with the bank or with each other at any time.')
+                  : t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.'),
+              )
+            : ''
+        }
         ${
           r.raiders
             ? li(t('Setup:'), t('each player places a settlement and a road, then a city and a road in reverse order. Your city pays out at once.'))
@@ -1888,7 +1906,7 @@ export class GameView {
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
-        ${li(t('Bonuses:'), t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}
+        ${li(t('Bonuses:'), r.raiders ? t('Longest Road (5+ in a chain) is worth 2 VP.') : t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}
         ${sea ? li(t('Ships'), t('sail on open water from your coastal buildings or your other ships. A chain switches between roads and ships only at your own building.')) : ''}
         ${sea ? li(t('Landfall:'), t('your first settlement on each island you didn’t start on is worth +1 VP.')) : ''}
         ${fog ? li(t('Clouds:'), t('build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick).')) : ''}
@@ -1899,7 +1917,7 @@ export class GameView {
           ? `<h3>${art('guard')} ${t('Guards & Raiders')}</h3><ul class="rules-list">
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
           ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.'))}
-          ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a development card.'))}
+          ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a card from the hall they have raised highest.'))}
           ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: a wall breaks instead if they have one, otherwise the city falls back to a settlement.'))}
           ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.'))}
           ${li(t('Chase:'), t('on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.'))}
@@ -1925,10 +1943,10 @@ export class GameView {
         ${sea ? row('ship', t('Ship'), t('Carries your network across water')) : ''}
         ${row('outpost', t('Settlement'), t('1 VP'))}
         ${row('stronghold', t('City'), t('Upgrades a settlement: 2 VP, double yield'))}
-        ${row('card', t('Development card'), t('Draw from the development deck'))}
+        ${r.raiders ? '' : row('card', t('Development card'), t('Draw from the development deck'))}
         ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Storm')) + row('palisade', t('Wall'), t('Around a city')) : ''}
       </table>
-      <h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>
+      ${r.raiders ? '' : `<h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>`}
       <div class="modal-actions"><button class="primary" data-action="close">${t('Got it')}</button></div>`,
       'wide',
     );
@@ -1967,9 +1985,10 @@ export class GameView {
     const cols: Array<{ key: keyof ReturnType<typeof g.vpBreakdown>; head: string; title: string; show: boolean }> = [
       { key: 'outposts', head: art('outpost'), title: t('Settlements'), show: true },
       { key: 'strongholds', head: art('stronghold'), title: t('Cities'), show: true },
-      { key: 'landmarks', head: art('landmark'), title: t('VP cards'), show: true },
+      // Victory point cards and the Warden come from development cards, which Guards & Raiders doesn't have.
+      { key: 'landmarks', head: art('landmark'), title: t('VP cards'), show: !g.rules.raiders },
       { key: 'longestRoad', head: art('road'), title: t('Longest Road'), show: true },
-      { key: 'warden', head: art('scout'), title: t('Warden'), show: true },
+      { key: 'warden', head: art('scout'), title: t('Warden'), show: !g.rules.raiders },
       { key: 'landfalls', head: art('island'), title: t('Landfalls'), show: g.board.seafaring },
       { key: 'defender', head: art('guard'), title: t('Defender'), show: g.rules.raiders },
       { key: 'crowns', head: art('crown'), title: t('Crowns'), show: g.rules.raiders },
@@ -2007,8 +2026,12 @@ export class GameView {
       [`${art('storm')} ${t('Cards discarded')}`, (p) => String(s(p).discarded)],
       [`${art('bank')} ${t('Bank trades')}`, (p) => String(s(p).bankTrades)],
       [`${art('trade')} ${t('Player trades')}`, (p) => String(s(p).playerTrades)],
-      [`${art('card')} ${t('Dev cards bought')}`, (p) => String(s(p).cardsBought)],
-      [`${art('cardplay')} ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
+      ...(g.rules.raiders
+        ? ([[`${art('hallcard')} ${t('Hall cards played')}`, (p) => String(s(p).hallCardsPlayed ?? 0)]] as Array<[string, (p: (typeof players)[number]) => string]>)
+        : ([
+            [`${art('card')} ${t('Dev cards bought')}`, (p) => String(s(p).cardsBought)],
+            [`${art('cardplay')} ${t('Dev cards played')}`, (p) => String(s(p).cardsPlayed)],
+          ] as Array<[string, (p: (typeof players)[number]) => string]>)),
       [`${art('road')} ${t('Roads built')}`, (p) => String(s(p).built.road)],
       ...(g.board.seafaring ? [[`${art('ship')} ${t('Ships built')}`, (p: (typeof players)[number]) => String(s(p).built.ship)] as [string, (p: (typeof players)[number]) => string]] : []),
       [`${art('outpost')} ${t('Settlements built')}`, (p) => String(s(p).built.outpost)],

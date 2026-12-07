@@ -66,7 +66,8 @@ function amountsHtml(o: RoomOptions, players: number): string {
             ).join('')}</div>`
           : ''
       }</div>`;
-  return bank + deck;
+  // Guards & Raiders has no development cards, so no deck to set.
+  return o.raiders ? bank : bank + deck;
 }
 
 const mapTitle = (o: RoomOptions) =>
@@ -90,7 +91,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.luckyDoubles ? t('Lucky doubles') : '',
       o.twoTwelve ? t('2 & 12 together') : '',
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
-      o.devDeck ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
+      o.devDeck && !o.raiders ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
       v.timer && o.turnTimer ? `${art('timer')} ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
     ].filter(Boolean);
     return `<div class="map-showcase">
@@ -162,8 +163,8 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       <div class="map-cards">${maps}</div>
       ${mapDetail}
       <div class="mode-toggles">
-        ${toggle('rushMode', `${art('rush')} ${t('Rush mode')}`, t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
-        ${toggle('raiders', `${art('guard')} ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards and crowns; guards defend your cities from a raider fleet'))}
+        ${toggle('rushMode', `${art('rush')} ${t('Rush mode')}`, o.raiders ? t('the dice roll by themselves; everyone builds and trades any time') : t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
+        ${toggle('raiders', `${art('guard')} ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards (in place of development cards) and crowns; guards defend your cities from a raider fleet'))}
       </div>
       ${slider('targetVp', t('Victory points to win'), VP_RANGE)}
       ${tooBig ? `<p class="hint">${t('High targets play best on a Large or Huge map.')}</p>` : ''}

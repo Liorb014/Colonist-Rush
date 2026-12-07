@@ -372,7 +372,10 @@ export class Game {
     this.lastGains = this.players.map(() => emptyRes());
     this.stats = this.players.map(() => emptyStats());
     const deck = this.rules.devDeck;
-    this.deck = shuffle(deck ? CARD_TYPES.flatMap((c) => Array<CardType>(deck[c]).fill(c)) : buildDeck(n, this.rules.targetVp), this.rng);
+    const devCards = shuffle(deck ? CARD_TYPES.flatMap((c) => Array<CardType>(deck[c]).fill(c)) : buildDeck(n, this.rules.targetVp), this.rng);
+    // Guards & Raiders has no development cards: hall cards take their place. The deck is
+    // shuffled all the same, so a seed draws the same first player with or without raiders.
+    this.deck = raiders ? [] : devCards;
     this.bankStart = this.rules.bankCards || bankSize(n, this.rules.targetVp);
     this.bank = { timber: this.bankStart, clay: this.bankStart, fiber: this.bankStart, grain: this.bankStart, iron: this.bankStart };
 
@@ -960,7 +963,7 @@ export class Game {
       case 'signal':
         return this.raidTrack > 0;
       case 'scholar':
-        return this.deckSize > 0;
+        return this.validRoadSpots(pid).length > 0 || this.validShipSpots(pid).length > 0;
       default:
         return true;
     }
@@ -1268,11 +1271,12 @@ export class Game {
         this.addLog('raid', 'defender', { name: p.name }, p.id);
         if (this.rules.rushMode || p.id === this.current) this.checkWin(p.id);
       } else {
+        // A tie: each top defender draws a card from the hall they have raised highest, if their hand has room.
         for (const p of leaders) {
-          if (!this.deck.length) break;
-          const card = this.deck.pop()!;
-          (this.rules.rushMode ? p.cards : p.freshCards).push(card);
           this.addLog('raid', 'defenderTie', { name: p.name }, p.id);
+          const hall = this.tieHall(p);
+          if (hall && p.hallCards.length < HALL.hand) this.giveHallCard(p, hall);
+          if ((this.phase as Phase) === 'over') break;
         }
       }
     } else {
@@ -1291,20 +1295,37 @@ export class Game {
     for (let i = 0; i < n; i++) {
       const p = this.players[(this.current + i) % n];
       if (red > hallDrawTop(p.halls[hall]) || p.hallCards.length >= HALL.hand) continue;
-      const card = this.hallDecks[hall].pop();
-      if (!card) return;
-      if (HALL_CARD_INFO[card].vp) {
-        // Victory-point cards are shown at once.
-        p.honors++;
-        this.addLog('card', 'hallHonor', { name: p.name, card }, p.id);
-        if (this.rules.rushMode || p.id === this.current) this.checkWin(p.id);
-        if ((this.phase as Phase) === 'over') return;
-      } else {
-        p.hallCards.push(card);
-        // Everyone sees that a card was drawn; only its owner sees which.
-        this.addLog('card', 'hallDraw', { name: p.name, hall }, p.id, { to: [p.id], p: { card } });
-      }
+      if (!this.giveHallCard(p, hall)) return;
+      if ((this.phase as Phase) === 'over') return;
     }
+  }
+
+  /** Gives a player the top card of a hall's deck. Returns false if that deck is empty. */
+  private giveHallCard(p: Player, hall: Hall): boolean {
+    const card = this.hallDecks[hall].pop();
+    if (!card) return false;
+    if (HALL_CARD_INFO[card].vp) {
+      // Victory-point cards are shown at once.
+      p.honors++;
+      this.addLog('card', 'hallHonor', { name: p.name, card }, p.id);
+      if (this.rules.rushMode || p.id === this.current) this.checkWin(p.id);
+    } else {
+      p.hallCards.push(card);
+      // Everyone sees that a card was drawn; only its owner sees which.
+      this.addLog('card', 'hallDraw', { name: p.name, hall }, p.id, { to: [p.id], p: { card } });
+    }
+    return true;
+  }
+
+  /** The hall a tied defender draws from: the one they have raised highest, then the one with the most cards left. */
+  private tieHall(p: Player): Hall | null {
+    let best: Hall | null = null;
+    for (const h of HALLS) {
+      const left = this.hallDecks[h].length;
+      if (!left) continue;
+      if (best === null || p.halls[h] > p.halls[best] || (p.halls[h] === p.halls[best] && left > this.hallDecks[best].length)) best = h;
+    }
+    return best;
   }
 
   /** A raid hits this player: a palisade breaks if they have one, otherwise a stronghold falls. */
@@ -1688,6 +1709,7 @@ export class Game {
     if (target && spots.length) check(vertex !== undefined && spots.includes(vertex), 'Pick one of the glowing corners');
     const useful = this.hallCardUseful(pid, card);
     p.hallCards.splice(p.hallCards.indexOf(card), 1);
+    this.stats[pid].hallCardsPlayed++;
     if (!useful) {
       this.addLog('card', 'hallWasted', { name: p.name, card }, pid);
       this.emit();
@@ -1792,9 +1814,10 @@ export class Game {
         break;
       }
       case 'scholar': {
-        const dev = this.deck.pop()!;
-        (this.rules.rushMode ? p.cards : p.freshCards).push(dev);
-        this.addLog('card', 'hallScholar', { name: p.name, card }, pid);
+        // Surveyors: two free roads (or ships), placed like those of the Two Roads card.
+        this.addLog('card', 'hallPlay', { name: p.name, card }, pid);
+        this.freeRoads = Math.min(2, p.roadsLeft + p.shipsLeft);
+        this.phase = 'trailblazer';
         break;
       }
       default:
@@ -1807,6 +1830,7 @@ export class Game {
   // ----------------------------------------------------------------- cards
 
   buyCard(pid = this.current): CardType {
+    check(!this.rules.raiders, 'Guards & Raiders has no development cards');
     check(this.mayBuild(pid), 'You cannot buy now');
     check(this.deck.length > 0, 'The development deck is empty');
     const p = this.players[pid];

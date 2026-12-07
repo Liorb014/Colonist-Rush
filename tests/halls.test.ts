@@ -437,17 +437,37 @@ describe('hall cards', () => {
     play(game, 'harvest', city);
     expect(resCount(me.hand)).toBe(hand + tiles.length);
 
-    // Scholar: a free development card, playable from next turn.
-    const deck = game.deckSize;
+    // Surveyors (keyed 'scholar'): two free roads, then back to the turn.
+    const before = resCount(me.hand);
+    const roads = me.roadsLeft;
     play(game, 'scholar');
-    expect(game.deckSize).toBe(deck - 1);
-    expect(me.freshCards).toHaveLength(1);
+    expect(game.phase).toBe('trailblazer');
+    expect(game.freeRoads).toBe(2);
+    expect(game.log.at(-1)!.k).toBe('hallPlay');
+    game.apply(0, { type: 'buildRoad', edge: game.validRoadSpots(0)[0] });
+    game.apply(0, { type: 'buildRoad', edge: game.validRoadSpots(0)[0] });
+    expect(me.roadsLeft).toBe(roads - 2);
+    expect(resCount(me.hand)).toBe(before);
+    expect(game.phase).toBe('main');
+    expect([...me.cards, ...me.freshCards]).toEqual([]);
 
     // Assay: a pick for each city.
     const owed = me.goldOwed;
     play(game, 'assay');
     expect(me.goldOwed).toBe(owed + 1);
     expect(me.pickFrom).toBe('card');
+    expect(game.stats[0].hallCardsPlayed).toBe(4);
+  });
+
+  it('plays Surveyors for nothing when no road or ship can be built', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    me.roadsLeft = 0;
+    me.shipsLeft = 0;
+    expect(game.hallCardUseful(0, 'scholar')).toBe(false);
+    play(game, 'scholar');
+    expect(game.phase).toBe('main');
+    expect(game.log.at(-1)!.k).toBe('hallWasted');
   });
 
   it('can be played for nothing, to make room in a full hand', () => {
@@ -456,6 +476,63 @@ describe('hall cards', () => {
     play(game, 'signal');
     expect(game.players[0].hallCards).toEqual([]);
     expect(game.log.at(-1)!.k).toBe('hallWasted');
+  });
+});
+
+describe('Guards & Raiders without development cards', () => {
+  const resolveRaid = (game: Game) => (game as unknown as { resolveRaid(): void }).resolveRaid();
+
+  it('has no deck to buy from', () => {
+    const game = raidGame();
+    expect(game.deckSize).toBe(0);
+    Object.assign(game.players[0].hand, { fiber: 1, grain: 1, iron: 1 });
+    expect(() => game.apply(0, { type: 'buyCard' })).toThrow('Guards & Raiders has no development cards');
+  });
+
+  it('draws the same first player from a seed as the game without raiders', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      expect(new Game({ players: people(4), seed, raiders: true }).current).toBe(new Game({ players: people(4), seed }).current);
+    }
+  });
+
+  it('gives each top defender of a tied raid a card from the hall they raised highest', () => {
+    const game = raidGame();
+    const [a, b, c] = game.players;
+    // The three cities from setup make the raiders 3 strong; two rank 2 guards beat them and tie.
+    expect(game.raidStrength()).toBe(3);
+    game.guards[game.validGuardSpots(0)[0]] = { owner: 0, rank: 2, active: true };
+    game.guards[game.validGuardSpots(1)[0]] = { owner: 1, rank: 2, active: true };
+    a.halls.lore = 2;
+    a.halls.watch = 1;
+    game.hallDecks.harbor = ['caravan', 'dues'];
+    game.hallDecks.watch = ['rally', 'drill', 'muster'];
+    game.hallDecks.lore = ['harvest'];
+    resolveRaid(game);
+    expect(game.log.filter((e) => e.k === 'defenderTie').map((e) => e.player)).toEqual([0, 1]);
+    expect(a.hallCards).toEqual(['harvest']);
+    // With every hall at level 0, the deck with the most cards left.
+    expect(b.hallCards).toEqual(['muster']);
+    expect(c.hallCards).toEqual([]);
+    expect([a.defender, b.defender]).toEqual([0, 0]);
+    for (const p of game.players) expect([...p.cards, ...p.freshCards]).toEqual([]);
+
+    // A full hand draws nothing; a victory point card is shown at once.
+    for (const g of game.guards) if (g) g.active = true;
+    a.hallCards = ['caravan', 'rally', 'drill', 'muster'];
+    b.halls.watch = 1;
+    game.hallDecks.watch = ['banner'];
+    resolveRaid(game);
+    expect(a.hallCards).toHaveLength(HALL.hand);
+    expect(b.honors).toBe(1);
+    expect(game.log.at(-1)!.k).toBe('hallHonor');
+
+    // With every hall deck empty there is nothing to draw.
+    for (const g of game.guards) if (g) g.active = true;
+    b.hallCards = [];
+    for (const h of HALLS) game.hallDecks[h] = [];
+    resolveRaid(game);
+    expect(b.hallCards).toEqual([]);
+    expect(game.log.at(-1)!.k).toBe('defenderTie');
   });
 });
 
@@ -474,6 +551,9 @@ describe('Guards & Raiders bot games', () => {
       played += game.log.filter((e) => e.k?.startsWith('hall') && e.k !== 'hallDraw' && e.k !== 'hallHonor').length;
       for (const e of game.log) expect(LOG_EN[e.k!](e.p ?? {})).toBe(e.text);
       for (const p of game.players) expect(p.hallCards.length).toBeLessThanOrEqual(HALL.hand);
+      // Hall cards take the place of development cards.
+      expect(game.log.some((e) => e.k === 'buyCard')).toBe(false);
+      for (const p of game.players) expect([...p.cards, ...p.freshCards]).toEqual([]);
     }
     expect(raised).toBeGreaterThan(0);
     expect(played).toBeGreaterThan(0);

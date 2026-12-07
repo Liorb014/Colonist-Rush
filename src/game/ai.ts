@@ -260,6 +260,8 @@ function tryHallCards(game: Game, pid: number): boolean {
     }
     if (card === 'signal' && game.raidTrack < 3) continue;
     if (card === 'rally' && !raidDanger(game, pid) && game.raidTrack < 4) continue;
+    // Surveyors' free roads wait until there is somewhere worth building them.
+    if (card === 'scholar' && bestExpansion(game, pid) === null) continue;
     game.playHallCard(card, hallCardTarget(game, pid, card));
     return true;
   }
