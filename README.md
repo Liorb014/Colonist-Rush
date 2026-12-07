@@ -33,7 +33,9 @@ If the game server can't be reached, the page offers **Play offline against bots
 
 In a game there is chat, and **Trade** opens the trade window: on the **Players** tab you build a deal and offer it to everyone, each player accepts or declines, and you pick who to trade with; on the **Bank & harbors** tab you trade at your best rate, several at a time. If someone's connection drops, their seat is held for them; after 20 seconds a bot plays it until they come back. Refreshing the page puts you back in your seat.
 
-**Settings** (⚙️ on the welcome page and in a game): name and color, language, sound and music volume, 3D or flat board, and turn alerts. When it's your turn you hear a chime and see a banner; if the tab is in the background the title flashes and, if you allow it, a notification pops up.
+**Server updates:** games and lobbies carry on when the server restarts or a new version goes live. Before the old server stops, it hands every room to the new one, and a locked copy to each player's browser in case the new server doesn't have it. Players see **Server updating…** for a moment, then play on from where they were. Refreshing the page during an update works too.
+
+**Settings** (⚙️ on the welcome page, in a room's lobby and in a game): name and color, language, sound effects and music volume (each with a **Mute** box that keeps the volume for later), 3D or flat board, and turn alerts. When it's your turn you hear a chime and see a banner; if the tab is in the background the title flashes and, if you allow it, a notification pops up.
 
 **The board:** scroll or pinch to zoom, or use the + / − / ⟲ buttons in the corner. Once zoomed in, drag to move around; the view stops at the edges of the map.
 
@@ -45,9 +47,11 @@ In a game there is chat, and **Trade** opens the trade window: on the **Players*
 
 **Playing with friends on the same Wi-Fi:** run `npm.cmd run dev:lan` (or `npm.cmd run build` then `npm.cmd start`). The lobby then shows a link with your network address for friends to open. Windows may ask to let Node.js through the firewall: allow it on private networks.
 
-**Playing over the internet:** the repository is set up for [Render](https://render.com). Sign in to Render with GitHub, choose **New > Blueprint**, and pick this repository: `render.yaml` creates a free web service that builds the game, serves it and hosts online rooms on one address (`https://<name>.onrender.com`). It redeploys by itself whenever `main` changes and CI passes. A free service sleeps after 15 minutes with nobody connected, so the first visit after that takes about a minute, and rooms that were open are gone.
+**Playing over the internet:** the repository is set up for [Render](https://render.com). Sign in to Render with GitHub, choose **New > Blueprint**, and pick this repository: `render.yaml` creates a free web service that builds the game, serves it and hosts online rooms on one address (`https://<name>.onrender.com`). It redeploys by itself whenever `main` changes and CI passes, and games in progress carry on through it (see **Server updates** above). A free service sleeps after 15 minutes with nobody connected, so the first visit after that takes about a minute, and rooms that were open are gone.
 
 Any other host that runs Node works too: run `npm ci`, `npm run build` and `npm start` (it listens on `PORT`, default 8787). Put HTTPS in front of it: the game connects back over `wss://` automatically.
+
+For games to outlive an update, the old and the new server must share the key that locks a saved room. On Render, and when restarting on the same computer, that happens by itself. On another host, set `ROOM_SECRET` to a long random text that stays the same from one version to the next. If that host starts the new server before stopping the old one, also set `PUBLIC_URL` to the address players use: the old server then hands its rooms over as soon as the new one answers there.
 
 ## Game options
 
@@ -194,7 +198,9 @@ src/
     map-library.ts maps saved in this browser
   main.ts      welcome page and the offline start screen
 server/
-  game-server.ts   rooms: lobby, seats, bots, reconnects, turn timer; the server runs the rules, so nobody can cheat
+  game-server.ts   rooms: lobby, seats, bots, reconnects, turn timer; the server runs the rules, so nobody can cheat.
+                   On an update it hands every room to the next server.
+  seal.ts          locks a saved room, so only a server with the same key can open it
   index.ts         production server: static files plus rooms
 tests/         Vitest suite
 ```
