@@ -115,7 +115,7 @@ describe('rules', () => {
     expect(sevenWith(13)).toBe(6);
   });
 
-  it('keeps a Gentle Storm away from players with few points', () => {
+  it('keeps the Storm away from players with few points under the Nice Robber rule', () => {
     const gentle = pastSetup({ gentleStorm: true, seed: 8 });
     // Player 1 has 2 outposts (2 VP): sheltered.
     const nearOne = gentle.board.hexes.filter((h) => h.vertices.some((v) => gentle.buildings[v]?.owner === 1)).map((h) => h.id);

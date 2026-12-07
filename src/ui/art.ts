@@ -11,7 +11,7 @@ const ICONS = [
   'rush', 'bot', 'pencil', 'island', 'isles', 'fog', 'raiders', 'maelstrom', 'gear', 'gold', 'flag',
   'storm', 'statue', 'timer', 'bank', 'gift', 'dagger', 'skull', 'crate', 'stats', 'cardplay',
   'hallcard', 'up', 'thief', 'chat', 'book', 'key', 'sea', 'desert', 'hex', 'number',
-  'eraser', 'palette', 'sound', 'music', 'copy', 'share',
+  'eraser', 'palette', 'sound', 'music', 'copy', 'share', 'undo', 'redo',
 ] as const;
 
 export type ArtId = Resource | BuildKind | CardType | Hall | HallCard | Good | (typeof ICONS)[number];
@@ -185,6 +185,12 @@ const SWORD = `<path d="M-3 2 V38 L0 45 L3 38 V2 Z" fill="url(#ag-steel)"/>
   <rect x="-10" y="-2.5" width="20" height="5" rx="2.5" fill="url(#ag-gold)"/>
   <rect x="-2.5" y="-11" width="5" height="9" rx="1" fill="url(#ag-dark)"/>
   <circle cx="0" cy="-13" r="3.2" fill="url(#ag-gold)"/>`;
+
+/** An arrow curling back to the left: undo (mirrored, redo). */
+const UNDO_ARROW = `<path d="M48 51 C53 34 44 22 25 22" fill="none" stroke-width="11"/>
+  <path d="M29 7 L8 22 L29 37 Z" fill="${GOLD}"/>
+  <path d="M48 51 C53 34 44 22 25 22" fill="none" stroke="${GOLD}" stroke-width="6.6"/>
+  ${shine('M25 12.5 L15 20', 1.6)}`;
 
 // ------------------------------------------------------------------ drawings
 
@@ -764,6 +770,9 @@ const DRAWINGS: Record<ArtId, string> = {
     <path d="M10 30 V49 C10 52 12 54 15 54 H49 C52 54 54 52 54 49 V30" fill="none" stroke="#c4ceda" stroke-width="3.4"/>
     <path d="M32 5 L47 20 H37.5 V40 H26.5 V20 H17 Z" fill="url(#ag-green)"/>
     ${shine('M29.5 22 V37', 1.6)}`,
+
+  undo: `${shadow(32, 58, 18)}${UNDO_ARROW}`,
+  redo: `${shadow(32, 58, 18)}<g transform="matrix(-1 0 0 1 64 0)">${UNDO_ARROW}</g>`,
 
   // Development cards
   scout:`${shadow(32, 58, 18)}

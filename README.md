@@ -64,8 +64,9 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
 | Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). |
 | Dice | **Random**, or **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds. |
-| Gentle Storm | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
+| Nice Robber | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
 | Lucky doubles | Doubles make every producing tile pay out twice. |
+| 2 & 12 together | The 2 and the 12 share one tile, which pays out on either roll; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11. |
 | Time per turn | Off, or any number of seconds from 10 to 600 (type it, or pick a preset), in games against bots and online. When time runs out the game makes the plainest moves for you and ends your turn. Discards get their own shorter clock. Bots are never timed. |
 
 ### Map editor
@@ -75,9 +76,10 @@ Pick **Custom** and draw a map tile by tile. Start from a blank sea, the Classic
 - **Tiles:** the five resources, 🪙 Gold Vein, Dunes and sea.
 - **☁️ Cloud:** hides a land tile until someone builds or sails next to it (a cloud is never open sea). Choose what is under each cloud, or leave it on **Random**.
 - **🎲 Random area:** paint tiles as random, then use the steppers to say which tiles the area must hold (for example 2 iron and 1 gold). The rest of the area is the usual mix, rolled when the game starts.
-- **Numbers:** give a tile a number token from 2 to 12. Tiles without one get a random number.
+- **Numbers:** give a tile a number token from 2 to 12, or a 2·12 token that pays out on both. Tiles without one get a random number.
 - **Harbors:** click near the side of a coastal land tile that faces the sea and pick the harbor (3:1, a 2:1 for one resource, or Random). A map with no harbors gets them spread at random.
 - **🚩 Starting tiles:** mark where players may settle; with no marks they may start anywhere on land.
+- **Undo and redo:** the arrow buttons in the board's corner (or Ctrl+Z and Ctrl+Y) step back and forth through your changes. Closing with ✕ asks first if you have changes you haven't saved.
 
 On a phone, pinch or use + / − to zoom the editor; one finger paints and two fingers move the map.
 

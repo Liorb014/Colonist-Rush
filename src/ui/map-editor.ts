@@ -23,6 +23,7 @@ import { BoardCamera } from './camera';
 import { esc } from './html';
 import { errHtml, t, terrainName, tn } from './i18n';
 import { saveMap } from './map-library';
+import { UndoHistory } from './undo';
 
 type Tool = CustomTile | 'home' | 'number' | 'harbor' | 'erase';
 type HarborPick = HarborType | 'random' | 'remove';
@@ -190,7 +191,7 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
         <div class="editor-templates"><span class="muted">${t('Start from')}</span>${TEMPLATES.map(
           (tp) => `<button type="button" data-tpl="${tp.id}">${t(tp.label)}</button>`,
         ).join('')}</div>
-        <div class="editor-actions"><button type="button" data-ed="cancel">${t('Cancel')}</button><button type="button" class="primary" data-ed="save">${art('charts')} ${t('Save map')}</button></div>
+        <div class="editor-actions"><button type="button" class="primary" data-ed="save">${art('charts')} ${t('Save map')}</button><button type="button" class="ghost icon-btn ed-close" data-ed="cancel" title="${t('Close')}" aria-label="${t('Close')}">✕</button></div>
       </header>
       <div class="editor-body">
         <aside class="palette"></aside>
@@ -203,6 +204,10 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
             <button type="button" data-cam="in" aria-label="+">+</button>
             <button type="button" data-cam="out" aria-label="−">−</button>
             <button type="button" data-cam="reset" aria-label="⟲">⟲</button>
+          </div>
+          <div class="cam-controls ed-history">
+            <button type="button" data-ed="undo" title="${t('Undo')} (Ctrl+Z)" aria-label="${t('Undo')}" disabled>${art('undo')}</button>
+            <button type="button" data-ed="redo" title="${t('Redo')} (Ctrl+Y)" aria-label="${t('Redo')}" disabled>${art('redo')}</button>
           </div>
         </div>
         <aside class="tool-options"></aside>
@@ -217,6 +222,52 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
   const nameInput = overlay.querySelector<HTMLInputElement>('.editor-name')!;
   const palette = overlay.querySelector<HTMLElement>('.palette')!;
   const options = overlay.querySelector<HTMLElement>('.tool-options')!;
+
+  // Undo and redo: snapshots of the whole map, one step per stroke or click.
+  const steps = new UndoHistory();
+  const snap = () => JSON.stringify({ cells: [...cells.values()], harbors, pool });
+  const undoBtn = overlay.querySelector<HTMLButtonElement>('[data-ed="undo"]')!;
+  const redoBtn = overlay.querySelector<HTMLButtonElement>('[data-ed="redo"]')!;
+  const syncHistory = () => {
+    undoBtn.disabled = !steps.canUndo;
+    redoBtn.disabled = !steps.canRedo;
+  };
+  /** Ends a change that started at `before`: it becomes one step to undo. */
+  const record = (before: string) => {
+    steps.record(before, snap());
+    syncHistory();
+  };
+  /** Where the brush stroke in progress started, if one is. */
+  let strokeFrom: string | null = null;
+  const endStroke = () => {
+    if (strokeFrom === null) return;
+    record(strokeFrom);
+    strokeFrom = null;
+  };
+  const restore = (state: string | null) => {
+    if (state === null) return;
+    const s = JSON.parse(state) as { cells: CustomCell[]; harbors: CustomHarbor[]; pool: Partial<Record<Terrain, number>> };
+    load(s.cells, s.harbors, s.pool);
+    cellLayer.innerHTML = FRAME.map(([q, r]) => cellSvg(q, r)).join('');
+    sound.play('click');
+    refresh();
+  };
+  const undo = () => {
+    endStroke();
+    restore(steps.undo(snap()));
+  };
+  const redo = () => {
+    endStroke();
+    restore(steps.redo(snap()));
+  };
+
+  // Closing without saving asks first, if anything changed.
+  const startState = snap();
+  const startName = nameInput.value;
+  const leave = () => {
+    if ((snap() !== startState || nameInput.value !== startName) && !confirm(t('Leave the map editor? Your changes will be lost.'))) return;
+    close();
+  };
 
   const current = (): CustomMap => {
     const list = [...cells.values()];
@@ -295,6 +346,7 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     ].join(' · ');
     const problems = list.length ? customProblems(current(), players) : [];
     overlay.querySelector('.editor-problems')!.innerHTML = problems[0] ? errHtml(problems[0]) : '';
+    syncHistory();
   };
 
   const redrawCell = (q: number, r: number) => {
@@ -373,27 +425,48 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
       painting = false;
       return;
     }
-    if (tool === 'harbor') return placeHarbor(e);
+    const before = snap();
+    if (tool === 'harbor') {
+      placeHarbor(e);
+      return record(before);
+    }
     painting = tool !== 'number';
     if (tool === 'home') {
       const hit = cellAt(e.target);
       homeTo = !(hit && cells.get(hit.k)?.home);
     }
     paint(e.target);
+    // A whole stroke is one step to undo, recorded when the pointer lifts.
+    if (painting) strokeFrom = before;
+    else record(before);
   });
   svg.addEventListener('pointermove', (e) => painting && down.size < 2 && paint(document.elementFromPoint(e.clientX, e.clientY)));
-  const stop = () => (painting = false);
+  const stop = () => {
+    painting = false;
+    endStroke();
+  };
   window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', stop);
 
   const close = () => {
     window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
     window.removeEventListener('pointerup', lift);
     window.removeEventListener('pointercancel', lift);
     camera.destroy();
     window.removeEventListener('keydown', onKey);
     overlay.remove();
   };
-  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') return leave();
+    // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), by key position so every keyboard layout works.
+    // The name box keeps its own undo for typing.
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target as Element | null)?.closest?.('input, textarea')) return;
+    if (e.code === 'KeyZ' && !e.shiftKey) undo();
+    else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) redo();
+    else return;
+    e.preventDefault();
+  };
   window.addEventListener('keydown', onKey);
 
   overlay.addEventListener('click', (e) => {
@@ -428,20 +501,26 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     }
     const pl = el.closest<HTMLElement>('[data-pool]');
     if (pl) {
+      const before = snap();
       const [terrain, dir] = pl.dataset.pool!.split(':') as [Terrain, '+' | '-'];
       const next = Math.max(0, Math.min(99, (pool[terrain] ?? 0) + (dir === '+' ? 1 : -1)));
       if (next) pool[terrain] = next;
       else delete pool[terrain];
+      record(before);
       return refresh();
     }
     const tpl = el.closest<HTMLElement>('[data-tpl]');
     if (tpl) {
+      const before = snap();
       load(template(tpl.dataset.tpl as TemplateId));
       cellLayer.innerHTML = FRAME.map(([q, r]) => cellSvg(q, r)).join('');
+      record(before);
       return refresh();
     }
     const action = el.closest<HTMLElement>('[data-ed]')?.dataset.ed;
-    if (action === 'cancel') close();
+    if (action === 'cancel') leave();
+    else if (action === 'undo') undo();
+    else if (action === 'redo') redo();
     else if (action === 'save') {
       const map = cleanCustomMap(current());
       if (!map) {

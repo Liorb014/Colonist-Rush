@@ -1095,7 +1095,7 @@ export class GameView {
         const base = sea
           ? `<span>${tHtml('Steer the Storm: click a land tile to block it, or a sea tile to stir up the {icon} Maelstrom.', { icon: art('maelstrom') })}</span>`
           : t('Steer the Storm: click a land tile to block it.');
-        const gentle = g.rules.gentleStorm ? ` <small>${t('Gentle Storm: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>` : '';
+        const gentle = g.rules.gentleStorm ? ` <small>${t('Nice Robber: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>` : '';
         return base + gentle;
       }
       case 'steal':
@@ -1851,7 +1851,7 @@ export class GameView {
       t('{n} VP to win', { n: r.targetVp }),
       t('Discard limit: {n}', { n: r.discardLimit }),
       r.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
-      r.gentleStorm ? t('Gentle Storm') : '',
+      r.gentleStorm ? t('Nice Robber') : '',
       r.luckyDoubles ? t('Lucky doubles') : '',
       r.twoTwelve ? t('2 & 12 together') : '',
       r.bankCards ? t('Bank: {n} of each', { n: r.bankCards }) : '',
@@ -1877,7 +1877,7 @@ export class GameView {
         ${r.twoTwelve ? li(t('2 & 12 together:'), t('one tile carries both the 2 and the 12 and pays out when either is rolled; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11.')) : ''}
         ${li(t('A 7 brings the Storm:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Storm statue to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
         ${sea ? li(`${art('maelstrom')} ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
-        ${r.gentleStorm ? li(t('Gentle Storm:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
+        ${r.gentleStorm ? li(t('Nice Robber:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
         ${gold ? li(`${art('gold')} ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}

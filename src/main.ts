@@ -30,8 +30,8 @@ function clearScreen(): void {
   view = null;
 }
 
-/** The corner buttons on every start screen: language and settings. */
-const cornerHtml = () => {
+/** The corner buttons on every start screen: language and settings, and a ✕ doing `closeAct` on screens that can be left. */
+const cornerHtml = (closeAct?: string) => {
   const l = prefs().lang;
   return `<div class="corner">
     <div class="lang-switch" role="group" aria-label="${t('Language')}">
@@ -39,6 +39,7 @@ const cornerHtml = () => {
       <button type="button" data-lang="he" class="${l === 'he' ? 'sel' : ''}">עב</button>
     </div>
     <button type="button" class="icon-btn" data-act="settings" title="${t('Settings')}" aria-label="${t('Settings')}">${art('gear')}</button>
+    ${closeAct ? `<button type="button" class="icon-btn close-btn" data-act="${closeAct}" title="${t('Close')}" aria-label="${t('Close')}">✕</button>` : ''}
   </div>`;
 };
 
@@ -181,7 +182,7 @@ function showOffline(): void {
     const p = prefs();
     app.innerHTML = `
       <div class="start">
-        ${cornerHtml()}
+        ${cornerHtml('back')}
         <div class="start-card wide">
           <div class="start-logo small">COLONIST <span>RUSH</span></div>
           <p class="tagline">${art('bot')} ${t('Offline game against bots. Nothing leaves this browser.')}</p>

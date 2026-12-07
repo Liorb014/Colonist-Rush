@@ -58,7 +58,7 @@ export { describeRes };
 
 export const LONGEST_ROAD_MIN = 5;
 export const WARDEN_MIN = 3;
-/** Players with this many public VP or fewer are sheltered from a Gentle Storm. */
+/** Under the Nice Robber rule, players with this many public VP or fewer are left alone by the Storm. */
 export const GENTLE_STORM_VP = 2;
 /** How many recent log entries a snapshot carries. */
 const LOG_SYNC = 120;
@@ -936,7 +936,7 @@ export class Game {
     return this.board.vertices.filter((v, id) => v.harbor && this.buildings[id]?.owner === pid).length;
   }
 
-  /** Under a Gentle Storm, players with few points are left alone. */
+  /** Under the Nice Robber rule, players with few points are left alone. */
   private sheltered(pid: number): boolean {
     return this.rules.gentleStorm && pid !== this.current && this.publicVp(pid) <= GENTLE_STORM_VP;
   }

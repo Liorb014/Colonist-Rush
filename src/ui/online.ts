@@ -405,6 +405,7 @@ class LobbyView {
     this.screen.innerHTML = `
       <div class="start">
         <div class="start-card wide lobby-card">
+          <button type="button" class="ghost icon-btn card-close" data-action="leave" title="${t('Leave room')}" aria-label="${t('Leave room')}">✕</button>
           <div class="start-logo small">COLONIST <span>RUSH</span></div>
           ${this.connected ? '' : `<div class="net-banner">${t('Connection lost. Reconnecting…')}</div>`}
           <div class="start-cols"><div class="start-col">

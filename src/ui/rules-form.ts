@@ -86,7 +86,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       t('{n} VP to win', { n: o.targetVp }),
       t('Discard limit: {n}', { n: o.discardLimit }),
       o.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
-      o.gentleStorm ? t('Gentle Storm') : '',
+      o.gentleStorm ? t('Nice Robber') : '',
       o.luckyDoubles ? t('Lucky doubles') : '',
       o.twoTwelve ? t('2 & 12 together') : '',
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
@@ -174,7 +174,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ], o.dice)}</div>
       ${timer}
       ${amountsHtml(o, v.players)}
-      ${toggle('gentleStorm', t('Gentle Storm'), t('spares players with 2 VP or less'))}
+      ${toggle('gentleStorm', t('Nice Robber'), t('spares players with 2 VP or less'))}
       ${toggle('luckyDoubles', t('Lucky doubles'), t('doubles pay out twice'))}
       ${toggle('twoTwelve', t('2 & 12 together'), t('one tile pays out on both; no 2 or 12 alone'))}
     </div>`;
