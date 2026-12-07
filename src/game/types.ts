@@ -44,7 +44,7 @@ export interface Hex {
   kind: HexKind;
   /** Land only: null for sea, and for fog until it is explored. */
   terrain: Terrain | null;
-  number: number | null;
+  number: NumberToken | null;
   /** Setup outposts go on home tiles. */
   home: boolean;
   vertices: number[];
@@ -102,7 +102,7 @@ export interface Board {
 export interface FogReveal {
   hex: number;
   terrain: Terrain | null;
-  number: number | null;
+  number: NumberToken | null;
 }
 
 // ------------------------------------------------------------------ rules
@@ -127,6 +127,14 @@ export type CustomTile = (typeof CUSTOM_TILES)[number];
 /** Number tokens a tile can carry. */
 export const TOKEN_NUMBERS = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12] as const;
 
+/**
+ * One token for both the 2 and the 12, paying out on either roll. The 2-and-12
+ * rule deals it in place of the two; the map editor can also place it by hand.
+ */
+export const TWO_TWELVE = '2-12';
+/** What a tile's number token says: a dice total, or 2 and 12 together. */
+export type NumberToken = number | typeof TWO_TWELVE;
+
 export interface CustomCell {
   q: number;
   r: number;
@@ -135,8 +143,8 @@ export interface CustomCell {
   home?: boolean;
   /** Fog only: the land under the cloud. Left out, it is picked at random. */
   under?: Terrain;
-  /** A fixed number token. Left out, the game places one. */
-  num?: number;
+  /** A fixed number token (2·12 included). Left out, the game places one. */
+  num?: NumberToken;
 }
 
 /** A harbor drawn on one side of a land tile (sides 0–5 run clockwise from the east). */
@@ -179,7 +187,7 @@ export function cleanCustomMap(input: unknown): CustomMap | null {
     const land = t !== 'sea' && t !== 'fog';
     if (x.home === true && land) cell.home = true;
     if (t === 'fog' && (TERRAINS as readonly unknown[]).includes(x.under)) cell.under = x.under as Terrain;
-    if ((TOKEN_NUMBERS as readonly unknown[]).includes(x.num) && t !== 'sea' && t !== 'wasteland') cell.num = x.num as number;
+    if (((TOKEN_NUMBERS as readonly unknown[]).includes(x.num) || x.num === TWO_TWELVE) && t !== 'sea' && t !== 'wasteland') cell.num = x.num as NumberToken;
     cells.push(cell);
   }
   const out: CustomMap = { name: '', cells };
@@ -235,6 +243,11 @@ export interface GameRules {
   /** Doubles make every producing tile pay out twice. */
   luckyDoubles: boolean;
   /**
+   * The 2 and the 12 share one tile, which pays out on either roll; no tile has
+   * a 2 or a 12 alone. The tile that frees up gets a random number from 3 to 11.
+   */
+  twoTwelve: boolean;
+  /**
    * Everyone may build, buy, trade and play development cards at any time;
    * the dice roll by themselves, so a turn is just the Storm and the deals.
    */
@@ -263,6 +276,7 @@ export const DEFAULT_RULES: GameRules = {
   gentleStorm: false,
   dice: 'random',
   luckyDoubles: true,
+  twoTwelve: false,
   rushMode: false,
   raiders: false,
   bankCards: 0,
@@ -285,6 +299,7 @@ export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES):
     dice: oneOf(o.dice, ['random', 'balanced'] as const) ? o.dice : fallback.dice,
     // Saves from before the rename call it rushRolls.
     luckyDoubles: typeof (o.luckyDoubles ?? o.rushRolls) === 'boolean' ? ((o.luckyDoubles ?? o.rushRolls) as boolean) : fallback.luckyDoubles,
+    twoTwelve: typeof o.twoTwelve === 'boolean' ? o.twoTwelve : fallback.twoTwelve,
     rushMode: typeof o.rushMode === 'boolean' ? o.rushMode : fallback.rushMode,
     raiders: typeof o.raiders === 'boolean' ? o.raiders : fallback.raiders,
     bankCards: o.bankCards === 0 || intIn(o.bankCards, BANK_RANGE.min, BANK_RANGE.max) ? (o.bankCards as number) : fallback.bankCards,

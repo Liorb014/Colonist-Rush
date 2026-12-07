@@ -1,4 +1,4 @@
-import { PIPS } from './board';
+import { tokenPips } from './board';
 import { Game, WARDEN_MIN, resCount } from './game';
 import { COSTS, GOODS, HALL, HALLS, HALL_CARD_INFO, HALL_INFO, RESOURCES, emptyRes, type BuildKind, type Good, type HallCard, type Resource, type ResourceMap } from './types';
 
@@ -25,8 +25,8 @@ function vertexYield(game: Game, v: number, ignoreStorm = false, withGold = true
     const h = game.board.hexes[hid];
     if (!h.terrain || h.terrain === 'wasteland' || h.number === null) continue;
     if (!ignoreStorm && hid === game.storm) continue;
-    if (h.terrain !== 'gold') out[h.terrain] += PIPS[h.number];
-    else if (withGold) for (const r of RESOURCES) out[r] += PIPS[h.number] / RESOURCES.length;
+    if (h.terrain !== 'gold') out[h.terrain] += tokenPips(h.number);
+    else if (withGold) for (const r of RESOURCES) out[r] += tokenPips(h.number) / RESOURCES.length;
   }
   return out;
 }
@@ -35,7 +35,7 @@ function vertexYield(game: Game, v: number, ignoreStorm = false, withGold = true
 function goldPips(game: Game, v: number): number {
   return game.board.vertices[v].hexes.reduce((s, hid) => {
     const h = game.board.hexes[hid];
-    return s + (h.terrain === 'gold' && h.number !== null ? PIPS[h.number] : 0);
+    return s + (h.terrain === 'gold' && h.number !== null ? tokenPips(h.number) : 0);
   }, 0);
 }
 
@@ -314,7 +314,7 @@ function chooseStormHex(game: Game, pid: number): number {
     for (const v of h.vertices) {
       const b = game.buildings[v];
       if (!b) continue;
-      const w = PIPS[h.number] * (b.type === 'stronghold' ? 2 : 1);
+      const w = tokenPips(h.number) * (b.type === 'stronghold' ? 2 : 1);
       if (b.owner === pid) score -= w * 3;
       else score += w * (1 + game.publicVp(b.owner) / 5) + (resCount(game.players[b.owner].hand) > 0 ? 1 : 0);
     }

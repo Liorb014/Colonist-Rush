@@ -1,4 +1,4 @@
-import { PIPS, SIDE_DIRS, hexCorner, hexToPixel } from '../game/board';
+import { PIPS, SIDE_DIRS, hexCorner, hexToPixel, tokenLabel, tokenPips } from '../game/board';
 import { customProblems, isLandTile, mapSpec, poolList } from '../game/maps';
 import { makeRng } from '../game/rng';
 import {
@@ -7,12 +7,14 @@ import {
   TERRAINS,
   TERRAIN_INFO,
   TOKEN_NUMBERS,
+  TWO_TWELVE,
   cleanCustomMap,
   type CustomCell,
   type CustomHarbor,
   type CustomMap,
   type CustomTile,
   type HarborType,
+  type NumberToken,
   type Terrain,
 } from '../game/types';
 import { art, type ArtId } from './art';
@@ -118,7 +120,8 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
   load(initial?.cells ?? template('sea'), initial?.harbors, initial?.pool);
   let tool: Tool = 'timber';
   let under: Terrain | 'random' = 'random';
-  let num = 8;
+  /** The token the Number tool places; 0 takes tokens off. */
+  let num: NumberToken | 0 = 8;
   let harborPick: HarborPick = 'any';
   let painting = false;
   let homeTo = true;
@@ -145,8 +148,8 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     if (hasNum) {
       const hot = c.num === 6 || c.num === 8;
       parts.push(`<circle cx="${f(x)}" cy="${f(y + 0.22)}" r="0.34" class="ed-token" />`);
-      parts.push(`<text x="${f(x)}" y="${f(y + 0.25)}" font-size="0.34" class="ed-num ${hot ? 'hot' : ''}">${c.num}</text>`);
-      parts.push(`<text x="${f(x)}" y="${f(y + 0.45)}" font-size="0.14" class="ed-pips ${hot ? 'hot' : ''}">${'•'.repeat(PIPS[c.num!])}</text>`);
+      parts.push(`<text x="${f(x)}" y="${f(y + 0.25)}" font-size="${c.num === TWO_TWELVE ? 0.22 : 0.34}" class="ed-num ${hot ? 'hot' : ''}">${tokenLabel(c.num!)}</text>`);
+      parts.push(`<text x="${f(x)}" y="${f(y + 0.45)}" font-size="0.14" class="ed-pips ${hot ? 'hot' : ''}">${'•'.repeat(tokenPips(c.num!))}</text>`);
     }
     if (c.home && isLandTile(c.t)) parts.push(artAt('flag', x + 0.45, y - 0.5, 0.48));
     return `<g class="ed-cell ${c.t}" data-cell="${q},${r}">${parts.join('')}</g>`;
@@ -251,6 +254,7 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     } else if (tool === 'number') {
       html = `<h4>${art('number')} ${t('Number token')}</h4><p class="muted">${t('Click tiles to give them this number. Tiles without one get a random number.')}</p>
         <div class="opt-grid">${TOKEN_NUMBERS.map((n) => `<button type="button" class="opt num ${num === n ? 'sel' : ''} ${n === 6 || n === 8 ? 'hot' : ''}" data-num="${n}">${n}<small>${'•'.repeat(PIPS[n])}</small></button>`).join('')}
+        <button type="button" class="opt num twin ${num === TWO_TWELVE ? 'sel' : ''}" data-num="${TWO_TWELVE}" title="${t('2 and 12 on one tile: it pays out when either is rolled')}">${tokenLabel(TWO_TWELVE)}<small>${'•'.repeat(tokenPips(TWO_TWELVE))}</small></button>
         <button type="button" class="opt num ${num === 0 ? 'sel' : ''}" data-num="0" title="${t('Remove')}">✕</button></div>`;
     } else if (tool === 'harbor') {
       const pick = (v: HarborPick, label: string) => `<button type="button" class="opt ${harborPick === v ? 'sel' : ''}" data-harbor="${v}">${label}</button>`;
@@ -414,7 +418,7 @@ export function openMapEditor(initial: CustomMap | null, players: number, onSave
     }
     const n = el.closest<HTMLElement>('[data-num]');
     if (n) {
-      num = Number(n.dataset.num);
+      num = n.dataset.num === TWO_TWELVE ? TWO_TWELVE : Number(n.dataset.num);
       return refresh();
     }
     const hb = el.closest<HTMLElement>('[data-harbor]');

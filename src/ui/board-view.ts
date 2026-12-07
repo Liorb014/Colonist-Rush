@@ -1,6 +1,6 @@
-import { PIPS, hexCorner } from '../game/board';
+import { hexCorner, paysOn, tokenLabel, tokenPips } from '../game/board';
 import type { Game } from '../game/game';
-import { RESOURCE_INFO, TERRAIN_INFO, type Harbor, type Hex, type Resource, type Terrain } from '../game/types';
+import { RESOURCE_INFO, TERRAIN_INFO, TWO_TWELVE, type Harbor, type Hex, type NumberToken, type Resource, type Terrain } from '../game/types';
 
 export type Highlight =
   | { kind: 'none' }
@@ -112,12 +112,12 @@ class Painter {
       <g class="fog-puffs">${puffs}</g><text x="${f(m.x)}" y="${f(m.y + 0.02)}" class="fog-mark">?</text></g>`;
   }
 
-  token(m: Pt, n: number, hit: boolean): string {
+  token(m: Pt, n: NumberToken, hit: boolean): string {
     const tilt = this.look.tilt;
     const y = m.y + 0.16 * tilt;
     const r = 0.3;
     const hot = n === 6 || n === 8;
-    const pips = PIPS[n];
+    const pips = tokenPips(n);
     const dots = Array.from({ length: pips }, (_, i) => {
       const px = m.x + (i - (pips - 1) / 2) * 0.07;
       return `<circle cx="${f(px)}" cy="${f(y + 0.17 * tilt)}" r="0.024" class="pip${hot ? ' hot' : ''}" />`;
@@ -126,7 +126,7 @@ class Painter {
       <ellipse cx="${f(m.x + 0.03)}" cy="${f(y + 0.06)}" rx="${r + 0.02}" ry="${f((r + 0.02) * tilt)}" class="token-shadow" />
       <ellipse cx="${f(m.x)}" cy="${f(y + 0.035)}" rx="${r}" ry="${f(r * tilt)}" class="token-edge" />
       <ellipse cx="${f(m.x)}" cy="${f(y)}" rx="${r}" ry="${f(r * tilt)}" class="token" />
-      <text x="${f(m.x)}" y="${f(y - 0.03 * tilt)}" class="token-num${hot ? ' hot' : ''}">${n}</text>${dots}</g>`;
+      <text x="${f(m.x)}" y="${f(y - 0.03 * tilt)}" class="token-num${hot ? ' hot' : ''}${n === TWO_TWELVE ? ' twin' : ''}">${tokenLabel(n)}</text>${dots}</g>`;
   }
 
   // ----------------------------------------------------------- harbors
@@ -497,7 +497,7 @@ export function renderBoard(game: Game, hl: Highlight, look: BoardLook = LOOK_3D
   for (const h of [...hexes].sort((a, b) => a.y - b.y || a.x - b.x)) {
     if (h.kind === 'fog') out.push(pt.fog(h));
     else if (h.kind === 'land' && h.terrain) {
-      const hit = rolled !== null && rolled !== 7 && h.number === rolled && h.id !== game.storm;
+      const hit = rolled !== null && rolled !== 7 && paysOn(h.number, rolled) && h.id !== game.storm;
       out.push(pt.tile(h, hit, h.id === game.storm));
     }
   }

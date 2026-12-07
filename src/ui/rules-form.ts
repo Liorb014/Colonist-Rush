@@ -88,6 +88,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
       o.gentleStorm ? t('Gentle Storm') : '',
       o.luckyDoubles ? t('Lucky doubles') : '',
+      o.twoTwelve ? t('2 & 12 together') : '',
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
       o.devDeck ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
       v.timer && o.turnTimer ? `${art('timer')} ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
@@ -132,7 +133,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
     <div class="field slider"><span>${label} <output data-out="${key}">${o[key]}</output></span>
       <input type="range" min="${range.min}" max="${range.max}" value="${o[key]}" data-rule="${key}" aria-label="${label}" />
       ${note ? `<small class="muted">${note}</small>` : ''}</div>`;
-  const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'rushMode' | 'raiders', label: string, note: string) => `
+  const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'twoTwelve' | 'rushMode' | 'raiders', label: string, note: string) => `
     <label class="toggle ${o[key] ? 'on' : ''}"><input type="checkbox" data-rule="${key}" ${o[key] ? 'checked' : ''} /> <span><span>${label}</span> <small>${note}</small></span></label>`;
   const seg = (key: string, items: Array<[string | number, string, string?]>, current: string | number) =>
     `<div class="seg">${items
@@ -175,6 +176,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ${amountsHtml(o, v.players)}
       ${toggle('gentleStorm', t('Gentle Storm'), t('spares players with 2 VP or less'))}
       ${toggle('luckyDoubles', t('Lucky doubles'), t('doubles pay out twice'))}
+      ${toggle('twoTwelve', t('2 & 12 together'), t('one tile pays out on both; no 2 or 12 alone'))}
     </div>`;
 }
 

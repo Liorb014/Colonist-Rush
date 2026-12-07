@@ -34,6 +34,7 @@ describe('rules', () => {
       gentleStorm: false,
       dice: 'random',
       luckyDoubles: false,
+      twoTwelve: false,
       rushMode: false,
       raiders: false,
       bankCards: 0,
@@ -55,6 +56,9 @@ describe('rules', () => {
     expect(cleanRoomOptions({ turnTimer: 601 }).turnTimer).toBe(0);
     expect(cleanRoomOptions({ turnTimer: 42.5 }).turnTimer).toBe(0);
     expect(cleanRules({ raiders: true }).raiders).toBe(true);
+    expect(cleanRules({ twoTwelve: true }).twoTwelve).toBe(true);
+    expect(cleanRules({ twoTwelve: 'yes' }).twoTwelve).toBe(false);
+    expect(cleanRoomOptions({ twoTwelve: true }).twoTwelve).toBe(true);
   });
 
   it('gives longer games more pieces and a bigger bank', () => {

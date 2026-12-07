@@ -200,6 +200,11 @@ export const HE: Record<string, string> = {
   "Longest route (roads and ships)": "המסלול הארוך ביותר (דרכים וספינות)",
   "Lucky doubles": "דאבל מזל",
   "Lucky doubles:": "דאבל מזל:",
+  "2 & 12 together": "2 ו־12 יחד",
+  "2 & 12 together:": "2 ו־12 יחד:",
+  "one tile pays out on both; no 2 or 12 alone": "משבצת אחת מניבה ב־2 וב־12; אין 2 או 12 לבד",
+  "one tile carries both the 2 and the 12 and pays out when either is rolled; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11.": "משבצת אחת נושאת את ה־2 ואת ה־12 ומניבה כשיוצא אחד מהם; אין משבצת עם 2 או 12 לבד. המשבצת שמתפנה מקבלת מספר אקראי בין 3 ל־11.",
+  "2 and 12 on one tile: it pays out when either is rolled": "2 ו־12 על משבצת אחת: היא מניבה כשיוצא אחד מהם",
   "Map": "מפה",
   "Map editor": "עורך המפות",
   "Map name": "שם המפה",
@@ -610,7 +615,7 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
   pickAuto: (p) => `${name(p)}: +${bundle(p, 'res')}.`,
   discard: (p) => `${name(p)}: ${bundle(p, 'res')} אבדו בסערה.`,
   maelstrom: (p) => `${name(p)}: המערבולת מתעוררת בים.`,
-  stormTo: (p) => `${name(p)}: הסערה עוברת ל${p.num ? `־${num(p, 'num')}` : p.dunes ? 'דיונות' : 'משבצת שקטה'}.`,
+  stormTo: (p) => `${name(p)}: הסערה עוברת ל${p.num ? `־${p.num}` : p.dunes ? 'דיונות' : 'משבצת שקטה'}.`,
   steal: (p) =>
     p.res
       ? `${name(p)}: ${icon(p.res)} ${heRes(p.res as Resource)} גנוב מ־${name(p, 'victim')}.`

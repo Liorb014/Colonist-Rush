@@ -68,7 +68,7 @@ describe('goods', () => {
       game.buildings[hex.vertices[3]] = { owner: 1, type: 'outpost' };
       const hand0 = game.players[0].hand[res];
       const hand1 = game.players[1].hand[res];
-      produce(game, hex.number!);
+      produce(game, hex.number as number);
       expect(game.players[0].hand[res]).toBe(hand0 + 1);
       expect(game.players[0].goods[good]).toBe(1);
       expect(game.stats[0].goods).toBe(1);
@@ -85,7 +85,7 @@ describe('goods', () => {
     const hex = lonelyTile(game, 'clay');
     game.buildings[hex.vertices[0]] = { owner: 0, type: 'stronghold' };
     const before = game.players[0].hand.clay;
-    produce(game, hex.number!);
+    produce(game, hex.number as number);
     expect(game.players[0].hand.clay).toBe(before + 2);
     expect(game.players[0].goods).toEqual(emptyGoods());
   });
@@ -95,7 +95,7 @@ describe('goods', () => {
     const hex = lonelyTile(game, 'iron');
     game.buildings[hex.vertices[0]] = { owner: 0, type: 'stronghold' };
     const before = game.players[0].hand.iron;
-    produce(game, hex.number!);
+    produce(game, hex.number as number);
     expect(game.players[0].hand.iron).toBe(before + 2);
     expect(game.players[0].goods).toEqual(emptyGoods());
   });

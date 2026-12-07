@@ -1,4 +1,4 @@
-import type { Board, Edge, HarborType, Hex, HexKind, Harbor, MapId, MapSize, SeaCell, Terrain, Vertex } from './types';
+import { TWO_TWELVE, type Board, type Edge, type HarborType, type Hex, type HexKind, type Harbor, type MapId, type MapSize, type NumberToken, type SeaCell, type Terrain, type Vertex } from './types';
 import { type Rng, shuffle } from './rng';
 
 const SQRT3 = Math.sqrt(3);
@@ -14,6 +14,15 @@ export const HEX_DIRS: ReadonlyArray<readonly [number, number]> = [
 
 /** Dots under each number token: how many of the 36 dice outcomes hit it. */
 export const PIPS: Record<number, number> = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
+
+/** Whether a number token pays out on this dice total. */
+export const paysOn = (token: NumberToken | null, sum: number): boolean => (token === TWO_TWELVE ? sum === 2 || sum === 12 : token === sum);
+
+/** Dice outcomes (of 36) on which a number token pays out. */
+export const tokenPips = (token: NumberToken): number => (token === TWO_TWELVE ? PIPS[2] + PIPS[12] : PIPS[token]);
+
+/** A number token as players read it. */
+export const tokenLabel = (token: NumberToken): string => (token === TWO_TWELVE ? '2·12' : String(token));
 
 export function hexToPixel(q: number, r: number): { x: number; y: number } {
   return { x: SQRT3 * (q + r / 2), y: 1.5 * r };
@@ -41,7 +50,7 @@ export const cellKey = (q: number, r: number) => `${q},${r}`;
 /** What a cloud-covered tile really is: land with a terrain and number, or open sea (terrain null). */
 export interface FogTile {
   terrain: Terrain | null;
-  number: number | null;
+  number: NumberToken | null;
 }
 
 export interface CellSpec {
@@ -54,7 +63,7 @@ export interface CellSpec {
   /** Fog only: the terrain underneath, or null for open sea. */
   hidden?: Terrain | null;
   /** A number token chosen in advance (land or fog). */
-  number?: number | null;
+  number?: NumberToken | null;
 }
 
 /** A harbor on side `side` of the land tile at (q, r). */
@@ -110,6 +119,25 @@ export function numberTokens(n: number): number[] {
   return [...out, ...NUMBERS_BY_VALUE.slice(0, n - out.length)];
 }
 
+/** Numbers a tile freed by the 2-and-12 rule may get, each as likely. */
+const FREED_NUMBERS = [3, 4, 5, 6, 8, 9, 10, 11];
+const freedNumber = (rng: Rng) => FREED_NUMBERS[Math.floor(rng() * FREED_NUMBERS.length)];
+
+/**
+ * `n` tokens to deal. With the 2-and-12 rule each 2 shares one 2·12 token with a
+ * 12 (a lone one takes the token alone), and every tile that frees up gets a
+ * random number from 3 to 11.
+ */
+function dealTokens(n: number, twoTwelve: boolean, rng: Rng): NumberToken[] {
+  const tokens = numberTokens(n);
+  if (!twoTwelve) return tokens;
+  const count = (v: number) => tokens.filter((t) => t === v).length;
+  const out: NumberToken[] = tokens.filter((t) => t !== 2 && t !== 12);
+  for (let k = Math.max(count(2), count(12)); k > 0; k--) out.push(TWO_TWELVE);
+  while (out.length < n) out.push(freedNumber(rng));
+  return out;
+}
+
 export function harborTypes(size: MapSize): HarborType[] {
   const specific: HarborType[] = ['timber', 'clay', 'fiber', 'grain', 'iron'];
   if (size === 'standard') return [...Array<HarborType>(4).fill('any'), ...specific];
@@ -158,21 +186,36 @@ export function growBlob(start: readonly [number, number], count: number, allowe
  * Puts a number on every producing tile (fog included), keeping 6s and 8s
  * apart, off gold, and avoiding equal numbers side by side.
  */
-function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
+function placeNumbers(cells: CellSpec[], rng: Rng, twoTwelve: boolean): (NumberToken | null)[] {
   const terrainOf = (c: CellSpec) => (c.kind === 'fog' ? c.hidden ?? null : c.terrain);
   const producing = cells.flatMap((c, i) => (terrainOf(c) && terrainOf(c) !== 'wasteland' ? [i] : []));
-  const fixed = new Map(producing.flatMap((i) => (cells[i].number ? [[i, cells[i].number!] as const] : [])));
+  const fixed = new Map<number, NumberToken>(producing.flatMap((i) => (cells[i].number ? [[i, cells[i].number!] as const] : [])));
+  // Hand-placed numbers follow the 2-and-12 rule too: a 2 and a 12 move onto one
+  // tile, and the tile they leave is dealt a random number like any freed tile.
+  let freed = 0;
+  if (twoTwelve) {
+    const twos = [...fixed].flatMap(([i, t]) => (t === 2 ? [i] : []));
+    const twelves = [...fixed].flatMap(([i, t]) => (t === 12 ? [i] : []));
+    for (let k = 0; k < Math.max(twos.length, twelves.length); k++) {
+      fixed.set(twos[k] ?? twelves[k], TWO_TWELVE);
+      if (k < twos.length && k < twelves.length) {
+        fixed.delete(twelves[k]);
+        freed++;
+      }
+    }
+  }
   const at = new Map(cells.map((c, i) => [cellKey(c.q, c.r), i]));
   const near = cells.map((c) => HEX_DIRS.flatMap(([dq, dr]) => at.get(cellKey(c.q + dq, c.r + dr)) ?? []));
   const open = producing.filter((i) => !fixed.has(i));
-  const tokens = numberTokens(open.length);
-  const isHot = (n: number | null) => n === 6 || n === 8;
+  const tokens = dealTokens(open.length - freed, twoTwelve, rng);
+  for (let k = 0; k < freed; k++) tokens.push(freedNumber(rng));
+  const isHot = (n: NumberToken | null) => n === 6 || n === 8;
   const isGold = (i: number) => terrainOf(cells[i]) === 'gold';
 
-  let best: (number | null)[] = cells.map(() => null);
+  let best: (NumberToken | null)[] = cells.map(() => null);
   let bestBad = Infinity;
   for (let attempt = 0; attempt < 400 && bestBad > 0; attempt++) {
-    const nums: (number | null)[] = cells.map((_, i) => fixed.get(i) ?? null);
+    const nums: (NumberToken | null)[] = cells.map((_, i) => fixed.get(i) ?? null);
     const order = shuffle([...open], rng);
     const free = new Set(order);
     // Hot numbers first, each on a non-gold tile with no hot neighbour if one is left.
@@ -202,9 +245,15 @@ function placeNumbers(cells: CellSpec[], rng: Rng): (number | null)[] {
   return best;
 }
 
+/** Rules that change how a board's numbers are dealt. */
+export interface DealOptions {
+  /** Put the 2 and the 12 together on one tile (see GameRules.twoTwelve). */
+  twoTwelve?: boolean;
+}
+
 /** Turns a list of cells into a playable board: numbers, corners, edges, harbors. */
-export function assembleBoard(spec: BoardSpec, rng: Rng): MapBuild {
-  const numbers = placeNumbers(spec.cells, rng);
+export function assembleBoard(spec: BoardSpec, rng: Rng, deal: DealOptions = {}): MapBuild {
+  const numbers = placeNumbers(spec.cells, rng, deal.twoTwelve ?? false);
   const hexes: Hex[] = spec.cells.map((c, id) => ({
     id,
     q: c.q,

@@ -1420,6 +1420,10 @@ svg.board {
   font-weight: 900;
   fill: #2a2112;
 }
+/* 2 and 12 share one token: two numbers in the space of one. */
+.token-num.twin {
+  font-size: 0.19px;
+}
 .token-num.hot,
 .pip.hot {
   fill: #c62828;

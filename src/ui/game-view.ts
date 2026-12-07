@@ -1853,6 +1853,7 @@ export class GameView {
       r.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
       r.gentleStorm ? t('Gentle Storm') : '',
       r.luckyDoubles ? t('Lucky doubles') : '',
+      r.twoTwelve ? t('2 & 12 together') : '',
       r.bankCards ? t('Bank: {n} of each', { n: r.bankCards }) : '',
       r.devDeck ? t('{n} development cards', { n: CARD_TYPES.reduce((n, c) => n + r.devDeck![c], 0) }) : '',
       timer ? `${art('timer')} ${t('Timed turns')}` : '',
@@ -1873,6 +1874,7 @@ export class GameView {
         }
         ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching settlement (1) and city (2).'))}
         ${r.luckyDoubles ? li(t('Lucky doubles:'), t('roll doubles and every producing tile pays out twice.')) : ''}
+        ${r.twoTwelve ? li(t('2 & 12 together:'), t('one tile carries both the 2 and the 12 and pays out when either is rolled; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11.')) : ''}
         ${li(t('A 7 brings the Storm:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Storm statue to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
         ${sea ? li(`${art('maelstrom')} ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
         ${r.gentleStorm ? li(t('Gentle Storm:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}

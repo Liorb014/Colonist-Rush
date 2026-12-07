@@ -1,4 +1,4 @@
-import { assembleBoard, type FogTile } from './board';
+import { assembleBoard, paysOn, tokenLabel, type FogTile } from './board';
 import { describeRes, logTextEn } from './log-text';
 import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
 import { makeRng, randInt, shuffle, type Rng } from './rng';
@@ -308,9 +308,9 @@ export class Game {
       if (this.rules.map === 'custom') {
         const problems = customProblems(this.rules.customMap, n);
         check(problems.length === 0, problems[0]);
-        built = assembleBoard(customSpec(this.rules.customMap!, this.rng), this.rng);
+        built = assembleBoard(customSpec(this.rules.customMap!, this.rng), this.rng, { twoTwelve: this.rules.twoTwelve });
       } else {
-        built = buildMap(this.rules.map, effectiveSize(this.rules.size, n), this.rng);
+        built = buildMap(this.rules.map, effectiveSize(this.rules.size, n), this.rng, { twoTwelve: this.rules.twoTwelve });
       }
       this.board = built.board;
       this.fogHidden = built.fog;
@@ -1144,7 +1144,7 @@ export class Game {
     const gold = this.players.map(() => 0);
     for (const h of this.board.hexes) {
       const t = h.terrain;
-      if (h.number !== sum || h.id === this.storm || !t || t === 'wasteland') continue;
+      if (!paysOn(h.number, sum) || h.id === this.storm || !t || t === 'wasteland') continue;
       for (const v of h.vertices) {
         const b = this.buildings[v];
         if (!b) continue;
@@ -1391,7 +1391,7 @@ export class Game {
       check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Storm spares players with 2 VP or less' : 'The Storm must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
-      this.addLog('storm', 'stormTo', { name: this.currentPlayer.name, num: h.number ?? 0, dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.current);
+      this.addLog('storm', 'stormTo', { name: this.currentPlayer.name, num: h.number === null ? 0 : tokenLabel(h.number), dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.current);
     }
     this.chasing = false;
     const targets = this.stealTargets();

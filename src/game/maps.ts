@@ -1,4 +1,4 @@
-import { HEX_DIRS, assembleBoard, axialDist, cellKey, growBlob, harborTypes, terrainMix, type BoardSpec, type CellSpec, type FixedHarbor, type MapBuild } from './board';
+import { HEX_DIRS, assembleBoard, axialDist, cellKey, growBlob, harborTypes, terrainMix, type BoardSpec, type CellSpec, type DealOptions, type FixedHarbor, type MapBuild } from './board';
 import { shuffle, type Rng } from './rng';
 import { TERRAINS, type CustomMap, type CustomTile, type HarborType, type MapId, type MapSize, type Terrain } from './types';
 
@@ -48,8 +48,8 @@ export function mapSpec(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng):
   return make(size, rng);
 }
 
-export function buildMap(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng): MapBuild {
-  return assembleBoard(mapSpec(map, size, rng), rng);
+export function buildMap(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng, deal: DealOptions = {}): MapBuild {
+  return assembleBoard(mapSpec(map, size, rng), rng, deal);
 }
 
 const wastes = (n: number) => Array<Terrain>(n).fill('wasteland');

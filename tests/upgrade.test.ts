@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SIDE_DIRS, cellKey, type FogTile } from '../src/game/board';
+import { SIDE_DIRS, cellKey, paysOn, tokenLabel, tokenPips, type FogTile } from '../src/game/board';
 import { botStep, forceMove } from '../src/game/ai';
 import { Game, GameError, bankSize, deckCounts, resCount } from '../src/game/game';
 import { LOG_EN } from '../src/game/log-text';
@@ -9,13 +9,16 @@ import {
   BANK_RANGE,
   DECK_MAX,
   DEFAULT_RULES,
+  MAP_IDS,
   RAID,
   RESOURCES,
+  TWO_TWELVE,
   cleanCustomMap,
   cleanRules,
   type CustomCell,
   type CustomMap,
   type GameOptions,
+  type NumberToken,
   type PlayerSetup,
   type Resource,
 } from '../src/game/types';
@@ -433,5 +436,108 @@ describe('robbery', () => {
     expect(seen(2).secret).toBeUndefined();
     expect(JSON.stringify(game.snapshot(2))).not.toMatch(/"res":"clay"/);
     expect(LOG_EN.steal({ ...line.p, ...line.secret!.p })).toMatch(/Clay/);
+  });
+});
+
+describe('2 and 12 together', () => {
+  const produce = (game: Game, sum: number) => (game as unknown as { produce(sum: number, m: number): void }).produce(sum, 1);
+  /** Every number token dealt, the ones under fog included. */
+  const tokensOf = (g: Game) => [...g.board.hexes.map((h) => h.number), ...[...fogOf(g).values()].map((f) => f.number)].filter((n) => n !== null);
+  /** What a tile freed by the rule may get: 3 to 11, never 7. */
+  const FREED: unknown[] = [3, 4, 5, 6, 8, 9, 10, 11];
+
+  it('is off unless a room turns it on', () => {
+    expect(DEFAULT_RULES.twoTwelve).toBe(false);
+    expect(cleanRules({}).twoTwelve).toBe(false);
+    expect(cleanRules({ twoTwelve: true }).twoTwelve).toBe(true);
+    expect(tokensOf(new Game({ players: bots(4), map: 'classic', seed: 1 }))).not.toContain(TWO_TWELVE);
+  });
+
+  it('pays out on a 2 or a 12 only', () => {
+    expect([2, 3, 6, 7, 11, 12].map((sum) => paysOn(TWO_TWELVE, sum))).toEqual([true, false, false, false, false, true]);
+    expect(paysOn(6, 6)).toBe(true);
+    expect(paysOn(6, 8)).toBe(false);
+    expect(paysOn(null, 6)).toBe(false);
+    expect(tokenPips(TWO_TWELVE)).toBe(2);
+    expect(tokenLabel(TWO_TWELVE)).toBe('2·12');
+  });
+
+  it('deals one 2·12 token in place of each 2 and 12, on every map', () => {
+    for (const map of MAP_IDS.filter((m) => m !== 'custom')) {
+      for (const seed of [1, 2, 3]) {
+        const off = tokensOf(new Game({ players: bots(4), map, seed }));
+        const on = tokensOf(new Game({ players: bots(4), map, seed, twoTwelve: true }));
+        const twins = Math.max(off.filter((n) => n === 2).length, off.filter((n) => n === 12).length);
+        if (map === 'classic') expect(twins).toBe(1);
+        // As many tiles numbered as without the rule, none of them a 2 or a 12.
+        expect(on).toHaveLength(off.length);
+        expect(on).not.toContain(2);
+        expect(on).not.toContain(12);
+        expect(on.filter((n) => n === TWO_TWELVE)).toHaveLength(twins);
+        expect(on.filter((n) => n !== TWO_TWELVE).every((n) => FREED.includes(n))).toBe(true);
+      }
+    }
+  });
+
+  it('gives cards on both rolls, unless the Storm sits on it', () => {
+    const game = new Game({ players: people(2), map: 'classic', seed: 5, twoTwelve: true });
+    const hex = game.board.hexes.find((h) => h.number === TWO_TWELVE)!;
+    // Leave it the only numbered tile, with one settlement on it.
+    for (const h of game.board.hexes) if (h.id !== hex.id) h.number = null;
+    game.buildings = game.buildings.map(() => null);
+    game.buildings[hex.vertices[0]] = { owner: 0, type: 'outpost' };
+    expect(game.storm).not.toBe(hex.id);
+    expect(RESOURCES).toContain(hex.terrain);
+    const res = hex.terrain as Resource;
+    const start = game.players[0].hand[res];
+    for (const sum of [3, 4, 5, 6, 8, 9, 10, 11]) produce(game, sum);
+    expect(game.players[0].hand[res]).toBe(start);
+    produce(game, 2);
+    expect(game.players[0].hand[res]).toBe(start + 1);
+    produce(game, 12);
+    expect(game.players[0].hand[res]).toBe(start + 2);
+    game.storm = hex.id;
+    produce(game, 12);
+    expect(game.players[0].hand[res]).toBe(start + 2);
+  });
+
+  it('puts a hand-placed 2 and 12 on one tile and deals the other a new number', () => {
+    const map = islandMap(2);
+    const land = map.cells.filter((c) => c.t !== 'sea');
+    const hand: NumberToken[] = [2, 12, 6, 12];
+    hand.forEach((n, i) => (land[i].num = n));
+    for (const seed of [1, 2, 3]) {
+      const game = new Game({ players: bots(2), map: 'custom', customMap: map, seed, twoTwelve: true });
+      const at = new Map(game.board.hexes.map((h) => [cellKey(h.q, h.r), h]));
+      const [two, twelve, six, lone] = land.slice(0, 4).map((c) => at.get(cellKey(c.q, c.r))!.number);
+      expect(two).toBe(TWO_TWELVE);
+      expect(FREED).toContain(twelve);
+      expect(six).toBe(6);
+      // A 12 with no 2 to pair with takes the 2·12 token alone.
+      expect(lone).toBe(TWO_TWELVE);
+      expect(tokensOf(game)).not.toContain(2);
+      expect(tokensOf(game)).not.toContain(12);
+      expect(game.board.hexes.filter((h) => h.kind === 'land').every((h) => h.number !== null || h.terrain === 'wasteland')).toBe(true);
+    }
+  });
+
+  it('keeps a 2·12 token placed in the map editor, with the rule off too', () => {
+    const map = islandMap(2);
+    const land = map.cells.filter((c) => c.t !== 'sea');
+    land[0].num = TWO_TWELVE;
+    const clean = cleanCustomMap({ ...map, cells: [...map.cells, { q: 30, r: 30, t: 'timber', num: '2-13' }] })!;
+    expect(clean.cells.find((c) => c.q === land[0].q && c.r === land[0].r)!.num).toBe(TWO_TWELVE);
+    expect(clean.cells.find((c) => c.q === 30)?.num).toBeUndefined();
+    for (const seed of [1, 2]) {
+      const game = new Game({ players: bots(2), map: 'custom', customMap: clean, seed });
+      const hex = game.board.hexes.find((h) => h.q === land[0].q && h.r === land[0].r)!;
+      expect(hex.number).toBe(TWO_TWELVE);
+    }
+  });
+
+  it('plays a whole game with bots', () => {
+    const game = new Game({ players: bots(3), map: 'classic', seed: 11, twoTwelve: true });
+    for (let steps = 0; game.phase !== 'over' && steps < 40000; steps++) if (!botStep(game)) forceMove(game, game.current);
+    expect(game.phase).toBe('over');
   });
 });
