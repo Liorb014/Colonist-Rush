@@ -2329,6 +2329,14 @@ svg.board {
   display: inline-block;
   transform: scaleX(-1);
 }
+/* Rows of resource cards keep one order in every language: Tree, Clay, Sheep, Wheat, Iron
+   from left to right. Their captions still read right to left in Hebrew. */
+[dir='rtl'] .res-row {
+  direction: ltr;
+}
+[dir='rtl'] .res-row :is(small, .label) {
+  direction: rtl;
+}
 .mini-cards {
   display: flex;
   gap: 4px;

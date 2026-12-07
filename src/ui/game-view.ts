@@ -1221,8 +1221,8 @@ export class GameView {
 
   private renderTopActions(): string {
     const online = this.session.online;
-    const common = `<button class="ghost icon-btn" data-action="rules" title="${t('Rules')}">${art('book')}</button>
-      <button class="ghost icon-btn" data-action="settings" title="${t('Settings')}">${art('gear')}</button>`;
+    const common = `<button class="ghost icon-btn" data-action="settings" title="${t('Settings')}">${art('gear')}</button>
+      <button class="ghost icon-btn" data-action="rules" title="${t('Rules')}">${art('book')}</button>`;
     const menu = `<button class="ghost icon-btn menu-btn ${this.sheetOpen ? 'sel' : ''}" data-action="sheet" title="${t('Players, log and chat')}" aria-label="${t('Players, log and chat')}">☰${
       this.unreadChat ? `<span class="unread">${this.unreadChat}</span>` : ''
     }</button>`;
@@ -1313,9 +1313,9 @@ export class GameView {
       <div class="offer-banner" style="--pc:${from.color}">
         <div class="offer-who"><span class="swatch"></span><b>${esc(from.name)}</b> ${t('offers a deal')}</div>
         <div class="offer-deal">
-          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards">${resCards(o.give)}</div></div>
+          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards res-row">${resCards(o.give)}</div></div>
           <span class="offer-arrow">⇄</span>
-          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards">${resCards(o.get)}</div></div>
+          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards res-row">${resCards(o.get)}</div></div>
         </div>
         <div class="offer-actions">
           <button class="primary" data-action="respond" data-arg="yes" ${canAccept ? '' : `disabled title="${t('You do not have the cards they want')}"`}>✓ ${t('Accept')}</button>
@@ -1380,7 +1380,7 @@ export class GameView {
       const spots = main ? this.modeSpots(kind).length : 0;
       const ok = main && g.canAfford(this.meId, kind) && spots > 0;
       return `<button class="build ${this.mode === kind ? 'active' : ''}" data-action="mode" data-arg="${kind}" ${ok ? '' : 'disabled'}>
-        <span class="b-name">${art(kind)} ${label}</span><span class="costs">${costChips(kind)}</span></button>`;
+        <span class="b-name">${art(kind)} ${label}</span><span class="costs res-row">${costChips(kind)}</span></button>`;
     };
     const canBuy = main && g.canAfford(this.meId, 'card') && g.deckSize > 0;
     let turnBtn: string;
@@ -1405,7 +1405,7 @@ export class GameView {
     }
 
     return `
-      <div class="hand">${hand}${goods}</div>
+      <div class="hand res-row">${hand}${goods}</div>
       <div class="cards">${hallCards}${cards || (hallCards ? '' : `<span class="muted">${t('No development cards yet')}</span>`)}</div>
       <div class="actions">
         <div class="build-row">
@@ -1414,7 +1414,7 @@ export class GameView {
             ${g.board.seafaring ? btn('ship', t('Ship')) : ''}
             ${btn('outpost', t('Settlement'))}
             ${btn('stronghold', t('City'))}
-            <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">${art('card')} ${t('Dev card')}</span><span class="costs">${costChips('card')}</span></button>
+            <button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">${art('card')} ${t('Dev card')}</span><span class="costs res-row">${costChips('card')}</span></button>
           </div>
           ${guards}
         </div>
@@ -1480,7 +1480,7 @@ export class GameView {
 
   private renderBank(): string {
     const g = this.g;
-    return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row">
+    return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row res-row">
       ${RESOURCES.map((r) => `<span title="${resName(r)}">${icon(r)} ${g.bank[r]}</span>`).join('')}
       <span title="${t('Development cards left')}">${art('card')} ${g.deckSize}</span></div></section>`;
   }
@@ -1548,7 +1548,7 @@ export class GameView {
           })}</p>`;
     return this.wrapModal(
       `<div class="modal-head"><h2>${t('Halls')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
-      <div class="goods-have"><div class="mini-cards">${GOODS.map((x) => tradeCards(x, me.goods[x])).join('')}</div>
+      <div class="goods-have"><div class="mini-cards res-row">${GOODS.map((x) => tradeCards(x, me.goods[x])).join('')}</div>
         <small class="muted">${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}</small></div>
       <div class="hall-boards">${boards}</div>
       <p class="muted halls-how">${tHtml('Tap a box to turn it over: its back shows the red die numbers that bring that level a hall card when the event die shows the hall (at most {n} in hand; victory point cards are shown at once). You hold {have}.', { n: HALL.hand, have: `<b>${hallCardTotal(me)}/${HALL.hand}</b>` })}</p>
@@ -1737,9 +1737,9 @@ export class GameView {
         .join('');
       return `
         <div class="offer-summary">
-          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards">${resCards(own.give)}</div></div>
+          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards res-row">${resCards(own.give)}</div></div>
           <span class="offer-arrow">⇄</span>
-          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards">${resCards(own.get)}</div></div>
+          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards res-row">${resCards(own.get)}</div></div>
         </div>
         <ul class="offer-responses">${rows}</ul>
         <div class="modal-actions"><button data-action="cancel-offer">${t('Withdraw offer')}</button></div>`;
@@ -1765,8 +1765,8 @@ export class GameView {
     const ready = resCount(d.give) > 0 && resCount(d.get) > 0;
     return `
       <p class="muted">${t('Click cards to add them to the deal. Everyone sees your offer; you choose who to trade with.')}</p>
-      <div class="trade-row"><h4>${t('You give')}</h4><div class="trade-cards">${side('give')}</div></div>
-      <div class="trade-row"><h4>${t('You get')}</h4><div class="trade-cards">${side('get')}</div></div>
+      <div class="trade-row"><h4>${t('You give')}</h4><div class="trade-cards res-row">${side('give')}</div></div>
+      <div class="trade-row"><h4>${t('You get')}</h4><div class="trade-cards res-row">${side('get')}</div></div>
       ${note ? `<p class="hint">${note}</p>` : ''}
       <div class="modal-actions">
         <button data-action="trade-clear" ${resCount(d.give) + resCount(d.get) ? '' : 'disabled'}>${t('Clear')}</button>
@@ -1812,8 +1812,8 @@ export class GameView {
     return `
       ${can ? '' : `<p class="hint">${t('You can trade with the bank on your turn after the roll (any time in Rush mode).')}</p>`}
       <p class="muted">${t('Harbors you have settled improve your rates: 3:1 for any resource, 2:1 for their own.')}${goodsNote}</p>
-      <div class="trade-row"><h4>${t('Give')}</h4><div class="bank-cards">${give}</div></div>
-      <div class="trade-row"><h4>${t('Get')}</h4><div class="bank-cards">${get}</div></div>
+      <div class="trade-row"><h4>${t('Give')}</h4><div class="bank-cards res-row">${give}</div></div>
+      <div class="trade-row"><h4>${t('Get')}</h4><div class="bank-cards res-row">${get}</div></div>
       <div class="bank-summary">${summary}</div>
       <div class="modal-actions"><button class="primary" data-action="bank-confirm" ${d.bankGive && d.bankGet && max > 0 ? '' : 'disabled'}>${art('bank')} ${t('Trade with the bank')}</button></div>`;
   }
@@ -1825,7 +1825,7 @@ export class GameView {
     ).join('');
     return this.wrapModal(`
       <h2>${art('windfall')} ${cardName('windfall')}</h2><p>${t('Pick any 2 resources from the bank.')}</p>
-      <div class="chips">${chips}</div>
+      <div class="chips res-row">${chips}</div>
       <p class="picks">${picks.map((r) => icon(r)).join(' ') || '&nbsp;'}</p>
       <div class="modal-actions">
         <button data-action="close">${t('Cancel')}</button>
@@ -1838,7 +1838,7 @@ export class GameView {
     const chips = RESOURCES.map((r) => `<button class="chip" data-action="embargo" data-arg="${r}">${icon(r)}<small>${resName(r)}</small></button>`).join('');
     return this.wrapModal(`
       <h2>${art('embargo')} ${cardName('embargo')}</h2><p>${cardText('embargo')}</p>
-      <div class="chips">${chips}</div>
+      <div class="chips res-row">${chips}</div>
       <div class="modal-actions"><button data-action="close">${t('Cancel')}</button></div>`);
   }
 
@@ -1865,7 +1865,7 @@ export class GameView {
       timer ? `${art('timer')} ${t('Timed turns')}` : '',
     ].filter(Boolean);
     const li = (title: string, body: string) => `<li><b>${title}</b> ${body}</li>`;
-    const row = (kind: BuildKind, name: string, note: string) => `<tr><td>${name}</td><td>${costChips(kind)}</td><td>${note}</td></tr>`;
+    const row = (kind: BuildKind, name: string, note: string) => `<tr><td>${name}</td><td><span class="costs res-row">${costChips(kind)}</span></td><td>${note}</td></tr>`;
     return this.wrapModal(
       `
       <div class="modal-head"><h2>${t('How to play')}</h2><button class="ghost icon-btn" data-action="close" aria-label="${t('Close')}">✕</button></div>
