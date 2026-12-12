@@ -31,6 +31,7 @@ import {
   type TradeCard,
 } from '../game/types';
 import { art } from './art';
+import { CardTips } from './card-tip';
 import { sound, type Sfx } from './audio';
 import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './board-view';
 import { BoardCamera } from './camera';
@@ -292,6 +293,8 @@ export class GameView {
   private robTimer: number | null = null;
   /** Guards & Raiders: the fleet's step as last drawn, and whether it has just come home from a raid. */
   private fleetShown: number | null = null;
+  /** The card-shaped descriptions of the cards in my hand. */
+  private cardTips: CardTips | null = null;
   private fleetHome = false;
   /** Counts the fleet's moves, so each one throws up fresh spray. */
   private fleetMoves = 0;
@@ -419,6 +422,7 @@ export class GameView {
       root.querySelector('.chat-form')!.addEventListener('submit', this.onChatSubmit);
     }
     root.addEventListener('click', this.onClick);
+    this.cardTips = new CardTips(root, (key) => this.cardTip(key));
     window.addEventListener('keydown', this.onKey);
     document.addEventListener('visibilitychange', this.onVisible);
     this.timerTick = window.setInterval(() => this.updateTimer(), 250);
@@ -434,6 +438,7 @@ export class GameView {
   destroy(): void {
     for (const u of this.unsubs) u();
     this.root.removeEventListener('click', this.onClick);
+    this.cardTips?.destroy();
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisible);
     if (this.timerTick !== null) clearInterval(this.timerTick);
@@ -1321,6 +1326,7 @@ export class GameView {
     this.camera.apply();
     setHtml(this.el.prompt, this.prompt());
     setHtml(this.el.dock, this.renderDock());
+    this.cardTips?.refresh();
     const log = this.el.side.querySelector('.log-list');
     const atBottom = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     morphHtml(this.el.side, `${this.renderPlayers()}${this.renderBank()}${this.renderLog()}`);
@@ -1397,6 +1403,8 @@ export class GameView {
     const warn = prefs().warnings;
     const near = warn && step >= RAID.track - 2;
     const tiles = Array.from({ length: RAID.track }, (_, i) => {
+      // The fleet sets out from open sea before the first tile, so after n steps it is on tile n (and on the island at the last).
+      if (i === 0) return '<span class="fleet-tile fleet-start"></span>';
       const cls = `${i < step ? ' passed' : ''}${warn && i >= RAID.track - 2 ? ' late' : ''}`;
       return `<span class="fleet-tile${cls}"></span>`;
     }).join('');
@@ -1548,12 +1556,16 @@ export class GameView {
         const active = g.current === p.id && g.phase !== 'over';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         const crowns = g.rules.raiders ? art('crown').repeat(g.crownsOf(p.id)) : '';
-        const badges = `${g.longestRoadHolder === p.id ? art('road') : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}${g.peddler?.owner === p.id ? art('peddler') : ''}`;
+        const badges = `${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}${g.peddler?.owner === p.id ? art('peddler') : ''}`;
         // Guards & Raiders has hall cards where other games have development cards.
         const cards = g.rules.raiders ? `${art('hallcard')}${hallCardTotal(p)}` : `${art('card')}${cardTotal(p)}`;
+        // The road counter, as in the side panel's player boxes; gold for the holder of the Longest Road.
+        const holder = g.longestRoadHolder === p.id;
+        const roadTitle = `${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}${holder ? ` · ${t('Longest Road')}` : ''}`;
+        const road = `<span class="strip-road${holder ? ' holder' : ''}" title="${roadTitle}">${art('road')}${p.longestRoad}</span>`;
         return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
           <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${this.handCount(p)} ${cards}${badges ? ` ${badges}` : ''}</span></span>
+          <span class="strip-info"><span class="strip-name">${esc(p.name)}</span><span class="strip-stats">${art('hand')}${this.handCount(p)} ${cards} ${road}${badges ? ` ${badges}` : ''}</span></span>
           <span class="strip-vp">${vp}</span></button>`;
       })
       .join('');
@@ -1640,7 +1652,7 @@ export class GameView {
       .map(([c, n]) => {
         const can = playable.includes(c) && n.ready > 0;
         const note = n.fresh ? ` ${t('(new cards can be played next turn)')}` : '';
-        return `<button class="dev-card ${c === 'landmark' ? 'passive' : ''} ${can ? 'ready' : ''}" ${can ? '' : 'disabled'} data-action="play" data-arg="${c}" title="${cardText(c)}${note}">
+        return `<button class="dev-card ${c === 'landmark' ? 'passive' : ''} ${can ? 'ready' : ''}" ${can ? '' : 'disabled'} data-action="play" data-arg="${c}" data-tip="dev:${c}" aria-label="${cardName(c)}: ${cardText(c)}${note}">
           <span class="icon">${art(c)}</span><span class="dev-name">${cardName(c)}</span><span class="n">×${n.ready + n.fresh}</span>${n.fresh ? `<span class="new">${t('new')}</span>` : ''}
         </button>`;
       })
@@ -1654,7 +1666,7 @@ export class GameView {
         const info = HALL_CARD_INFO[c];
         const mayPlayHall = g.mayPlayHallCard(this.meId, c);
         const hint = mayPlayHall ? '' : ` ${info.beforeRoll ? t('(play on your turn, before the roll)') : t('(play on your turn, after the roll)')}`;
-        return `<button class="dev-card hall-card ${mayPlayHall ? 'ready' : ''} ${this.mode === c ? 'active' : ''}" style="--hc:${HALL_INFO[info.hall].color}" ${mayPlayHall ? '' : 'disabled'} data-action="play-hall" data-arg="${c}" title="${hallName(info.hall)} · ${hallCardText(c)}${hint}">
+        return `<button class="dev-card hall-card ${mayPlayHall ? 'ready' : ''} ${this.mode === c ? 'active' : ''}" style="--hc:${HALL_INFO[info.hall].color}" ${mayPlayHall ? '' : 'disabled'} data-action="play-hall" data-arg="${c}" data-tip="hall:${c}" aria-label="${hallCardName(c)} · ${hallName(info.hall)}: ${hallCardText(c)}${hint}">
           <span class="icon">${art(c)}</span><span class="dev-name">${hallCardName(c)}</span>${n > 1 ? `<span class="n">×${n}</span>` : ''}
         </button>`;
       })
@@ -1772,11 +1784,46 @@ export class GameView {
     return `<section class="panel"><h3>${t('Players')}</h3>${rows}</section>`;
   }
 
+  /**
+   * A card in my hand drawn as the card itself, for its description (see
+   * CardTips): what kind of card, its picture, name and what it does, and
+   * when I may play it if not now. `key` is a `data-tip` value.
+   */
+  private cardTip(key: string): string | null {
+    const g = this.g;
+    const me = g.players[this.meId];
+    if (!me) return null;
+    const [kind, id] = key.split(':');
+    // The hints are written in brackets for the buttons; on the card they stand alone.
+    const bare = (s: string) => s.replace(/^\s*\((.*)\)\s*$/, '$1');
+    const face = (color: string, kicker: string, card: CardType | HallCard, name: string, text: string, note: string) =>
+      `<div class="card-face" style="--tc:${color}"><span class="kicker">${kicker}</span><span class="pic">${art(card)}</span><b class="title">${name}</b><p class="text">${text}</p>${note ? `<small class="note">${bare(note)}</small>` : ''}</div>`;
+    if (kind === 'dev' && (CARD_TYPES as readonly string[]).includes(id)) {
+      const c = id as CardType;
+      const onlyNew = !me.cards.includes(c) && me.freshCards.includes(c);
+      return face('#5a4598', t('Development card'), c, cardName(c), cardText(c), onlyNew ? t('(new cards can be played next turn)') : '');
+    }
+    if (kind === 'hall' && id in HALL_CARD_INFO) {
+      const c = id as HallCard;
+      const info = HALL_CARD_INFO[c];
+      const when = g.mayPlayHallCard(this.meId, c) ? '' : info.beforeRoll ? t('(play on your turn, before the roll)') : t('(play on your turn, after the roll)');
+      return face(HALL_INFO[info.hall].color, hallName(info.hall), c, hallCardName(c), hallCardText(c), when);
+    }
+    return null;
+  }
+
+  /** A game that hides the bank's counts keeps them hidden until it ends. */
+  private bankHidden(): boolean {
+    return this.g.rules.hideBank && this.g.phase !== 'over';
+  }
+
   private renderBank(): string {
     const g = this.g;
-    return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row res-row">
-      ${RESOURCES.map((r) => `<span title="${resName(r)}">${icon(r)} ${g.bank[r]}</span>`).join('')}
-      ${g.rules.raiders ? '' : `<span title="${t('Development cards left')}">${art('card')} ${g.deckSize}</span>`}</div></section>`;
+    const hide = this.bankHidden();
+    const n = (v: number) => (hide ? '?' : String(v));
+    return `<section class="panel bank"><h3>${t('Bank')}</h3><div class="bank-row res-row"${hide ? ` title="${t('Bank counts are hidden in this game.')}"` : ''}>
+      ${RESOURCES.map((r) => `<span title="${resName(r)}">${icon(r)} ${n(g.bank[r])}</span>`).join('')}
+      ${g.rules.raiders ? '' : `<span title="${t('Development cards left')}">${art('card')} ${n(g.deckSize)}</span>`}</div></section>`;
   }
 
   private renderLog(): string {
@@ -2031,9 +2078,11 @@ export class GameView {
         <h2>${title}</h2><p>${why}</p>
         <div class="modal-actions"><button class="primary" data-action="gold-confirm">${t('OK')}</button></div>`);
     }
+    // What the bank holds, unless the game hides it.
+    const stock = (r: Resource) => (this.bankHidden() ? '' : ` <small>${t('(bank {n})', { n: g.bank[r] })}</small>`);
     if (from !== 'gold') {
       const rowsPick = RESOURCES.map(
-        (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(bank {n})', { n: g.bank[r] })}</small></span>
+        (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)}${stock(r)}</span>
         <span class="stepper"><button data-action="gold-dec" data-arg="${r}">−</button><b>${this.goldSel[r]}</b><button data-action="gold-inc" data-arg="${r}" ${g.bank[r] > this.goldSel[r] && picked < due ? '' : 'disabled'}>+</button></span></div>`,
       ).join('');
       const text =
@@ -2047,7 +2096,7 @@ export class GameView {
       );
     }
     const rows = RESOURCES.map(
-      (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(bank {n})', { n: g.bank[r] })}</small></span>
+      (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)}${stock(r)}</span>
         <span class="stepper"><button data-action="gold-dec" data-arg="${r}">−</button><b>${this.goldSel[r]}</b><button data-action="gold-inc" data-arg="${r}" ${g.bank[r] > this.goldSel[r] && picked < due ? '' : 'disabled'}>+</button></span></div>`,
     ).join('');
     return this.wrapModal('gold', 
@@ -2165,7 +2214,7 @@ export class GameView {
         const stock = isGood(x) ? null : g.bank[x];
         const ok = can && (stock === null || stock > 0) && d.bankGive !== x;
         return `<button class="bank-card ${isGood(x) ? 'good' : ''} ${x === GOODS[0] ? 'first-good' : ''} ${d.bankGet === x ? 'sel' : ''}" style="--c:${tradeInfo(x).color}" data-action="bank-get" data-arg="${x}" ${ok ? '' : 'disabled'} title="${tradeName(x)}">
-        <span class="icon">${tradeIcon(x)}</span><small>${stock === null ? tradeName(x) : t('bank {n}', { n: stock })}</small></button>`;
+        <span class="icon">${tradeIcon(x)}</span><small>${stock === null || this.bankHidden() ? tradeName(x) : t('bank {n}', { n: stock })}</small></button>`;
       })
       .join('');
     const max = this.bankMax();
@@ -2232,6 +2281,7 @@ export class GameView {
       r.luckyDoubles ? t('Lucky doubles') : '',
       r.twoTwelve ? t('2 & 12 together') : '',
       r.bankCards ? t('Bank: {n} of each', { n: r.bankCards }) : '',
+      r.hideBank ? t('Bank counts hidden') : '',
       r.devDeck && !r.raiders ? t('{n} development cards', { n: CARD_TYPES.reduce((n, c) => n + r.devDeck![c], 0) }) : '',
       timer ? `${art('timer')} ${t('Timed turns')}` : '',
     ].filter(Boolean);

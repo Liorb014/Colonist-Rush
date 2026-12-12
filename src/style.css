@@ -1297,6 +1297,14 @@ svg.art {
 .fleet-tile.late {
   background: linear-gradient(160deg, #b04a5e, #4a1022);
 }
+/* Where the fleet sets out from: open sea before the first tile, drawn as a ring. */
+.fleet-tile.fleet-start {
+  clip-path: none;
+  background: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(150, 190, 240, 0.4);
+  scale: 0.7;
+}
 .fleet-isle {
   display: grid;
   place-items: center;
@@ -2287,6 +2295,97 @@ svg.board {
   box-shadow:
     0 2px 0 rgba(0, 0, 0, 0.35),
     0 0 12px rgba(244, 198, 79, 0.3);
+}
+
+/* A card's description, drawn as the card itself (card-tip.ts), over the card in hand. */
+.card-tip {
+  position: fixed;
+  z-index: 80;
+  top: 0;
+  left: 0;
+  width: 204px;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(8px) scale(0.94);
+  transform-origin: 50% 100%;
+  transition:
+    opacity 0.14s,
+    transform 0.14s,
+    visibility 0s 0.14s;
+}
+.card-tip.below {
+  transform: translateY(-8px) scale(0.94);
+  transform-origin: 50% 0;
+}
+.card-tip.open {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.14s,
+    transform 0.14s;
+}
+.card-face {
+  --tc: #5a4598;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px 12px;
+  border-radius: 16px;
+  border: 2px solid color-mix(in srgb, var(--tc) 55%, white);
+  background:
+    radial-gradient(120% 60% at 50% 0, color-mix(in srgb, var(--tc) 55%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tc) 35%, #101a30), #0b1426);
+  box-shadow:
+    inset 0 0 0 4px rgba(255, 255, 255, 0.05),
+    inset 0 0 0 5px color-mix(in srgb, var(--tc) 40%, transparent),
+    0 16px 34px rgba(0, 0, 0, 0.6);
+  color: var(--ink);
+  text-align: center;
+}
+.card-face .kicker {
+  align-self: stretch;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--tc) 35%, white);
+}
+.card-face .pic {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--tc) 25%, white), color-mix(in srgb, var(--tc) 65%, #0b1426) 72%);
+  box-shadow:
+    inset 0 -4px 0 rgba(0, 0, 0, 0.22),
+    0 3px 8px rgba(0, 0, 0, 0.45);
+}
+.card-face .pic .art {
+  width: 54px;
+  height: 54px;
+}
+.card-face .title {
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: var(--gold);
+}
+.card-face .text {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.38;
+}
+.card-face .note {
+  align-self: stretch;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.7rem;
+  color: var(--muted);
 }
 .dev-card .icon {
   font-size: 1.2rem;
@@ -4446,6 +4545,11 @@ svg.board {
     color: var(--muted);
     font-size: 0.64rem;
     white-space: nowrap;
+  }
+  /* The road counter turns gold for the holder of the Longest Road. */
+  .strip-road.holder {
+    color: var(--gold);
+    font-weight: 800;
   }
   .strip-vp {
     font-weight: 900;

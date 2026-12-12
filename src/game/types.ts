@@ -282,6 +282,8 @@ export interface GameRules {
   raiders: boolean;
   /** Cards of each resource in the bank at the start; 0 sizes the bank by the players and the target. */
   bankCards: number;
+  /** Players don't see how many cards the bank holds (resources and the development deck) until the game ends. */
+  hideBank: boolean;
   /** How many settlements, cities, roads and ships each player has. */
   pieces: PieceLimits;
   /** The development deck; null uses the usual deck for the players and the target. */
@@ -305,6 +307,7 @@ export const DEFAULT_RULES: GameRules = {
   rushMode: false,
   raiders: false,
   bankCards: 0,
+  hideBank: false,
   pieces: DEFAULT_PIECES,
   devDeck: null,
   customMap: null,
@@ -329,6 +332,7 @@ export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES):
     rushMode: typeof o.rushMode === 'boolean' ? o.rushMode : fallback.rushMode,
     raiders: typeof o.raiders === 'boolean' ? o.raiders : fallback.raiders,
     bankCards: o.bankCards === 0 || intIn(o.bankCards, BANK_RANGE.min, BANK_RANGE.max) ? (o.bankCards as number) : fallback.bankCards,
+    hideBank: typeof o.hideBank === 'boolean' ? o.hideBank : fallback.hideBank,
     pieces: cleanPieces(o.pieces, fallback.pieces),
     devDeck: o.devDeck === undefined ? fallback.devDeck : cleanDeck(o.devDeck, fallback.devDeck),
     customMap: o.customMap === undefined ? fallback.customMap : cleanCustomMap(o.customMap),

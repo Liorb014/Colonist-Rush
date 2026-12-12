@@ -38,6 +38,7 @@ describe('rules', () => {
       rushMode: false,
       raiders: false,
       bankCards: 0,
+      hideBank: false,
       pieces: { outposts: 5, strongholds: 4, roads: 15, ships: 15 },
       devDeck: null,
       customMap: null,
@@ -59,6 +60,8 @@ describe('rules', () => {
     expect(cleanRules({ raiders: true }).raiders).toBe(true);
     expect(cleanRules({ twoTwelve: true }).twoTwelve).toBe(true);
     expect(cleanRules({ twoTwelve: 'yes' }).twoTwelve).toBe(false);
+    expect(cleanRules({ hideBank: true }).hideBank).toBe(true);
+    expect(cleanRules({ hideBank: 'yes' }).hideBank).toBe(false);
     expect(cleanRoomOptions({ twoTwelve: true }).twoTwelve).toBe(true);
   });
 

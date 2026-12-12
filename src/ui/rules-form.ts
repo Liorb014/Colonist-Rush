@@ -133,6 +133,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.luckyDoubles ? t('Lucky doubles') : '',
       o.twoTwelve ? t('2 & 12 together') : '',
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
+      o.hideBank ? t('Bank counts hidden') : '',
       o.devDeck && !o.raiders ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
       PIECE_KINDS.some((k) => o.pieces[k] !== DEFAULT_PIECES[k])
         ? PIECE_KINDS.filter((k) => k !== 'ships' || hasSea(o))
@@ -181,7 +182,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
     <div class="field slider"><span>${label} <output data-out="${key}">${o[key]}</output></span>
       <input type="range" min="${range.min}" max="${range.max}" value="${o[key]}" data-rule="${key}" aria-label="${label}" />
       ${note ? `<small class="muted">${note}</small>` : ''}</div>`;
-  const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'twoTwelve' | 'rushMode' | 'raiders', label: string, note: string) => `
+  const toggle = (key: 'gentleStorm' | 'luckyDoubles' | 'twoTwelve' | 'rushMode' | 'raiders' | 'hideBank', label: string, note: string) => `
     <label class="toggle ${o[key] ? 'on' : ''}"><input type="checkbox" data-rule="${key}" ${o[key] ? 'checked' : ''} /> <span><span>${label}</span> <small>${note}</small></span></label>`;
   const seg = (key: string, items: Array<[string | number, string, string?]>, current: string | number) =>
     `<div class="seg">${items
@@ -226,6 +227,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ${toggle('gentleStorm', t('Nice Robber'), t('spares players with 2 VP or less'))}
       ${toggle('luckyDoubles', t('Lucky doubles'), t('doubles pay out twice'))}
       ${toggle('twoTwelve', t('2 & 12 together'), t('one tile pays out on both; no 2 or 12 alone'))}
+      ${toggle('hideBank', t('Hide bank counts'), t('nobody sees how many cards the bank holds until the game ends'))}
     </div>`;
 }
 
