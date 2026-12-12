@@ -1247,7 +1247,7 @@ export class GameView {
     if (g.phase === 'discard') {
       const need = g.pendingDiscard[this.meId];
       if (need > 0 && g.discardFor === 'unrest') return tn('Unrest! Discard {n} card.', 'Unrest! Discard {n} cards.', need);
-      if (need > 0) return tn('The Storm hits! Discard {n} card.', 'The Storm hits! Discard {n} cards.', need);
+      if (need > 0) return tn('Rolled 7! Discard {n} card.', 'Rolled 7! Discard {n} cards.', need);
       const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => p.name);
       return t('Waiting for {names} to discard…', { names: waiting.join(', ') });
     }
@@ -2054,7 +2054,8 @@ export class GameView {
       .map((x) => row(x, this.me.goods[x], this.discardGoods[x], '-good'))
       .join('');
     const unrest = g.discardFor === 'unrest';
-    const head = unrest ? `${art('unrest')} ${t('Unrest!')}` : `${art('storm')} ${t('The Storm hits!')}`;
+    // A 7 brought it: a die with the 7 on it, where Unrest has its own picture.
+    const head = unrest ? `${art('unrest')} ${t('Unrest!')}` : `<span class="die die-num" aria-hidden="true">7</span> ${t('Rolled 7')}`;
     const text = unrest
       ? t('Unrest in your town: discard half of your cards, {n} ({picked}/{n} chosen).', { n: need, picked })
       : t('You hold more cards than your discard limit ({limit}). Discard {n} ({picked}/{n} chosen).', { limit: g.discardLimitFor(this.meId), n: need, picked });

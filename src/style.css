@@ -1133,6 +1133,24 @@ svg.art {
 .die.red span.on {
   background: radial-gradient(circle at 35% 35%, #ffffff, #f0e2cc);
 }
+/* A die with a number in place of pips, sized by the text around it: the 7 that makes everyone discard. */
+.die.die-num {
+  display: inline-grid;
+  grid-template: none / none;
+  place-items: center;
+  width: 1.35em;
+  height: 1.35em;
+  padding: 0;
+  border-radius: 0.28em;
+  vertical-align: -0.22em;
+  font-size: 1em;
+  font-weight: 900;
+  line-height: 1;
+  color: #12172a;
+  box-shadow:
+    0 2px 0 #a99b74,
+    0 4px 8px rgba(0, 0, 0, 0.35);
+}
 .die.mini {
   width: 14px;
   height: 14px;
