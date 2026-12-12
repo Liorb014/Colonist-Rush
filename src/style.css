@@ -15,9 +15,17 @@
   --sea: #1a5c92;
   --radius: 14px;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
-  font-family: 'Segoe UI', 'Rubik', 'Assistant', system-ui, -apple-system, sans-serif;
+  --font-latin: 'Segoe UI', 'Rubik', 'Assistant', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-latin);
   color: var(--ink);
   color-scheme: dark;
+}
+/* Hebrew pages: Rubik, with strong Hebrew letters, a step heavier than English, so Hebrew reads bold and lively. */
+:root:lang(he) {
+  font-family: 'Rubik Variable', var(--font-latin);
+}
+:root:lang(he) body {
+  font-weight: 500;
 }
 /* Tells browsers with a dark mode of their own (Samsung Internet) that this page is dark already,
    so they leave its colors alone instead of darkening the logo's light lettering. */
@@ -316,8 +324,10 @@ kbd {
   text-transform: uppercase;
   color: var(--muted);
 }
+/* The name keeps one look in every language. */
 .start-logo,
 .logo {
+  font-family: var(--font-latin);
   font-weight: 900;
   letter-spacing: 0.08em;
   direction: ltr;

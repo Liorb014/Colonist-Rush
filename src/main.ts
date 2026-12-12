@@ -1,3 +1,5 @@
+// Rubik, the Hebrew pages' font, bundled so offline games have it too. Browsers fetch only the letters a page uses.
+import '@fontsource-variable/rubik/wght.css';
 import './style.css';
 import { Game, GameError } from './game/game';
 import { BOT_LEVELS, isBotLevel, type PlayerSetup } from './game/types';
