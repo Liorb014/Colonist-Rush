@@ -112,8 +112,9 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   raidLost: (p) => `The raiders (${num(p, 'strength')}) overwhelm the guards (${num(p, 'defense')})!`,
   defender: (p) => `${str(p, 'name')} is Defender of the Isle (+1 VP).`,
   defenderTie: (p) => `${str(p, 'name')} ties for the strongest defence.`,
-  sacked: (p) => `${str(p, 'name')}'s city is sacked and falls back to a settlement.`,
-  razed: (p) => `${str(p, 'name')}'s city is razed.`,
+  sacked: (p) => `${str(p, 'name')}'s city is sacked and falls back to a settlement${p.wall ? ', and its wall comes down with it' : ''}.`,
+  razed: (p) => `${str(p, 'name')}'s city is razed${p.wall ? ', wall and all' : ''}.`,
+  // Only in logs from before walls stopped shielding cities.
   palisadeLost: (p) => `${str(p, 'name')}'s wall breaks, saving the city behind it.`,
   raiseHall: (p) => `${str(p, 'name')} raises the ${hall(p)} to level ${num(p, 'n')}.`,
   crown: (p) => `${str(p, 'name')} takes the crown of the ${hall(p)} (+2 VP)!`,

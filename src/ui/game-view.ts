@@ -2330,10 +2330,10 @@ export class GameView {
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
           ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.'))}
           ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a card from the hall they have raised highest.'))}
-          ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: a wall breaks instead if they have one, otherwise the city falls back to a settlement.'))}
+          ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.'))}
           ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.'))}
           ${li(t('Chase:'), t('on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.'))}
-          ${li(t('Walls:'), t('around a city they raise your discard limit by {n} and take one defeat for it.', { n: RAID.palisadeLimit }))}
+          ${li(t('Walls:'), t('each one around a city of yours raises your own discard limit by {n} (up to {max} walls). They do not hold off the raiders.', { n: RAID.palisadeLimit, max: RAID.palisades }))}
           </ul>
           <h3>${art('crown')} ${t('Goods & Halls')}</h3><ul class="rules-list">
           ${li(t('Goods:'), `${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}.`)}
@@ -2356,7 +2356,7 @@ export class GameView {
         ${row('outpost', t('Settlement'), t('1 VP'))}
         ${row('stronghold', t('City'), t('Upgrades a settlement: 2 VP, double yield'))}
         ${r.raiders ? '' : row('card', t('Development card'), t('Draw from the development deck'))}
-        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Storm')) + row('palisade', t('Wall'), t('Around a city')) : ''}
+        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Storm')) + row('palisade', t('Wall'), t('Around a city: +{n} to your discard limit', { n: RAID.palisadeLimit })) : ''}
       </table>
       ${r.raiders ? '' : `<h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>`}
       <div class="modal-actions"><button class="primary" data-action="close">${t('Got it')}</button></div>`,

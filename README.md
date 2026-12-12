@@ -66,7 +66,7 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | Map | **Classic**: one big hexagon-shaped island with harbors all around. **Heartland**: one big island in a new shape every game. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. **Custom**: a map you draw yourself in the map editor. |
 | Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. Custom maps are as big as you draw them. |
 | ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards (a card can be played the moment you buy it) and trade with the bank, their harbors or each other at any time, without waiting for their turn. Two Resources and Monopoly can be played even on other players' turns. The first to reach the target wins on the spot. |
-| 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards (in place of development cards) and crowns; guards and walls defend against a raider fleet. Switching it on moves a 10 VP goal to 13. See the rules below. |
+| 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards (in place of development cards) and crowns; guards defend against a raider fleet, and walls let you hold more cards. Switching it on moves a 10 VP goal to 13. See the rules below. |
 | Victory points | 8 to 25. Longer games get a bigger bank and a bigger development deck; the pieces stay as set below. |
 | Pieces per player | 5 settlements, 4 cities, 15 roads and 15 ships unless the host sets other numbers (settlements 2–15, cities 1–12, roads 2–40, ships 0–40; ships only on maps with sea). The form shows the most points buildings can bring (2 per city plus 1 per settlement) and suggests more pieces when the target is well past that. |
 | Discard limit | 7 to 20: when a 7 is rolled, you lose half your hand only if you hold more cards than this. |
@@ -130,17 +130,17 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 - **The fleet:** an event die rolls with the two dice, one of which is red. Three of its six faces show the raider ship and move the fleet one step closer; after 7 steps the raiders attack. The other three each show a hall's good on the hall's color: 🧵 Sailcloth (yellow, Harbor Hall), ⚙️ Steel (blue, Watch Hall) or 📜 Charts (green, Lore Hall), and the red die then says who draws a hall card (see below). Every roll is written in the log, hall faces too, even when nobody draws. The fleet sails a column of sea tiles down the open sea beside the map (right in Hebrew, left in English), tile by tile, setting out from open sea before the first tile: at 1/7 it is on the first tile, at 7/7 on the island; where the map leaves no sea there, the column floats down the side of the map, or across its top on small screens. Under the track a box shows which tile the fleet is on (for example 3/7) above the raiders' strength against your defense.
 - **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a card from the hall they have raised highest (if their hand has room).
-- **Defeat:** the weakest defenders who own cities lose one. A wall breaks instead if they have one; otherwise the city falls back to a settlement.
+- **Defeat:** the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.
 - **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.
 - **Chase:** on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.
-- **Walls:** built around a city, they raise your discard limit by 2 and take one defeat for it.
+- **Walls:** each wall around one of your cities raises your own discard limit by 2 (up to 3 walls, so at most +6); other players' limits don't change. Walls don't hold off the raiders.
 
 | Build | Cost | Gives |
 | --- | --- | --- |
 | Guard | 🐑 ⛏️ | A rank 1 guard on a corner your road reaches |
 | Promote | 🐑 ⛏️ | Raises a guard one rank |
 | Ready | 🌾 | A ready guard defends and can chase the Storm |
-| Wall | 🧱🧱 | Protects a city |
+| Wall | 🧱🧱 | +2 to your discard limit |
 
 #### Goods and halls
 

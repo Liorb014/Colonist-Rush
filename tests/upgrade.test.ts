@@ -297,16 +297,28 @@ describe('Guards & Raiders', () => {
     expect([0, 1, 2].map((p) => cities(game, p))).toEqual([0, 0, 1]);
   });
 
-  it('breaks a wall instead of the city behind it', () => {
+  it("raises only its owner's discard limit, and does not hold off the raiders", () => {
     const game = raidGame(6);
     const v = game.validStrongholdSpots(0)[0];
     game.buildings[v] = { owner: 0, type: 'stronghold' };
     give(game, 0, { clay: 2 });
     game.apply(0, { type: 'buildPalisade', vertex: v });
     expect(game.discardLimitFor(0)).toBe(game.rules.discardLimit + RAID.palisadeLimit);
+    expect(game.discardLimitFor(1)).toBe(game.rules.discardLimit);
+    const walls = game.players[0].palisadesLeft;
+    // A raid still takes a city: the one without a wall goes first.
     rollIntoRaid(game);
+    expect(game.log.some((e) => e.k === 'sacked' && e.player === 0)).toBe(true);
+    expect(cities(game, 0)).toBe(1);
     expect(game.buildings[v]?.type).toBe('stronghold');
+    expect(game.palisades[v]).toBe(true);
+    // Then the walled city falls, and its wall with it.
+    rollIntoRaid(game);
+    expect(game.buildings[v]?.type).toBe('outpost');
     expect(game.palisades[v]).toBe(false);
+    expect(game.players[0].palisadesLeft).toBe(walls + 1);
+    expect(game.discardLimitFor(0)).toBe(game.rules.discardLimit);
+    expect(game.log.some((e) => e.k === 'sacked' && e.player === 0 && e.p?.wall === 1)).toBe(true);
   });
 
   it('rewards the strongest defender with a victory point and stands every guard down', () => {

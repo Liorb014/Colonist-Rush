@@ -1522,25 +1522,31 @@ export class Game {
     return best;
   }
 
-  /** A raid hits this player: a palisade breaks if they have one, otherwise a stronghold falls. */
+  /**
+   * A raid hits this player: one of their strongholds falls back to an outpost
+   * (razed when no outposts are left). Palisades don't hold off the raiders,
+   * they only raise their owner's discard limit: a stronghold without one goes
+   * first, and a palisade falls with its stronghold, back to the supply.
+   */
   private sack(p: Player): void {
-    const walled = this.palisades.findIndex((w, v) => w && this.buildings[v]?.owner === p.id);
-    if (walled >= 0) {
-      this.palisades[walled] = false;
-      p.palisadesLeft++;
-      this.addLog('raid', 'palisadeLost', { name: p.name }, p.id);
-      return;
-    }
-    const v = this.buildings.findLastIndex((b) => b?.owner === p.id && b.type === 'stronghold');
+    const city = (v: number) => this.buildings[v]?.owner === p.id && this.buildings[v]?.type === 'stronghold';
+    let v = this.buildings.findLastIndex((_, i) => city(i) && !this.palisades[i]);
+    if (v < 0) v = this.buildings.findLastIndex((_, i) => city(i));
     if (v < 0) return;
+    const wall = this.palisades[v];
+    if (wall) {
+      this.palisades[v] = false;
+      p.palisadesLeft++;
+    }
+    const lost = { name: p.name, ...(wall ? { wall: 1 } : {}) };
     p.strongholdsLeft++;
     if (p.outpostsLeft > 0) {
       p.outpostsLeft--;
       this.buildings[v] = { owner: p.id, type: 'outpost' };
-      this.addLog('raid', 'sacked', { name: p.name }, p.id);
+      this.addLog('raid', 'sacked', lost, p.id);
     } else {
       this.buildings[v] = null;
-      this.addLog('raid', 'razed', { name: p.name }, p.id);
+      this.addLog('raid', 'razed', lost, p.id);
     }
   }
 
