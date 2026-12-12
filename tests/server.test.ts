@@ -383,8 +383,9 @@ describe('server restarts', () => {
       await a.gs.shutdown();
       const moving = await hal.waitFor('moving');
       expect((await ivy.waitFor('moving')).sealed).toBe(moving.sealed);
-      // Locked: nothing of the game shows through.
-      expect(moving.sealed).not.toMatch(/Hal|Ivy|timber/);
+      // Locked: nothing of the game shows through. (Quoted, as the save writes them: a sealed room is
+      // base64url, which has no quotes, while bare letters like "Hal" turn up in it by chance.)
+      expect(moving.sealed).not.toMatch(/"Hal"|"Ivy"|"timber"/);
       // A stopped server takes no one new.
       await expect(Client.open(a.at)).rejects.toThrow();
       const states = hal.msgs.filter((m): m is Extract<ServerMsg, { t: 'state' }> => m.t === 'state');
@@ -508,6 +509,9 @@ describe('server restarts', () => {
       await mia.waitFor('state');
       mia.play();
       await mia.waitFor('state', (m) => m.state.turn >= 3, 10_000);
+      // Mia stops playing, so the game soon waits on her: left to run through the wait below,
+      // a fast machine can play it to the end, and then it has no turns left to carry on.
+      mia.autoplay = false;
 
       // Players still reach this server: nothing happens.
       a.gs.watchForReplacement(a.base, 20);
