@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { botNeedsToAct, botStep, timeOut } from '../src/game/ai';
 import { TurnClock } from '../src/game/clock';
 import { Game, GameError, type GameSave } from '../src/game/game';
-import type { Action } from '../src/game/types';
+import { isBotLevel, type Action, type BotLevel } from '../src/game/types';
 import {
   BOT_NAMES,
   DEFAULT_ROOM_OPTIONS,
@@ -48,6 +48,8 @@ interface Seat {
   awayTimer: Timer | null;
   /** Connected from the machine running the server. */
   isLocal: boolean;
+  /** A bot's level. */
+  level?: BotLevel;
 }
 
 interface Conn {
@@ -67,7 +69,7 @@ interface RoomSave {
   code: string;
   /** When it was saved: an old save is refused, so a long-gone game can't come back. */
   at: number;
-  seats: Array<Pick<Seat, 'kind' | 'name' | 'color' | 'token'>>;
+  seats: Array<Pick<Seat, 'kind' | 'name' | 'color' | 'token' | 'level'>>;
   host: number;
   options: RoomOptions;
   chat: ChatEntry[];
@@ -166,9 +168,9 @@ class Room {
     return seat;
   }
 
-  addBot(): void {
+  addBot(level: BotLevel = 'normal'): void {
     const name = BOT_NAMES.find((n) => !this.seats.some((s) => s.name === n)) ?? this.uniqueName('Bot');
-    this.seats.push({ kind: 'bot', name, color: this.freeColor(), token: null, socket: null, awayTimer: null, isLocal: false });
+    this.seats.push({ kind: 'bot', name, color: this.freeColor(), token: null, socket: null, awayTimer: null, isLocal: false, level });
   }
 
   removeSeat(seat: Seat): void {
@@ -194,7 +196,13 @@ class Room {
     const host = this.hostSeat();
     return {
       code: this.code,
-      seats: this.seats.map((s) => ({ name: s.name, color: s.color, kind: s.kind, connected: s.kind === 'bot' || !!s.socket })),
+      seats: this.seats.map((s) => ({
+        name: s.name,
+        color: s.color,
+        kind: s.kind,
+        connected: s.kind === 'bot' || !!s.socket,
+        ...(s.kind === 'bot' ? { level: s.level ?? 'normal' } : {}),
+      })),
       host: host ? this.seats.indexOf(host) : -1,
       you: this.seats.indexOf(seat),
       options: this.options,
@@ -274,7 +282,7 @@ class Room {
   start(): void {
     this.game = new Game({
       ...this.options,
-      players: this.seats.map((s) => ({ name: s.name, color: s.color, isBot: s.kind === 'bot' })),
+      players: this.seats.map((s) => ({ name: s.name, color: s.color, isBot: s.kind === 'bot', ...(s.kind === 'bot' && s.level ? { level: s.level } : {}) })),
     });
     this.botErrors = 0;
     this.clock.reset();
@@ -416,7 +424,7 @@ class Room {
       v: SAVE_VERSION,
       code: this.code,
       at: Date.now(),
-      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, color: s.color, token: s.token })),
+      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, color: s.color, token: s.token, ...(s.level ? { level: s.level } : {}) })),
       host: this.host ? this.seats.indexOf(this.host) : -1,
       options: this.options,
       chat: this.chat,
@@ -435,6 +443,7 @@ class Room {
       socket: null,
       awayTimer: null,
       isLocal: false,
+      ...(isBotLevel(s.level) ? { level: s.level } : {}),
     }));
     room.host = room.seats[save.host] ?? null;
     room.options = cleanRoomOptions(save.options, room.options);
@@ -946,9 +955,19 @@ export class GameServer {
         hostOnly();
         lobbyOnly();
         check(room.seats.length < MAX_SEATS, 'The room is full');
-        room.addBot();
+        room.addBot(isBotLevel(msg.level) ? msg.level : 'normal');
         room.broadcastRoom();
         return;
+      case 'setBotLevel': {
+        hostOnly();
+        lobbyOnly();
+        const target = Number.isInteger(msg.seat) ? room.seats[msg.seat] : undefined;
+        check(target && target.kind === 'bot', 'Only bots have a level');
+        check(isBotLevel(msg.level), 'Unknown bot level');
+        target.level = msg.level;
+        room.broadcastRoom();
+        return;
+      }
       case 'removeSeat': {
         hostOnly();
         lobbyOnly();

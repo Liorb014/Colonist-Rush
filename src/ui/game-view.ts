@@ -1,4 +1,4 @@
-import { GENTLE_STORM_VP, GameError, cardTotal, handSize, hallCardTotal, isGood, resCount } from '../game/game';
+import { GENTLE_STORM_VP, GameError, cardTotal, goodsCount, handSize, hallCardTotal, isGood, resCount } from '../game/game';
 import {
   CARD_INFO,
   CARD_TYPES,
@@ -14,15 +14,16 @@ import {
   RAID,
   RESOURCES,
   RESOURCE_INFO,
+  emptyGoods,
   emptyRes,
   hallDrawTop,
   type Action,
   type BuildKind,
   type CardType,
   type Good,
-  type GoodsMap,
   type Hall,
   type HallCard,
+  type HallParams,
   type LogEntry,
   type Player,
   type Resource,
@@ -41,14 +42,14 @@ import type { Session } from './session';
 import type { ChatEntry } from '../net/protocol';
 import { openSettings } from './settings';
 
-/** Hall cards that are played on a corner. */
-type CardMode = 'muster' | 'drill' | 'harvest' | 'masonry';
-const CARD_MODES: readonly string[] = ['muster', 'drill', 'harvest', 'masonry'] satisfies CardMode[];
+/** Hall cards that are played on the board: on a corner, a road or a tile. */
+type CardMode = 'muster' | 'drill' | 'harvest' | 'masonry' | 'blueprints' | 'turncoat' | 'ambush' | 'envoy' | 'peddler' | 'tinkerer';
+const CARD_MODES: readonly string[] = ['muster', 'drill', 'harvest', 'masonry', 'blueprints', 'turncoat', 'ambush', 'envoy', 'peddler', 'tinkerer'] satisfies CardMode[];
 const isCardMode = (m: unknown): m is CardMode => CARD_MODES.includes(m as string);
 
 type Mode = null | 'road' | 'ship' | 'outpost' | 'stronghold' | 'guard' | 'promote' | 'activate' | 'palisade' | 'chase' | CardMode;
 type BuildMode = Exclude<Mode, null | 'chase' | CardMode>;
-type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules' | 'halls';
+type UserModal = null | 'trade' | 'windfall' | 'embargo' | 'rules' | 'halls' | 'hallPick';
 type TradeTab = 'players' | 'bank';
 type OverTab = 'score' | 'stats' | 'dice';
 
@@ -111,8 +112,35 @@ const resCards = (m: Partial<ResourceMap>) =>
 const tradeCards = (x: TradeCard, n: number) =>
   `<span class="mini-card" style="--c:${tradeInfo(x).color}" title="${tradeName(x)}">${tradeIcon(x)}<b>${n}</b></span>`;
 
-/** Goods as drawings with counts. */
-const goodsLine = (m: GoodsMap) => GOODS.map((g) => `<span class="nowrap" title="${goodName(g)}">${art(g)} ${m[g]}</span>`).join(' ');
+/**
+ * Seven-segment LED digits in a 12 by 20 box: each segment's outline, and where it sits across its digit
+ * (0 at the left, 1 at the right), so a light can run along a number from its first digit to its last.
+ */
+const ledH = (y: number) => `1.4,${y} 2.4,${y - 1} 9.6,${y - 1} 10.6,${y} 9.6,${y + 1} 2.4,${y + 1}`;
+const ledV = (x: number, y1: number, y2: number) => `${x},${y1} ${x + 1},${y1 + 1} ${x + 1},${y2 - 1} ${x},${y2} ${x - 1},${y2 - 1} ${x - 1},${y1 + 1}`;
+const LED_SEGS: Array<[string, string, number]> = [
+  ['a', ledH(1.5), 0.5],
+  ['b', ledV(11, 2.1, 9.7), 0.95],
+  ['c', ledV(11, 10.3, 17.9), 0.95],
+  ['d', ledH(18.5), 0.5],
+  ['e', ledV(1, 10.3, 17.9), 0.05],
+  ['f', ledV(1, 2.1, 9.7), 0.05],
+  ['g', ledH(10), 0.5],
+];
+const LED_DIGITS = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
+
+/** A number in LED digits. `over`: lit red, with a light running along it from its first digit to its last, over and over. */
+function led(n: number, over: boolean, title: string): string {
+  const digits = String(Math.max(0, Math.floor(n))).split('');
+  const svgs = digits
+    .map((ch, i) => {
+      const on = LED_DIGITS[Number(ch)];
+      const segs = LED_SEGS.map(([s, points, x]) => `<polygon points="${points}" class="seg${on.includes(s) ? ' on' : ''}" style="--x:${((i + x) / digits.length).toFixed(2)}"/>`).join('');
+      return `<svg viewBox="0 0 12 20" aria-hidden="true">${segs}</svg>`;
+    })
+    .join('');
+  return `<span class="led${over ? ' over' : ''}" role="img" aria-label="${n}" title="${title}">${svgs}</span>`;
+}
 
 /** Which resource tile makes which good, such as "🐑 Sheep → Sailcloth". */
 const goodsSources = () =>
@@ -133,6 +161,8 @@ const VERTEX_ACTIONS: Partial<Record<Exclude<Mode, null>, (vertex: number) => Ac
   drill: (vertex) => ({ type: 'playHallCard', card: 'drill', vertex }),
   harvest: (vertex) => ({ type: 'playHallCard', card: 'harvest', vertex }),
   masonry: (vertex) => ({ type: 'playHallCard', card: 'masonry', vertex }),
+  blueprints: (vertex) => ({ type: 'playHallCard', card: 'blueprints', vertex }),
+  ambush: (vertex) => ({ type: 'playHallCard', card: 'ambush', vertex }),
 };
 
 /** The end of "Click a glowing spot to …" for each mode. */
@@ -150,6 +180,12 @@ const MODE_TEXT: Record<Exclude<Mode, null>, string> = {
   drill: 'promote a guard for free',
   harvest: 'harvest around that city',
   masonry: 'build a free wall',
+  blueprints: 'turn that settlement into a city',
+  turncoat: 'win that guard over',
+  ambush: 'drive that guard off',
+  envoy: 'remove that road',
+  peddler: 'set up the peddler there',
+  tinkerer: 'pick a number to swap',
 };
 
 const clock = (ms: number) => {
@@ -224,13 +260,18 @@ export class GameView {
   private mode: Mode = null;
   private modal: UserModal = null;
   /** Hall boxes turned over to show their red die numbers, such as "lore-3". */
-  private flippedBoxes = new Set<string>();
   private tradeTab: TradeTab = 'players';
   private overTab: OverTab = 'score';
   private overDismissed = false;
   private discardSel = emptyRes();
+  private discardGoods = emptyGoods();
   private goldSel = emptyRes();
   private windfallPicks: Resource[] = [];
+  /** The first pick of a two-step hall card: Turncoat's rival guard, or Tinkerer's first tile. */
+  private cardSel: number | null = null;
+  /** The hall card whose choice window is open, and the dice chosen for an Omen. */
+  private hallPick: HallCard | null = null;
+  private omenDice: [number, number] = [0, 0];
   /** Trailblazer on a sea map: lay ships instead of roads. */
   private trailShips = false;
   private timerTick: number | null = null;
@@ -497,9 +538,15 @@ export class GameView {
 
     if (!this.canBuild || (this.mode === 'chase' && !this.myTurn)) this.mode = null;
     if (isCardMode(this.mode) && (!g.mayPlayHallCards(this.meId) || !this.me.hallCards.includes(this.mode))) this.mode = null;
+    if (this.mode !== 'turncoat' && this.mode !== 'tinkerer') this.cardSel = null;
+    const pick = this.hallPick;
+    if (this.modal === 'hallPick' && (!pick || !this.me.hallCards.includes(pick) || !g.mayPlayHallCard(this.meId, pick))) this.modal = null;
     if (this.modal === 'halls' && !g.rules.raiders) this.modal = null;
     if (g.phase !== 'trailblazer') this.trailShips = false;
-    if (g.phase !== 'discard') this.discardSel = emptyRes();
+    if (g.phase !== 'discard') {
+      this.discardSel = emptyRes();
+      this.discardGoods = emptyGoods();
+    }
     if (this.me.goldOwed <= 0) this.goldSel = emptyRes();
     this.render();
   }
@@ -529,12 +576,13 @@ export class GameView {
     if (k === 'steal') {
       // Lines from before victims were named by seat only carry the name.
       const robbedMe = p.vid === undefined ? p.victim === myName : p.vid === this.meId;
-      const res = logParams(e, this.meId).res as Resource | undefined;
+      const seen = logParams(e, this.meId);
+      const res = (seen.res ?? seen.good) as TradeCard | undefined;
       if (robbedMe) {
         sounds.add('steal');
         this.robbedAlert(e.player, res);
       } else if (mine) {
-        const card = res ? `${icon(res)} <b>${resName(res)}</b>` : t('a card');
+        const card = res ? `${tradeIcon(res)} <b>${tradeName(res)}</b>` : t('a card');
         this.toast(tHtml('You stole {card} from {name}', { card, name: `<b>${esc(String(p.victim ?? ''))}</b>` }), 'good');
       }
       return;
@@ -542,6 +590,17 @@ export class GameView {
     if (k === 'tribute') {
       if (p.vid === this.meId) sounds.add('steal');
       if (mine || p.vid === this.meId) this.toast(logHtml(e, this.meId), mine ? 'good' : 'bad');
+      return;
+    }
+    // Hall cards that take from other players: the player and the ones they took from hear about it.
+    if (k === 'broker' || k === 'informer' || k === 'feast') {
+      const robbed = p.vid === this.meId || p.oid === this.meId;
+      if (robbed) sounds.add('steal');
+      if (mine || robbed) this.toast(logHtml(e, this.meId), mine ? 'good' : 'bad');
+      return;
+    }
+    if (k === 'wharf') {
+      if (mine || p.oid === this.meId) this.toast(logHtml(e, this.meId), 'info');
       return;
     }
     if (k === 'hallDraw' && mine) {
@@ -574,7 +633,20 @@ export class GameView {
       case 'hallPicks':
       case 'hallScholar':
       case 'hallRally':
+      case 'hallForge':
+      case 'convoy':
         if (mine) kind = 'good';
+        break;
+      case 'levy':
+      case 'unrest':
+      case 'tinker':
+        kind = mine ? 'good' : 'info';
+        break;
+      case 'peddler':
+      case 'turncoat':
+      case 'envoy':
+      case 'ambush':
+        kind = mine ? 'good' : p.oid === this.meId || p.fid === this.meId ? 'bad' : 'info';
         break;
       case 'hallWasted':
         if (mine) kind = 'info';
@@ -624,16 +696,16 @@ export class GameView {
   }
 
   /** A big notice over the board for the player who was just robbed, showing the card they lost. */
-  private robbedAlert(thiefId: number | undefined, res: Resource | undefined): void {
+  private robbedAlert(thiefId: number | undefined, res: TradeCard | undefined): void {
     const thief = thiefId === undefined ? null : this.g.players[thiefId];
     const who = thief ? `<b>${esc(thief.name)}</b>` : t('Someone');
     const card = res
-      ? `<div class="rob-card" style="--c:${RESOURCE_INFO[res].color}"><span class="icon">${icon(res)}</span><span class="label">${resName(res)}</span></div>`
+      ? `<div class="rob-card" style="--c:${tradeInfo(res).color}"><span class="icon">${tradeIcon(res)}</span><span class="label">${tradeName(res)}</span></div>`
       : `<div class="rob-card unknown"><span class="icon">${art('hand')}</span></div>`;
     const el = this.el.rob;
     el.style.setProperty('--pc', thief?.color ?? '#e05a5a');
     el.innerHTML = `${card}<div class="rob-text"><span class="rob-title">${art('thief')} ${tHtml('{name} robbed you!', { name: who })}</span>
-      <small>${res ? tHtml('You lost {card}', { card: `${icon(res)} ${resName(res)}` }) : t('You lost a card')}</small></div>`;
+      <small>${res ? tHtml('You lost {card}', { card: `${tradeIcon(res)} ${tradeName(res)}` }) : t('You lost a card')}</small></div>`;
     el.hidden = false;
     el.classList.remove('show');
     void el.offsetWidth;
@@ -743,32 +815,21 @@ export class GameView {
     if (v !== null) this.clickVertex(+v);
     else if (e !== null) this.clickEdge(+e);
     else if (h !== null) this.clickHex(+h);
-    else if (action === 'flip-box') {
-      // Turned in place, without a render, so the box can animate.
-      this.flipBox(target.closest('[data-action]') as HTMLElement);
-      return;
-    } else if (action !== null) {
+    else if (action !== null) {
       if (target.closest('button')) sound.play('click');
       this.doAction(action, attr('[data-action]', 'data-arg') ?? '');
     } else return;
     this.render();
   };
 
-  /** Turns a hall box over, or back. */
-  private flipBox(box: HTMLElement): void {
-    const key = box.dataset.arg ?? '';
-    const on = !this.flippedBoxes.has(key);
-    if (on) this.flippedBoxes.add(key);
-    else this.flippedBoxes.delete(key);
-    box.classList.toggle('flipped', on);
-    box.setAttribute('aria-pressed', String(on));
-    sound.play('click');
-  }
-
   private clickVertex(v: number): void {
     const g = this.g;
     if (this.myTurn && g.phase === 'setup' && g.setupStage === 'outpost') {
       this.act({ type: 'placeSetupOutpost', vertex: v });
+      return;
+    }
+    if (this.mode === 'turncoat') {
+      this.pickTurncoat(v);
       return;
     }
     const make = this.mode ? VERTEX_ACTIONS[this.mode] : undefined;
@@ -779,6 +840,23 @@ export class GameView {
     this.act(make(v));
   }
 
+  /** Turncoat: first the rival guard, then (when a corner fits) where the guard that joins me stands. */
+  private pickTurncoat(v: number): void {
+    const foe = this.cardSel;
+    const spots = foe === null ? [] : this.g.turncoatSpots(this.meId, foe);
+    if (foe !== null && v === foe && !spots.includes(v)) {
+      this.cardSel = null;
+      return;
+    }
+    if (foe === null && this.g.turncoatSpots(this.meId, v).length > 0) {
+      this.cardSel = v;
+      return;
+    }
+    this.mode = null;
+    this.cardSel = null;
+    this.act(foe === null ? { type: 'playHallCard', card: 'turncoat', vertex: v } : { type: 'playHallCard', card: 'turncoat', vertex: foe, params: { vertex2: v } });
+  }
+
   private clickEdge(e: number): void {
     const g = this.g;
     if (this.myTurn && g.phase === 'setup' && g.setupStage === 'road') this.act({ type: 'placeSetupRoad', edge: e });
@@ -787,6 +865,9 @@ export class GameView {
       const type = this.mode === 'ship' ? 'buildShip' : 'buildRoad';
       this.mode = null;
       this.act({ type, edge: e });
+    } else if (this.mode === 'envoy') {
+      this.mode = null;
+      this.act({ type: 'playHallCard', card: 'envoy', params: { edge: e } });
     }
   }
 
@@ -799,7 +880,20 @@ export class GameView {
   }
 
   private clickHex(h: number): void {
-    if (this.myTurn && this.g.phase === 'storm') this.act({ type: 'moveStorm', hex: h });
+    if (this.mode === 'peddler') {
+      this.mode = null;
+      this.act({ type: 'playHallCard', card: 'peddler', params: { hexes: [h] } });
+    } else if (this.mode === 'tinkerer') {
+      // Two tiles: the first stays marked until the second is picked (a second click on it takes it back).
+      const first = this.cardSel;
+      if (first === null) this.cardSel = h;
+      else if (first === h) this.cardSel = null;
+      else {
+        this.mode = null;
+        this.cardSel = null;
+        this.act({ type: 'playHallCard', card: 'tinkerer', params: { hexes: [first, h] } });
+      }
+    } else if (this.myTurn && this.g.phase === 'storm') this.act({ type: 'moveStorm', hex: h });
   }
 
   private doAction(action: string, arg: string): void {
@@ -856,15 +950,57 @@ export class GameView {
       case 'play-hall': {
         const card = arg as HallCard;
         const info = HALL_CARD_INFO[card];
-        const mode = info.target ? (card as CardMode) : null;
-        if (mode && g.hallCardSpots(this.meId, card).length) {
+        const useful = g.hallCardUseful(this.meId, card);
+        if (useful && info.target && isCardMode(card)) {
           this.modal = null;
-          this.mode = this.mode === mode ? null : mode;
+          this.cardSel = null;
+          this.mode = this.mode === card ? null : card;
+          break;
+        }
+        if (useful && info.pick) {
+          this.mode = null;
+          this.hallPick = card;
+          this.omenDice = [0, 0];
+          this.modal = 'hallPick';
           break;
         }
         // A card that does nothing now can still be played, to make room in a full hand.
-        if (!g.hallCardUseful(this.meId, card) && !confirm(t('{card} does nothing right now. Play it anyway to free a slot?', { card: t(info.label) }))) break;
+        if (!useful && !confirm(t('{card} does nothing right now. Play it anyway to free a slot?', { card: hallCardName(card) }))) break;
         this.act({ type: 'playHallCard', card });
+        break;
+      }
+      case 'hall-pick': {
+        const card = this.hallPick;
+        if (!card) break;
+        const params: HallParams = {};
+        switch (HALL_CARD_INFO[card].pick) {
+          case 'player':
+            params.player = +arg;
+            break;
+          case 'resource':
+            params.res = arg as Resource;
+            break;
+          case 'good':
+            params.good = arg as Good;
+            break;
+          case 'trade':
+            params.trade = arg as TradeCard;
+            break;
+          case 'hall':
+            params.hall = arg as Hall;
+            break;
+        }
+        if (this.act({ type: 'playHallCard', card, params })) this.modal = null;
+        break;
+      }
+      case 'omen-die': {
+        const [i, n] = arg.split(':').map(Number);
+        this.omenDice[i] = n;
+        break;
+      }
+      case 'omen-confirm': {
+        const [a, b] = this.omenDice;
+        if (a && b && this.act({ type: 'playHallCard', card: 'omen', params: { dice: [a, b] } })) this.modal = null;
         break;
       }
       case 'settings':
@@ -895,13 +1031,23 @@ export class GameView {
         this.overTab = arg as OverTab;
         break;
       case 'discard-inc':
-        if (this.discardSel[res] < this.me.hand[res] && resCount(this.discardSel) < g.pendingDiscard[this.meId]) this.discardSel[res]++;
+        if (this.discardSel[res] < this.me.hand[res] && this.discardPicked() < g.pendingDiscard[this.meId]) this.discardSel[res]++;
         break;
       case 'discard-dec':
         if (this.discardSel[res] > 0) this.discardSel[res]--;
         break;
+      case 'discard-good-inc': {
+        const x = arg as Good;
+        if (this.discardGoods[x] < this.me.goods[x] && this.discardPicked() < g.pendingDiscard[this.meId]) this.discardGoods[x]++;
+        break;
+      }
+      case 'discard-good-dec': {
+        const x = arg as Good;
+        if (this.discardGoods[x] > 0) this.discardGoods[x]--;
+        break;
+      }
       case 'discard-confirm':
-        this.act({ type: 'discard', resources: this.discardSel });
+        this.act({ type: 'discard', resources: { ...this.discardSel }, goods: { ...this.discardGoods } });
         break;
       case 'gold-inc':
         if (resCount(this.goldSel) < this.goldDue() && this.goldSel[res] < g.bank[res]) this.goldSel[res]++;
@@ -1036,7 +1182,14 @@ export class GameView {
       case 'drill':
       case 'harvest':
       case 'masonry':
+      case 'blueprints':
+      case 'ambush':
+      case 'envoy':
+      case 'peddler':
+      case 'tinkerer':
         return g.hallCardSpots(me, mode);
+      case 'turncoat':
+        return this.cardSel === null ? g.hallCardSpots(me, mode) : g.turncoatSpots(me, this.cardSel);
     }
   }
 
@@ -1044,10 +1197,13 @@ export class GameView {
     const mode = this.mode;
     if (!this.canBuild || !mode) return { kind: 'none' };
     const ids = this.modeSpots(mode);
+    const sel = this.cardSel === null ? [] : [this.cardSel];
     if (mode === 'road' || mode === 'ship') return { kind: mode === 'road' ? 'roads' : 'ships', ids };
+    if (mode === 'envoy') return { kind: 'roads', ids };
+    if (mode === 'peddler' || mode === 'tinkerer') return { kind: 'hexes', ids, sel };
     if (mode === 'outpost') return { kind: 'outposts', ids };
-    if (mode === 'stronghold' || mode === 'palisade' || mode === 'harvest' || mode === 'masonry') return { kind: 'strongholds', ids };
-    return { kind: 'corners', ids };
+    if (mode === 'stronghold' || mode === 'palisade' || mode === 'harvest' || mode === 'masonry' || mode === 'blueprints') return { kind: 'strongholds', ids };
+    return { kind: 'corners', ids, sel };
   }
 
   private highlight(): Highlight {
@@ -1071,7 +1227,12 @@ export class GameView {
   }
 
   private modePrompt(): string {
-    return `${tHtml('Click a glowing spot to {what}.', { what: t(MODE_TEXT[this.mode!]) })} ${t('<kbd>Esc</kbd> cancels.')}`;
+    let what = MODE_TEXT[this.mode!];
+    // The second pick of a two-step card.
+    if (this.cardSel !== null && this.mode === 'turncoat') what = 'place the guard that joins you';
+    if (this.cardSel !== null && this.mode === 'tinkerer') what = 'pick the number to swap it with';
+    const card = isCardMode(this.mode) ? `${art(this.mode)} <b>${hallCardName(this.mode)}</b>: ` : '';
+    return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
   }
 
   private prompt(): string {
@@ -1080,6 +1241,7 @@ export class GameView {
     if (g.phase === 'over') return t('{name} wins the island!', { name: g.players[g.winner!].name });
     if (g.phase === 'discard') {
       const need = g.pendingDiscard[this.meId];
+      if (need > 0 && g.discardFor === 'unrest') return tn('Unrest! Discard {n} card.', 'Unrest! Discard {n} cards.', need);
       if (need > 0) return tn('The Storm hits! Discard {n} card.', 'The Storm hits! Discard {n} cards.', need);
       const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => p.name);
       return t('Waiting for {names} to discard…', { names: waiting.join(', ') });
@@ -1110,6 +1272,7 @@ export class GameView {
         return `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
       case 'storm': {
         if (g.chasing) return t('Your guard chases the Storm: pick a new land tile for it.');
+        if (g.sweep) return `${art('stormcaller')} <b>${hallCardName('stormcaller')}</b>: ${t('move the Storm, then take 1 card at random from everyone beside it.')}`;
         const sea = g.maelstromSpots().length > 0;
         // One span keeps the sentence and its drawing together in the prompt's flex row.
         const base = sea
@@ -1122,8 +1285,9 @@ export class GameView {
         return t('Choose who to rob.');
       case 'trailblazer': {
         const n = g.freeRoads;
-        // In Guards & Raiders the free roads come from the Surveyors hall card.
-        const card = g.rules.raiders ? hallCardName('scholar') : cardName('trailblazer');
+        // In Guards & Raiders the free roads come from a hall card: Surveyors, or an Envoy that took back one of my roads.
+        const by = g.freeRoadsBy;
+        const card = by === 'envoy' || by === 'scholar' ? hallCardName(by) : g.rules.raiders ? hallCardName('scholar') : cardName('trailblazer');
         if (!g.board.seafaring) return tn('{card}: place {n} free road.', '{card}: place {n} free roads.', n, { card });
         const kind = this.trailKind();
         const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
@@ -1243,9 +1407,14 @@ export class GameView {
     const strength = g.raidStrength();
     const defense = g.players.reduce((s, p) => s + g.defenseOf(p.id), 0);
     const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready guards.');
+    // The pill: which sea tile the fleet is on, over the cities it would attack against the guards' defense.
+    const at = Math.min(step, RAID.track);
     return `<div class="fleet${raiding ? ' raiding' : ''}">
       <div class="fleet-track" title="${where}">${tiles}<span class="fleet-isle">${art('island')}</span>${ship}</div>
-      <div class="fleet-vs ${defense >= strength ? 'safe' : 'danger'}" title="${title}"><span>${art('raiders')} ${strength}</span><small>${t('vs')}</small><span>${art('guard')} ${defense}</span></div>
+      <div class="fleet-vs ${defense >= strength ? 'safe' : 'danger'}" title="${where} ${title}">
+        <div class="fleet-step${near ? ' near' : ''}" aria-label="${t('The raider fleet is on tile {n} of {max}', { n: at, max: RAID.track })}">${art('raiders')}<b>${at}</b><small>/${RAID.track}</small></div>
+        <div class="fleet-sides"><span title="${t('Cities')}">${art('stronghold')} ${strength}</span><small>${t('vs')}</small><span title="${t('Defense')}">${art('guard')} ${defense}</span></div>
+      </div>
     </div>`;
   }
 
@@ -1295,13 +1464,19 @@ export class GameView {
   }
 
   /** A player's card count. Mine lights up red (a warning sign) while a 7 would cost me half my hand. */
+  /**
+   * A player's cards in hand (resources and goods) in LED digits: red, with a light running along the
+   * number, while they hold more than their limit and a 7 would cost them half.
+   */
   private handCount(p: Player): string {
     const n = handSize(p);
     const g = this.g;
-    if (p.id !== this.meId || !prefs().warnings || g.phase === 'over') return String(n);
     const limit = g.discardLimitFor(p.id);
-    if (n <= limit) return String(n);
-    return `<span class="hand-count over-limit" title="${t('You hold more than {n} cards: a 7 takes half of them.', { n: limit })}">${n}</span>`;
+    const over = prefs().warnings && g.phase !== 'over' && n > limit;
+    let title = t('Cards in hand (resources and goods)');
+    if (over && p.id === this.meId) title = t('You hold more than {n} cards: a 7 takes half of them.', { n: limit });
+    else if (over) title = t('{name} holds more than {n} cards: a 7 takes half of them.', { name: p.name, n: limit });
+    return led(n, over, title);
   }
 
   private renderDice(): string {
@@ -1312,13 +1487,17 @@ export class GameView {
     const roller = g.players[g.lastRoller];
     const rolling = Date.now() < this.diceAnimUntil ? ' rolling' : '';
     const hall = g.eventHall;
+    // Guards & Raiders: the event die, a die like the others. Three faces show the black raider ship; the
+    // other three are the halls' colours with their goods, and then the red die says which levels draw a card.
     let event = '';
-    if (g.rules.raiders && g.eventShip) event = `<span class="event-die ship" title="${t('The raider fleet moves closer')}">${art('raiders')}</span>`;
+    let linked = '';
+    if (g.rules.raiders && g.eventShip) event = `<span class="event-die ship" title="${t('Event die: the raider ship. The raider fleet moves 1 step closer.')}">${art('raiders')}</span>`;
     else if (g.rules.raiders && g.eventShip === false && hall) {
-      const title = t('{hall}: every player with this hall at level {n} or higher draws a hall card', { hall: hallName(hall), n: Math.max(1, b - 1) });
-      event = `<span class="event-die hall" style="--hc:${HALL_INFO[hall].color}" title="${title}">${art(hall)}</span>`;
+      const title = t('Event die: the {hall}. With the red die on {r}, every player with this hall at level {n} or higher draws a hall card.', { hall: hallName(hall), r: b, n: Math.max(1, b - 1) });
+      event = `<span class="event-die hall" title="${title}">${art(HALL_INFO[hall].good)}</span>`;
+      linked = ` style="--hc:${HALL_INFO[hall].color}"`;
     } else if (g.rules.raiders && g.eventShip === false) event = `<span class="event-die" title="${t('The raiders hold back')}">${art('anchor')}</span>`;
-    return `<div class="dice${g.hasRolled ? '' : ' stale'}${rolling}" title="${t('{name} rolled {n}', { name: roller.name, n: a + b })}">
+    return `<div class="dice${g.hasRolled ? '' : ' stale'}${rolling}${linked ? ' hall-roll' : ''}"${linked} title="${t('{name} rolled {n}', { name: roller.name, n: a + b })}">
       <span class="dot" style="background:${roller.color}"></span>${die(a)}${die(b, g.rules.raiders ? 'red' : '')}${event}<span class="sum ${a + b === 7 ? 'seven' : ''}">${a + b}</span>${lucky ? `<span class="lucky-badge">×2</span>` : ''}</div>`;
   }
 
@@ -1369,7 +1548,7 @@ export class GameView {
         const active = g.current === p.id && g.phase !== 'over';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         const crowns = g.rules.raiders ? art('crown').repeat(g.crownsOf(p.id)) : '';
-        const badges = `${g.longestRoadHolder === p.id ? art('road') : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}`;
+        const badges = `${g.longestRoadHolder === p.id ? art('road') : ''}${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}${g.peddler?.owner === p.id ? art('peddler') : ''}`;
         // Guards & Raiders has hall cards where other games have development cards.
         const cards = g.rules.raiders ? `${art('hallcard')}${hallCardTotal(p)}` : `${art('card')}${cardTotal(p)}`;
         return `<button type="button" class="strip-player ${active ? 'active' : ''} ${waiting ? 'waiting' : ''} ${isMe ? 'me' : ''}" style="--pc:${p.color}" data-action="sheet" title="${esc(p.name)}">
@@ -1467,25 +1646,30 @@ export class GameView {
       })
       .join('');
 
-    // Hall cards: played on my own turn after the roll; the ones that need a corner light up the board first.
-    const mayPlayHall = g.mayPlayHallCards(this.meId);
+    // Hall cards: played on my own turn after the roll (an Omen before it); the ones played on the board light it up first.
     const hallCounts = new Map<HallCard, number>();
     for (const c of me.hallCards) hallCounts.set(c, (hallCounts.get(c) ?? 0) + 1);
     const hallCards = [...hallCounts.entries()]
       .map(([c, n]) => {
         const info = HALL_CARD_INFO[c];
-        const hint = mayPlayHall ? '' : ` ${t('(play on your turn, after the roll)')}`;
+        const mayPlayHall = g.mayPlayHallCard(this.meId, c);
+        const hint = mayPlayHall ? '' : ` ${info.beforeRoll ? t('(play on your turn, before the roll)') : t('(play on your turn, after the roll)')}`;
         return `<button class="dev-card hall-card ${mayPlayHall ? 'ready' : ''} ${this.mode === c ? 'active' : ''}" style="--hc:${HALL_INFO[info.hall].color}" ${mayPlayHall ? '' : 'disabled'} data-action="play-hall" data-arg="${c}" title="${hallName(info.hall)} · ${hallCardText(c)}${hint}">
           <span class="icon">${art(c)}</span><span class="dev-name">${hallCardName(c)}</span>${n > 1 ? `<span class="n">×${n}</span>` : ''}
         </button>`;
       })
       .join('');
 
+    // The pieces I have left to build with, on their buttons.
+    const piecesLeft: Partial<Record<BuildMode, number>> = { road: me.roadsLeft, ship: me.shipsLeft, outpost: me.outpostsLeft, stronghold: me.strongholdsLeft };
     const btn = (kind: BuildMode, label: string) => {
       const spots = main ? this.modeSpots(kind).length : 0;
       const ok = main && g.canAfford(this.meId, kind) && spots > 0;
+      const left = piecesLeft[kind];
+      const leftBadge =
+        left === undefined ? '' : `<span class="left${left ? '' : ' none'}" title="${tn('{n} piece left', '{n} pieces left', left, { n: left })}">${left}</span>`;
       return `<button class="build ${this.mode === kind ? 'active' : ''}" data-action="mode" data-arg="${kind}" ${ok ? '' : 'disabled'}>
-        <span class="b-name">${art(kind)} ${label}</span><span class="costs res-row">${costChips(kind)}</span></button>`;
+        <span class="b-name">${art(kind)} ${label}</span><span class="costs res-row">${costChips(kind)}</span>${leftBadge}</button>`;
     };
     // Guards & Raiders has no development cards, so no button to buy one.
     const canBuy = main && g.canAfford(this.meId, 'card') && g.deckSize > 0;
@@ -1555,12 +1739,12 @@ export class GameView {
           p.defender ? `<span class="badge">${art('guard')} ${t('Defender')}${p.defender > 1 ? ` ×${p.defender}` : ''}</span>` : '',
           ...HALLS.filter((h) => g.crowns[h] === p.id).map((h) => `<span class="badge crown" title="${t('Holds the crown of this hall: +2 VP')}">${art('crown')} ${hallName(h)}</span>`),
           p.honors ? `<span class="badge" title="${t('Victory point hall cards, shown at once')}">${art('honor')} ${t('Honors')}${p.honors > 1 ? ` ×${p.honors}` : ''}</span>` : '',
+          g.peddler?.owner === p.id ? `<span class="badge" title="${hallCardText('peddler')}">${art('peddler')} ${hallCardName('peddler')}</span>` : '',
         ].join('');
         const halls = g.rules.raiders
           ? `<div class="stats halls-stats">
               ${HALLS.map((h) => `<span class="nowrap" title="${hallName(h)}">${art(h)} ${p.halls[h]}</span>`).join('')}
               <span class="sep"></span>
-              ${goodsLine(p.goods)}
               <span title="${t('Hall cards')}">${art('hallcard')} ${hallCardTotal(p)}</span>
             </div>`
           : '';
@@ -1573,7 +1757,7 @@ export class GameView {
               <span class="vp" title="${isMe || g.rules.raiders ? t('Victory points') : t('Victory points (hidden VP cards not shown)')}">${vp}<small>${t('VP')}</small></span>
             </div>
             <div class="stats">
-              <span title="${t('Resource cards')}">${art('hand')} ${this.handCount(p)}</span>
+              <span class="hand-stat">${art('hand')} ${this.handCount(p)}</span>
               ${g.rules.raiders ? '' : `<span title="${t('Development cards')}">${art('card')} ${cardTotal(p)}</span>`}
               <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">${art('road')} ${p.longestRoad}</span>
               ${g.rules.raiders ? '' : `<span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>`}
@@ -1628,13 +1812,70 @@ export class GameView {
         return this.modalRules();
       case 'halls':
         return g.rules.raiders ? this.modalHalls() : '';
+      case 'hallPick':
+        return this.hallPick ? this.modalHallPick(this.hallPick) : '';
       default:
         return '';
     }
   }
 
+  /** The choice a hall card asks for: a player, a resource, a good, a hall, or the dice. */
+  private modalHallPick(card: HallCard): string {
+    const g = this.g;
+    const info = HALL_CARD_INFO[card];
+    const chip = (x: string, label: string, ok = true, title = '') =>
+      `<button class="chip" data-action="hall-pick" data-arg="${x}" ${ok ? '' : 'disabled'}${title ? ` title="${title}"` : ''}>${art(x as TradeCard)}<small>${label}</small></button>`;
+    let body: string;
+    switch (info.pick) {
+      case 'player': {
+        const who = g.hallVictims(this.meId, card);
+        body = `<div class="choices">${who
+          .map((pid) => {
+            const p = g.players[pid];
+            const has = card === 'informer' ? t('{n} hall cards', { n: hallCardTotal(p) }) : tn('{n} card', '{n} cards', handSize(p));
+            return `<button class="choice" data-action="hall-pick" data-arg="${pid}" style="--pc:${p.color}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>${esc(p.name)} <small>${has} · ${t('{n} VP', { n: g.publicVp(pid) })}</small></button>`;
+          })
+          .join('')}</div>`;
+        break;
+      }
+      case 'resource':
+        body = `<div class="chips res-row">${RESOURCES.map((r) => chip(r, resName(r))).join('')}</div>`;
+        break;
+      case 'good':
+        body = `<div class="chips res-row">${GOODS.map((x) => chip(x, goodName(x))).join('')}</div>`;
+        break;
+      case 'trade':
+        body = `<div class="chips res-row">${RESOURCES.map((r) => chip(r, resName(r))).join('')}</div>
+          <div class="chips res-row">${GOODS.map((x) => chip(x, goodName(x))).join('')}</div>`;
+        break;
+      case 'hall':
+        body = `<div class="chips res-row">${HALLS.map((h) => {
+          const lv = this.me.halls[h];
+          const ok = g.canRaiseHall(this.meId, h, 1);
+          const cost = lv < HALL.max ? `${t('Level {n}', { n: lv + 1 })} · ${art(HALL_INFO[h].good).repeat(lv)}` : t('Top level');
+          return `<button class="chip hall-chip" data-action="hall-pick" data-arg="${h}" ${ok ? '' : 'disabled'}>${art(h)}<small>${hallName(h)}</small><small class="cost-goods">${cost}</small></button>`;
+        }).join('')}</div>`;
+        break;
+      case 'dice': {
+        const [a, b] = this.omenDice;
+        const row = (i: number, cls: string, sel: number) =>
+          `<div class="omen-row">${[1, 2, 3, 4, 5, 6].map((n) => `<button class="omen-die ${sel === n ? 'sel' : ''}" data-action="omen-die" data-arg="${i}:${n}" aria-pressed="${sel === n}">${die(n, cls)}</button>`).join('')}</div>`;
+        const total = a && b ? `<p class="picks">${t('Total: {n}', { n: a + b })}${a + b === 7 ? ` <small>${t('(a 7 moves the Storm)')}</small>` : ''}</p>` : '<p class="picks">&nbsp;</p>';
+        body = `${row(0, '', a)}${row(1, 'red', b)}${total}`;
+        break;
+      }
+      default:
+        body = '';
+    }
+    const confirm = info.pick === 'dice' ? `<button class="primary" data-action="omen-confirm" ${this.omenDice[0] && this.omenDice[1] ? '' : 'disabled'}>${t('Roll these')}</button>` : '';
+    return this.wrapModal('hallPick', `
+      <h2>${art(card)} ${hallCardName(card)}</h2><p>${hallCardText(card)}</p>
+      ${body}
+      <div class="modal-actions"><button data-action="close">${t('Cancel')}</button>${confirm}</div>`, 'hall-pick-modal');
+  }
+
   /** Guards & Raiders: my goods, my three halls with what raising them costs and gives, and everyone's levels. */
-  /** The halls window: a C-shaped board per hall, its five levels on boxes that flip to show their red die numbers. */
+  /** The halls window: a C-shaped board per hall, its five levels on boxes that are bought with a click and turn over to show their red die numbers. */
   private modalHalls(): string {
     const g = this.g;
     const me = this.me;
@@ -1645,7 +1886,7 @@ export class GameView {
       .map(
         (p) => `<li style="--pc:${p.color}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(p.name)}</span>
           <span class="hall-levels">${HALLS.map((h) => `<span title="${hallName(h)}">${art(h)} ${p.halls[h]}</span>`).join('')}</span>
-          <span class="muted">${goodsLine(p.goods)} · ${t('{n} hall cards', { n: hallCardTotal(p) })}</span></li>`,
+          <span class="muted">${t('{n} hall cards', { n: hallCardTotal(p) })}</span></li>`,
       )
       .join('');
     const event =
@@ -1661,7 +1902,7 @@ export class GameView {
       <div class="goods-have"><div class="mini-cards res-row">${GOODS.map((x) => tradeCards(x, me.goods[x])).join('')}</div>
         <small class="muted">${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}</small></div>
       <div class="hall-boards">${boards}</div>
-      <p class="muted halls-how">${tHtml('Tap a box to turn it over: its back shows the red die numbers that bring that level a hall card when the event die shows the hall (at most {n} in hand; victory point cards are shown at once). You hold {have}.', { n: HALL.hand, have: `<b>${hallCardTotal(me)}/${HALL.hand}</b>` })}</p>
+      <p class="muted halls-how">${tHtml('Click a glowing box to raise that hall to its next level with your goods. A raised box turns over for good: its dice are the red die numbers that bring the level a hall card when the event die shows the hall (at most {n} in hand; victory point cards are shown at once). You hold {have}.', { n: HALL.hand, have: `<b>${hallCardTotal(me)}/${HALL.hand}</b>` })}</p>
       ${event}
       ${others ? `<h4>${t('Other players')}</h4><ul class="hall-others">${others}</ul>` : ''}`,
       'wide halls-modal',
@@ -1676,21 +1917,31 @@ export class GameView {
     const good = info.good;
     const level = me.halls[h];
     const canRaise = this.canBuild && g.canRaiseHall(this.meId, h);
+    let why = '';
+    if (level < HALL.max && !canRaise) {
+      if (!this.canBuild) why = t('You can raise halls on your turn after the roll (any time in Rush mode).');
+      else if (g.cityCount(this.meId) === 0) why = t('Raising a hall needs a city.');
+      else if (me.goods[good] < level + 1) why = t('You need {n} {good}.', { n: level + 1, good: goodName(good) });
+    }
     const boxes = C_SPOTS.map((spot, i) => {
       const n = i + 1;
-      const key = `${h}-${n}`;
-      const flipped = this.flippedBoxes.has(key);
-      const state = n <= level ? 'done' : n === level + 1 ? `next${canRaise ? ' ready' : ''}` : 'locked';
+      const done = n <= level;
+      const ready = n === level + 1 && canRaise;
+      const state = done ? 'done flipped' : n === level + 1 ? `next${ready ? ' ready' : ''}` : 'locked';
       const top = hallDrawTop(n);
       let badge = '';
       if (n === HALL.ability) badge = `<span class="box-badge" title="${t('Unlocks the ability')}">${art('spark')}</span>`;
       else if (n === HALL.crownAt) badge = `<span class="box-badge" title="${t('The first player here takes the crown')}">${art('crown')}</span>`;
       else if (n === HALL.max) badge = `<span class="box-badge" title="${t('The first player here takes the crown from a holder below it')}">${art('crown')}</span>`;
-      const title = t('Level {n}: {cost} {good}. A red die of 1 to {top} brings a hall card.', { n, cost: n, good: goodName(good), top });
-      return `<button class="hall-box ${state}${flipped ? ' flipped' : ''}" data-action="flip-box" data-arg="${key}" style="left:${spot.x}px;top:${spot.y}px" title="${title}" aria-label="${title}" aria-pressed="${flipped}">
+      let title = t('Level {n}: {cost} {good}. A red die of 1 to {top} brings a hall card.', { n, cost: n, good: goodName(good), top });
+      if (done) title = t('Level {n} is yours: a red die of 1 to {top} brings a hall card.', { n, top });
+      else if (ready) title = t('Raise to level {n} for {cost} {good}.', { n, cost: n, good: goodName(good) });
+      else if (n === level + 1 && why) title += ` ${why}`;
+      // Only the next level can be bought, and only when I can pay for it. Bought boxes stay turned over.
+      return `<button class="hall-box ${state}" ${ready ? `data-action="raise-hall" data-arg="${h}"` : 'disabled'} style="left:${spot.x}px;top:${spot.y}px" title="${title}" aria-label="${title}">
         <span class="flip">
-          <span class="face front"><span class="box-goods g${n}">${art(good).repeat(n)}</span><span class="box-lv">${n}</span>${badge}${n <= level ? '<span class="box-check">✓</span>' : ''}</span>
-          <span class="face back"><span class="box-dice">${Array.from({ length: top }, (_, f) => die(f + 1, 'mini red')).join('')}</span><small>1–${top}</small></span>
+          <span class="face front"><span class="box-goods g${n}">${art(good).repeat(n)}</span><span class="box-lv">${n}</span>${badge}</span>
+          <span class="face back"><span class="box-dice">${Array.from({ length: top }, (_, f) => die(f + 1, 'mini red')).join('')}</span><small>1–${top}</small><span class="box-lv">${n}</span><span class="box-check">✓</span></span>
         </span>
       </button>`;
     }).join('');
@@ -1698,15 +1949,8 @@ export class GameView {
 
     let raise: string;
     if (level >= HALL.max) raise = `<span class="hall-top">${t('Top level')}</span>`;
-    else {
-      const cost = level + 1;
-      let why = '';
-      if (!this.canBuild) why = t('You can raise halls on your turn after the roll (any time in Rush mode).');
-      else if (g.cityCount(this.meId) === 0) why = t('Raising a hall needs a city.');
-      else if (me.goods[good] < cost) why = t('You need {n} {good}.', { n: cost, good: goodName(good) });
-      raise = `<button class="primary small hall-raise" data-action="raise-hall" data-arg="${h}" ${canRaise ? '' : `disabled title="${why}"`}>
-        ${art('up')} ${t('Level {n}', { n: cost })} <span class="cost-goods">${art(good).repeat(cost)}</span></button>`;
-    }
+    else if (canRaise) raise = `<span class="hall-next ready">${art('up')} ${t('Click the glowing box for level {n}', { n: level + 1 })} <span class="cost-goods">${art(good).repeat(level + 1)}</span></span>`;
+    else raise = `<span class="hall-next">${art('lock')} ${why || t('Level {n}', { n: level + 1 })} <span class="cost-goods">${art(good).repeat(level + 1)}</span></span>`;
     const unlocked = level >= HALL.ability;
     const holder = g.crowns[h];
     let crown: string;
@@ -1742,19 +1986,35 @@ export class GameView {
     return `<div class="overlay" data-key="${key}"><div class="modal ${cls}">${body}</div></div>`;
   }
 
+  /** Cards picked to discard so far, resources and goods. */
+  private discardPicked(): number {
+    return resCount(this.discardSel) + goodsCount(this.discardGoods);
+  }
+
   private modalDiscard(): string {
-    const need = this.g.pendingDiscard[this.meId];
-    const picked = resCount(this.discardSel);
+    const g = this.g;
+    const need = g.pendingDiscard[this.meId];
+    const picked = this.discardPicked();
+    const full = picked >= need;
+    const row = (x: TradeCard, have: number, sel: number, kind: string) =>
+      `<div class="stepper-row"><span>${tradeIcon(x)} ${tradeName(x)} <small>${t('(have {n})', { n: have })}</small></span>
+        <span class="stepper"><button data-action="discard${kind}-dec" data-arg="${x}" ${sel > 0 ? '' : 'disabled'}>−</button><b>${sel}</b><button data-action="discard${kind}-inc" data-arg="${x}" ${sel < have && !full ? '' : 'disabled'}>+</button></span></div>`;
     const rows = RESOURCES.filter((r) => this.me.hand[r] > 0)
-      .map(
-        (r) => `<div class="stepper-row"><span>${icon(r)} ${resName(r)} <small>${t('(have {n})', { n: this.me.hand[r] })}</small></span>
-          <span class="stepper"><button data-action="discard-dec" data-arg="${r}">−</button><b>${this.discardSel[r]}</b><button data-action="discard-inc" data-arg="${r}">+</button></span></div>`,
-      )
+      .map((r) => row(r, this.me.hand[r], this.discardSel[r], ''))
       .join('');
+    // Goods count toward the hand, so they can be thrown away too.
+    const goodRows = GOODS.filter((x) => this.me.goods[x] > 0)
+      .map((x) => row(x, this.me.goods[x], this.discardGoods[x], '-good'))
+      .join('');
+    const unrest = g.discardFor === 'unrest';
+    const head = unrest ? `${art('unrest')} ${t('Unrest!')}` : `${art('storm')} ${t('The Storm hits!')}`;
+    const text = unrest
+      ? t('Unrest in your town: discard half of your cards, {n} ({picked}/{n} chosen).', { n: need, picked })
+      : t('You hold more cards than your discard limit ({limit}). Discard {n} ({picked}/{n} chosen).', { limit: g.discardLimitFor(this.meId), n: need, picked });
     return this.wrapModal('discard', `
-      <h2>${art('storm')} ${t('The Storm hits!')}</h2>
-      <p>${t('You hold more cards than your discard limit ({limit}). Discard {n} ({picked}/{n} chosen).', { limit: this.g.discardLimitFor(this.meId), n: need, picked })}</p>
-      ${rows}
+      <h2>${head}</h2>
+      <p>${text}</p>
+      ${rows}${goodRows ? `<h4 class="discard-goods">${t('Goods')}</h4>${goodRows}` : ''}
       <div class="modal-actions"><button class="primary" data-action="discard-confirm" ${picked === need ? '' : 'disabled'}>${t('Discard')}</button></div>`);
   }
 
@@ -2095,6 +2355,7 @@ export class GameView {
       { key: 'defender', head: art('guard'), title: t('Defender'), show: g.rules.raiders },
       { key: 'crowns', head: art('crown'), title: t('Crowns'), show: g.rules.raiders },
       { key: 'honors', head: art('honor'), title: t('Honors'), show: g.rules.raiders },
+      { key: 'peddler', head: art('peddler'), title: hallCardName('peddler'), show: g.rules.raiders },
     ];
     const shown = cols.filter((c) => c.show);
     const head = shown.map((c) => `<th title="${c.title}"><span class="th-icon">${c.head}</span><small>${c.title}</small></th>`).join('');

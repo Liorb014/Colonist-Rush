@@ -229,6 +229,29 @@ export const DECK_MAX = 40;
 /** How many of each development card the deck holds. */
 export type DevDeck = Record<CardType, number>;
 
+/** The pieces each player builds with. */
+export interface PieceLimits {
+  outposts: number;
+  strongholds: number;
+  roads: number;
+  ships: number;
+}
+export const PIECE_KINDS = ['outposts', 'strongholds', 'roads', 'ships'] as const satisfies readonly (keyof PieceLimits)[];
+/** The usual set: 5 settlements, 4 cities, 15 roads and 15 ships. */
+export const DEFAULT_PIECES: PieceLimits = { outposts: 5, strongholds: 4, roads: 15, ships: 15 };
+/** How many of each piece a host may hand out. Setup takes 2 settlements (or a settlement and a city) and 2 roads. */
+export const PIECE_RANGE: Record<keyof PieceLimits, { min: number; max: number }> = {
+  outposts: { min: 2, max: 15 },
+  strongholds: { min: 1, max: 12 },
+  roads: { min: 2, max: 40 },
+  ships: { min: 0, max: 40 },
+};
+
+/** How well a bot plays. */
+export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const;
+export type BotLevel = (typeof BOT_LEVELS)[number];
+export const isBotLevel = (x: unknown): x is BotLevel => typeof x === 'string' && (BOT_LEVELS as readonly string[]).includes(x);
+
 /** Everything chosen before a game starts. */
 export interface GameRules {
   map: MapId;
@@ -259,6 +282,8 @@ export interface GameRules {
   raiders: boolean;
   /** Cards of each resource in the bank at the start; 0 sizes the bank by the players and the target. */
   bankCards: number;
+  /** How many settlements, cities, roads and ships each player has. */
+  pieces: PieceLimits;
   /** The development deck; null uses the usual deck for the players and the target. */
   devDeck: DevDeck | null;
   /** The hand-drawn map, when `map` is 'custom'. */
@@ -280,6 +305,7 @@ export const DEFAULT_RULES: GameRules = {
   rushMode: false,
   raiders: false,
   bankCards: 0,
+  pieces: DEFAULT_PIECES,
   devDeck: null,
   customMap: null,
 };
@@ -303,9 +329,18 @@ export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES):
     rushMode: typeof o.rushMode === 'boolean' ? o.rushMode : fallback.rushMode,
     raiders: typeof o.raiders === 'boolean' ? o.raiders : fallback.raiders,
     bankCards: o.bankCards === 0 || intIn(o.bankCards, BANK_RANGE.min, BANK_RANGE.max) ? (o.bankCards as number) : fallback.bankCards,
+    pieces: cleanPieces(o.pieces, fallback.pieces),
     devDeck: o.devDeck === undefined ? fallback.devDeck : cleanDeck(o.devDeck, fallback.devDeck),
     customMap: o.customMap === undefined ? fallback.customMap : cleanCustomMap(o.customMap),
   };
+}
+
+/** Reads piece limits from untrusted input, keeping `fallback` (or the usual set) for anything missing or out of range. */
+function cleanPieces(v: unknown, fallback: PieceLimits | undefined): PieceLimits {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const out: PieceLimits = { ...DEFAULT_PIECES, ...fallback };
+  for (const k of PIECE_KINDS) if (intIn(o[k], PIECE_RANGE[k].min, PIECE_RANGE[k].max)) out[k] = o[k] as number;
+  return out;
 }
 
 /** Reads a development deck from untrusted input: null for the usual deck, counts of 0 to DECK_MAX each otherwise. */
@@ -436,45 +471,175 @@ export const HALL = {
 export const hallDrawTop = (level: number): number => (level > 0 ? Math.min(6, level + 1) : 0);
 
 export const HALL_CARDS = [
+  // Harbor Hall
+  'peddler',
+  'levy',
+  'wharf',
+  'broker',
+  'convoy',
+  'bazaar',
   'caravan',
   'tribute',
   'dues',
-  'bazaar',
   'charter',
+  // Watch Hall
+  'stormcaller',
+  'turncoat',
+  'envoy',
+  'ambush',
+  'unrest',
+  'informer',
   'rally',
+  'feast',
   'muster',
   'drill',
   'signal',
   'banner',
-  'assay',
-  'harvest',
+  // Lore Hall
+  'omen',
+  'scaffold',
+  'tinkerer',
+  'canals',
+  'shafts',
+  'blueprints',
+  'forge',
   'scholar',
   'masonry',
+  'assay',
+  'harvest',
   'observatory',
 ] as const;
 export type HallCard = (typeof HALL_CARDS)[number];
 
-/** The corner a hall card is played on, if it needs one. */
-export type HallTarget = 'guardSpot' | 'promote' | 'city' | 'wallSpot';
+/** What a hall card is played on, on the board, if it needs a spot. */
+export type HallTarget =
+  | 'guardSpot'
+  | 'promote'
+  | 'city'
+  | 'wallSpot'
+  /** One of your settlements that can become a city. */
+  | 'outpost'
+  /** An opponent's guard anywhere. */
+  | 'foeGuard'
+  /** An opponent's guard on a corner your roads or ships touch. */
+  | 'foeGuardNear'
+  /** A road with an open end. */
+  | 'openRoad'
+  /** A land tile beside your buildings. */
+  | 'hex'
+  /** Two numbered tiles. */
+  | 'twoHexes';
 
-export const HALL_CARD_INFO: Record<HallCard, { hall: Hall; label: string; icon: string; text: string; count: number; vp?: true; target?: HallTarget }> = {
-  caravan: { hall: 'harbor', label: 'Caravan', icon: '🐫', text: 'Take 1 of each good.', count: 3 },
-  tribute: { hall: 'harbor', label: 'Tribute', icon: '💰', text: 'Every opponent holding more resource cards than you gives you 1 of them at random.', count: 3 },
-  dues: { hall: 'harbor', label: 'Harbor Dues', icon: '🏷️', text: 'Pick 1 resource for each harbor you have settled (at least 1, at most 3).', count: 3 },
-  bazaar: { hall: 'harbor', label: 'Bazaar', icon: '🏺', text: 'Every opponent hands you 1 of the goods they hold most of.', count: 3 },
+/** What a hall card asks you to choose in a window before it is played. */
+export type HallPick = 'player' | 'resource' | 'good' | 'trade' | 'hall' | 'dice';
+
+/** The choices that come with a hall card. */
+export interface HallParams {
+  /** Turncoat: the corner for your new guard. */
+  vertex2?: number;
+  edge?: number;
+  hexes?: number[];
+  player?: number;
+  res?: Resource;
+  good?: Good;
+  trade?: TradeCard;
+  hall?: Hall;
+  dice?: [number, number];
+}
+
+export interface HallCardInfo {
+  hall: Hall;
+  label: string;
+  icon: string;
+  text: string;
+  count: number;
+  vp?: true;
+  target?: HallTarget;
+  pick?: HallPick;
+  /** Played before the roll instead of after it. */
+  beforeRoll?: true;
+}
+
+export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
+  // Harbor Hall: trade.
+  peddler: {
+    hall: 'harbor',
+    label: 'Peddler',
+    icon: '🛒',
+    text: 'Put the peddler on a land tile beside your buildings: you trade its resource 2:1 while it stays, and it is worth 1 VP while you hold it.',
+    count: 6,
+    target: 'hex',
+  },
+  levy: { hall: 'harbor', label: 'Levy', icon: '🧾', text: 'Name a resource: every opponent gives you 2 of it, if they have them.', count: 4, pick: 'resource' },
+  wharf: {
+    hall: 'harbor',
+    label: 'Busy Wharf',
+    icon: '📦',
+    text: 'Every opponent holding goods swaps with you: you give them 1 resource (the one you hold most of), they give you 1 good (the one they hold most of).',
+    count: 2,
+  },
+  broker: { hall: 'harbor', label: 'Broker', icon: '🤝', text: 'Pick an opponent with more points than you: take 2 of their cards (resources or goods) at random.', count: 2, pick: 'player' },
+  convoy: { hall: 'harbor', label: 'Convoy', icon: '⛵', text: 'Name a resource or a good: for the rest of your turn the bank takes it 2:1.', count: 2, pick: 'trade' },
+  bazaar: { hall: 'harbor', label: 'Bazaar', icon: '🏺', text: 'Name a good: every opponent gives you 1 of it, if they have one.', count: 2, pick: 'good' },
+  caravan: { hall: 'harbor', label: 'Caravan', icon: '🐫', text: 'Take 1 of each good.', count: 1 },
+  tribute: { hall: 'harbor', label: 'Tribute', icon: '💰', text: 'Every opponent holding more cards than you gives you 1 of them at random.', count: 1 },
+  dues: { hall: 'harbor', label: 'Harbor Dues', icon: '🏷️', text: 'Pick 1 resource for each harbor you have settled (at least 1, at most 3).', count: 1 },
   charter: { hall: 'harbor', label: 'Golden Charter', icon: '🏅', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
-  rally: { hall: 'watch', label: 'Rally', icon: '📯', text: 'Ready up to 2 of your guards for free.', count: 3 },
-  muster: { hall: 'watch', label: 'Muster', icon: '🪖', text: 'Recruit a guard for free.', count: 3, target: 'guardSpot' },
-  drill: { hall: 'watch', label: 'Drill', icon: '🎖️', text: 'Promote one of your guards for free.', count: 3, target: 'promote' },
-  signal: { hall: 'watch', label: 'Signal Fire', icon: '🏮', text: 'The raider fleet falls back 2 steps.', count: 3 },
+  // Watch Hall: power over others.
+  stormcaller: { hall: 'watch', label: 'Stormcaller', icon: '🌪️', text: 'Move the Storm, then take 1 card at random from everyone beside it.', count: 2 },
+  turncoat: {
+    hall: 'watch',
+    label: 'Turncoat',
+    icon: '🎭',
+    text: 'Pick an opponent’s guard: it leaves them, and a guard of yours of the same rank joins you for free on a corner your roads reach.',
+    count: 2,
+    target: 'foeGuard',
+  },
+  envoy: {
+    hall: 'watch',
+    label: 'Envoy',
+    icon: '🕊️',
+    text: 'Remove a road with an open end (nothing of its owner’s at one end). If it is yours, build it again for free.',
+    count: 2,
+    target: 'openRoad',
+  },
+  ambush: {
+    hall: 'watch',
+    label: 'Ambush',
+    icon: '🗡️',
+    text: 'Drive off an opponent’s guard standing on a corner your roads or ships touch: it flees down its owner’s roads, or goes home.',
+    count: 2,
+    target: 'foeGuardNear',
+  },
+  unrest: { hall: 'watch', label: 'Unrest', icon: '🔥', text: 'Every opponent with at least as many points as you discards half of their cards.', count: 2 },
+  informer: { hall: 'watch', label: 'Informer', icon: '🕵️', text: 'Pick an opponent: take one of their hall cards at random.', count: 3, pick: 'player' },
+  rally: { hall: 'watch', label: 'Rally', icon: '📯', text: 'Ready all your guards for free.', count: 2 },
+  feast: { hall: 'watch', label: 'Feast', icon: '🍷', text: 'Every opponent with more points than you gives you 2 cards (the ones they hold most of).', count: 2 },
+  muster: { hall: 'watch', label: 'Muster', icon: '🪖', text: 'Recruit a guard for free.', count: 1, target: 'guardSpot' },
+  drill: { hall: 'watch', label: 'Drill', icon: '🎖️', text: 'Promote one of your guards for free.', count: 1, target: 'promote' },
+  signal: { hall: 'watch', label: 'Signal Fire', icon: '🏮', text: 'The raider fleet falls back 2 steps.', count: 1 },
   banner: { hall: 'watch', label: 'Hero’s Banner', icon: '🚩', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
-  assay: { hall: 'lore', label: 'Assay', icon: '⚗️', text: 'Pick 1 resource for each city you own.', count: 3 },
-  harvest: { hall: 'lore', label: 'Harvest', icon: '🌻', text: 'Pick one of your cities: every tile around it pays you 1 of its resource.', count: 3, target: 'city' },
+  // Lore Hall: know-how.
+  omen: { hall: 'lore', label: 'Omen', icon: '🔮', text: 'Play before you roll: choose what the two dice show. The event die rolls as usual.', count: 2, pick: 'dice', beforeRoll: true },
+  scaffold: { hall: 'lore', label: 'Scaffold', icon: '🏗️', text: 'Raise one of your halls a level for 1 good less.', count: 2, pick: 'hall' },
+  tinkerer: { hall: 'lore', label: 'Tinkerer', icon: '🔧', text: 'Swap the numbers of 2 tiles (not a 2, 12, 6 or 8).', count: 2, target: 'twoHexes' },
+  canals: { hall: 'lore', label: 'Canals', icon: '💧', text: 'Take 2 wheat for each wheat field beside your settlements and cities.', count: 2 },
+  shafts: { hall: 'lore', label: 'Deep Shafts', icon: '🪨', text: 'Take 2 iron for each iron ridge beside your settlements and cities.', count: 2 },
+  blueprints: { hall: 'lore', label: 'Blueprints', icon: '📘', text: 'Turn one of your settlements into a city for 2 iron and 1 wheat.', count: 2, target: 'outpost' },
+  forge: { hall: 'lore', label: 'Forge', icon: '🔨', text: 'Promote 2 of your guards one rank each, for free.', count: 2 },
   // Still keyed 'scholar', the card it replaced, so games saved with one in hand still load.
-  scholar: { hall: 'lore', label: 'Surveyors', icon: '📐', text: 'Build 2 roads (or ships, on sea maps) for free.', count: 3 },
-  masonry: { hall: 'lore', label: 'Masonry', icon: '⚒️', text: 'Build a wall around one of your cities for free.', count: 3, target: 'wallSpot' },
+  scholar: { hall: 'lore', label: 'Surveyors', icon: '📐', text: 'Build 2 roads (or ships, on sea maps) for free.', count: 2 },
+  masonry: { hall: 'lore', label: 'Masonry', icon: '⚒️', text: 'Build a wall around one of your cities for free.', count: 1, target: 'wallSpot' },
+  assay: { hall: 'lore', label: 'Assay', icon: '⚗️', text: 'Pick 1 resource for each city you own.', count: 1 },
+  harvest: { hall: 'lore', label: 'Harvest', icon: '🌻', text: 'Pick one of your cities: every tile around it pays you 1 of its resource.', count: 1, target: 'city' },
   observatory: { hall: 'lore', label: 'Observatory', icon: '🔭', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
 };
+
+/** Who holds the peddler, and on which tile. */
+export interface Peddler {
+  hex: number;
+  owner: number;
+}
 
 /** Why a player is owed resources of their choice. */
 export type PickFrom = 'gold' | 'lore' | 'card';
@@ -523,6 +688,8 @@ export interface Player {
   name: string;
   color: string;
   isBot: boolean;
+  /** How well this player's bot plays (bots, and players on autopilot). */
+  level?: BotLevel;
   hand: ResourceMap;
   /** Cards that can be played. */
   cards: CardType[];
@@ -553,7 +720,7 @@ export interface Player {
   halls: HallLevels;
   hallCards: HallCard[];
   honors: number;
-  /** Set only in online snapshots, where an opponent's hand is hidden: how many resource cards they hold. */
+  /** Set only in online snapshots, where an opponent's hand and goods are hidden: how many cards they hold, resources and goods together. */
   handCount?: number;
   /** Set only in online snapshots, where an opponent's development cards are hidden: how many they hold. */
   cardCount?: number;
@@ -575,6 +742,7 @@ export interface PlayerSetup {
   name: string;
   color: string;
   isBot: boolean;
+  level?: BotLevel;
 }
 
 export interface GameOptions extends Partial<GameRules> {
@@ -608,7 +776,7 @@ export type Action =
   | { type: 'placeSetupOutpost'; vertex: number }
   | { type: 'placeSetupRoad'; edge: number }
   | { type: 'roll' }
-  | { type: 'discard'; resources: Partial<ResourceMap> }
+  | { type: 'discard'; resources: Partial<ResourceMap>; goods?: Partial<GoodsMap> }
   | { type: 'moveStorm'; hex: number }
   | { type: 'steal'; target: number }
   | { type: 'buildRoad'; edge: number }
@@ -629,7 +797,7 @@ export type Action =
   | { type: 'chaseStorm'; vertex: number }
   | { type: 'buildPalisade'; vertex: number }
   | { type: 'raiseHall'; hall: Hall }
-  | { type: 'playHallCard'; card: HallCard; vertex?: number }
+  | { type: 'playHallCard'; card: HallCard; vertex?: number; params?: HallParams }
   | { type: 'endTurn' };
 
 export type TradeResponse = 'accept' | 'decline' | null;
@@ -663,6 +831,18 @@ export interface Snapshot {
   crowns?: Record<Hall, number | null>;
   /** Cards left in each hall deck (the decks themselves stay hidden). */
   hallDeckCounts?: Record<Hall, number>;
+  /** The peddler, once a Peddler card has been played. */
+  peddler?: Peddler | null;
+  /** A Convoy card's 2:1 rate, until its player's turn ends. */
+  convoy?: { pid: number; card: TradeCard } | null;
+  /** A Stormcaller card moves the Storm: everyone beside it is robbed. */
+  sweep?: boolean;
+  /** What the discards are for: a 7 (then the Storm moves) or an Unrest card (then the turn goes on). */
+  discardFor?: 'storm' | 'unrest';
+  /** Tiles whose numbers a Tinkerer card changed, with their numbers now. */
+  numbers?: Array<[number, NumberToken]>;
+  /** The card the free roads being placed come from. */
+  freeRoadsBy?: string | null;
   /** Fog tiles explored so far, in order. */
   revealed: FogReveal[];
   storm: number;

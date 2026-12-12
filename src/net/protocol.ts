@@ -1,5 +1,5 @@
 import { isTurnTimer } from '../game/clock';
-import { DEFAULT_RULES, cleanRules, type Action, type Board, type GameRules, type Snapshot } from '../game/types';
+import { DEFAULT_RULES, cleanRules, type Action, type Board, type BotLevel, type GameRules, type Snapshot } from '../game/types';
 
 export const MAX_SEATS = 6;
 
@@ -67,6 +67,8 @@ export interface SeatView {
   color: string;
   kind: 'human' | 'bot';
   connected: boolean;
+  /** How well a bot plays. */
+  level?: BotLevel;
 }
 
 export interface RoomView {
@@ -94,7 +96,8 @@ export type ClientMsg =
   /** `sealed`: the room as the last server handed it over, in case this server doesn't have it (it was just restarted). */
   | { t: 'join'; code: string; name: string; color: string; token: string; sealed?: string }
   | { t: 'leave' }
-  | { t: 'addBot' }
+  | { t: 'addBot'; level?: BotLevel }
+  | { t: 'setBotLevel'; seat: number; level: BotLevel }
   | { t: 'removeSeat'; seat: number }
   | { t: 'setOptions'; options: RoomOptions }
   | { t: 'setColor'; color: string }

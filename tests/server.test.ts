@@ -160,6 +160,32 @@ async function makeRoom(names: string[], bots: number): Promise<{ clients: Clien
 }
 
 describe('online rooms', () => {
+  it('gives each bot a level the host can change, and the game uses it', async () => {
+    const { clients } = await makeRoom(['Ivy', 'Jon'], 0);
+    const [ivy, jon] = clients;
+    ivy.send({ t: 'addBot', level: 'hard' });
+    let view = (await ivy.waitFor('room', (m) => m.room.seats.length === 3)).room as RoomView;
+    expect(view.seats[2]).toMatchObject({ kind: 'bot', level: 'hard' });
+    expect(view.seats[0].level).toBeUndefined();
+
+    jon.send({ t: 'setBotLevel', seat: 2, level: 'easy' });
+    expect((await jon.waitFor('error')).message).toMatch(/host/i);
+    ivy.send({ t: 'setBotLevel', seat: 0, level: 'easy' });
+    expect((await ivy.waitFor('error')).message).toMatch(/only bots/i);
+    ivy.send({ t: 'setBotLevel', seat: 2, level: 'genius' as never });
+    expect((await ivy.waitFor('error')).message).toMatch(/level/i);
+    ivy.send({ t: 'setBotLevel', seat: 2, level: 'easy' });
+    view = (await ivy.waitFor('room', (m) => m.room.seats[2]?.level === 'easy')).room as RoomView;
+    expect(view.seats[2].level).toBe('easy');
+
+    ivy.send({ t: 'start' });
+    const { state } = await ivy.waitFor('state');
+    expect(state.players[2]).toMatchObject({ isBot: true, level: 'easy' });
+    expect(state.players[0].level).toBeUndefined();
+    await Promise.all([ivy.close(), jon.close()]);
+  });
+
+
   it('creates, joins and enforces the host', async () => {
     const { clients, code } = await makeRoom(['Ann', 'Ben'], 0);
     const [ann, ben] = clients;

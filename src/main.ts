@@ -1,6 +1,6 @@
 import './style.css';
 import { Game, GameError } from './game/game';
-import type { PlayerSetup } from './game/types';
+import { BOT_LEVELS, isBotLevel, type PlayerSetup } from './game/types';
 import { BOT_NAMES, MAX_SEATS, PALETTE, tooClose } from './net/protocol';
 import { art, ensureArt } from './ui/art';
 import { sound } from './ui/audio';
@@ -175,6 +175,8 @@ function showStart(error?: string): void {
   render();
 }
 
+const LEVEL_LABELS = { easy: 'Easy', normal: 'Normal', hard: 'Hard' } as const;
+
 /** A game against bots in this browser, for when the game server cannot be reached. */
 function showOffline(): void {
   clearScreen();
@@ -192,6 +194,10 @@ function showOffline(): void {
                 <div class="seg" id="bots">${Array.from({ length: MAX_BOTS }, (_, i) => i + 1)
                   .map((n) => `<button type="button" data-bots="${n}" class="${n === p.bots ? 'sel' : ''}">${n}</button>`)
                   .join('')}</div></div>
+              <div class="field"><span>${t('Bot level')}</span>
+                <div class="seg" id="bot-level">${BOT_LEVELS.map(
+                  (l) => `<button type="button" data-bot-level="${l}" class="${l === p.botLevel ? 'sel' : ''}">${t(LEVEL_LABELS[l])}</button>`,
+                ).join('')}</div></div>
               <button class="primary big" data-act="play">▶ ${t('Start game')}</button>
               <button class="ghost" data-act="back">← ${t('Back')}</button>
             </div>
@@ -220,6 +226,8 @@ function showOffline(): void {
     if (lang) return setLang(lang as Lang);
     const bots = el.closest<HTMLElement>('[data-bots]')?.dataset.bots;
     if (bots) return void savePrefs({ bots: +bots });
+    const level = el.closest<HTMLElement>('[data-bot-level]')?.dataset.botLevel;
+    if (isBotLevel(level)) return void savePrefs({ botLevel: level });
     const action = el.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (action === 'edit-map' || action === 'new-map') return editMap(action === 'new-map');
     if (el.closest('button[data-rule]')) return onRule(e.target);
@@ -262,7 +270,7 @@ function startLocal(): void {
   });
   const players: PlayerSetup[] = [
     { name: playerName(), color: p.color, isBot: false },
-    ...Array.from({ length: p.bots }, (_, i) => ({ name: BOT_NAMES[i], color: botColors[i] ?? PALETTE[i].value, isBot: true })),
+    ...Array.from({ length: p.bots }, (_, i) => ({ name: BOT_NAMES[i], color: botColors[i] ?? PALETTE[i].value, isBot: true, level: p.botLevel })),
   ];
   let game: Game;
   try {

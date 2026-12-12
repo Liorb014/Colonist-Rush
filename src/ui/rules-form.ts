@@ -1,9 +1,25 @@
 import { TIMER_PRESETS, TIMER_RANGE } from '../game/clock';
 import { bankSize, deckCounts } from '../game/game';
-import { customProblems, effectiveSize } from '../game/maps';
-import { BANK_RANGE, CARD_TYPES, DECK_MAX, DEFAULT_RULES, DISCARD_RANGE, MAP_IDS, MAP_SIZES, RAIDERS_VP, VP_RANGE, type CardType, type DevDeck } from '../game/types';
+import { MAP_INFO, customProblems, effectiveSize } from '../game/maps';
+import {
+  BANK_RANGE,
+  CARD_TYPES,
+  DECK_MAX,
+  DEFAULT_PIECES,
+  DEFAULT_RULES,
+  DISCARD_RANGE,
+  MAP_IDS,
+  MAP_SIZES,
+  PIECE_KINDS,
+  PIECE_RANGE,
+  RAIDERS_VP,
+  VP_RANGE,
+  type CardType,
+  type DevDeck,
+  type PieceLimits,
+} from '../game/types';
 import { cleanRoomOptions, type RoomOptions } from '../net/protocol';
-import { MAP_ART, art } from './art';
+import { MAP_ART, art, type ArtId } from './art';
 import { esc } from './html';
 import { cardName, errHtml, mapBlurb, mapName, sizeName, sizeNote, t } from './i18n';
 import { loadMaps } from './map-library';
@@ -31,9 +47,9 @@ const TIMER_DEFAULT = 90;
 
 const deckTotal = (d: DevDeck) => CARD_TYPES.reduce((n, c) => n + d[c], 0);
 
-/** A number with − and + buttons. `card` marks one kind of development card. */
-function stepper(key: 'bankCards' | 'devDeck', value: number, min: number, max: number, label: string, card?: CardType): string {
-  const c = card ? ` data-card="${card}"` : '';
+/** A number with − and + buttons. `part` names the kind of development card or piece it counts. */
+function stepper(key: 'bankCards' | 'devDeck' | 'pieces', value: number, min: number, max: number, label: string, part?: string): string {
+  const c = part ? ` data-part="${part}"` : '';
   return `<span class="stepper amount">
     <button type="button" data-rule="${key}"${c} data-val="${value - 1}" ${value <= min ? 'disabled' : ''} aria-label="${t('Fewer')}">−</button>
     <input type="number" class="amount-input" min="${min}" max="${max}" step="1" value="${value}" data-rule="${key}"${c} aria-label="${label}" />
@@ -70,6 +86,32 @@ function amountsHtml(o: RoomOptions, players: number): string {
   return o.raiders ? bank : bank + deck;
 }
 
+const PIECE_ART: Record<keyof PieceLimits, ArtId> = { outposts: 'outpost', strongholds: 'stronghold', roads: 'road', ships: 'ship' };
+const pieceName = (k: keyof PieceLimits) => ({ outposts: t('Settlements'), strongholds: t('Cities'), roads: t('Roads'), ships: t('Ships') })[k];
+
+/** Whether the map has sea lanes, where ships sail. */
+const hasSea = (o: RoomOptions) =>
+  o.map === 'custom' ? !!o.customMap?.cells.some((c) => c.t === 'sea' || c.t === 'fog') : MAP_INFO[o.map].seafaring;
+
+/** The most points a player's buildings bring: every city at once, and every settlement besides. */
+const buildingVp = (p: PieceLimits) => 2 * p.strongholds + p.outposts;
+
+/** How many settlements, cities, roads and ships each player builds with (ships only where the map has sea lanes). */
+function piecesHtml(o: RoomOptions): string {
+  const p = o.pieces;
+  const kinds = PIECE_KINDS.filter((k) => k !== 'ships' || hasSea(o));
+  const items = kinds
+    .map((k) => `<div class="deck-item"><span>${art(PIECE_ART[k])} ${pieceName(k)}</span>${stepper('pieces', p[k], PIECE_RANGE[k].min, PIECE_RANGE[k].max, pieceName(k), k)}</div>`)
+    .join('');
+  const most = buildingVp(p);
+  // Longest road and other points make up a little; much past the buildings' most, a game drags on.
+  const short = o.targetVp > most + 2;
+  return `<div class="field amounts pieces"><span>${t('Pieces per player')}</span>
+      <div class="deck-grid">${items}</div>
+      <small class="muted">${t('Buildings bring at most {n} VP.', { n: most })}</small>
+      ${short ? `<p class="hint">${t('A target of {target} VP plays best with more settlements or cities.', { target: o.targetVp })}</p>` : ''}</div>`;
+}
+
 const mapTitle = (o: RoomOptions) =>
   o.map === 'custom' ? `${art(MAP_ART.custom)} ${esc(o.customMap?.name ?? t('Custom map'))}` : `${art(MAP_ART[o.map])} ${mapName(o.map)}`;
 
@@ -92,6 +134,11 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.twoTwelve ? t('2 & 12 together') : '',
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
       o.devDeck && !o.raiders ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
+      PIECE_KINDS.some((k) => o.pieces[k] !== DEFAULT_PIECES[k])
+        ? PIECE_KINDS.filter((k) => k !== 'ships' || hasSea(o))
+            .map((k) => `${art(PIECE_ART[k])} ${o.pieces[k]}`)
+            .join(' ')
+        : '',
       v.timer && o.turnTimer ? `${art('timer')} ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
     ].filter(Boolean);
     return `<div class="map-showcase">
@@ -175,6 +222,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ], o.dice)}</div>
       ${timer}
       ${amountsHtml(o, v.players)}
+      ${piecesHtml(o)}
       ${toggle('gentleStorm', t('Nice Robber'), t('spares players with 2 VP or less'))}
       ${toggle('luckyDoubles', t('Lucky doubles'), t('doubles pay out twice'))}
       ${toggle('twoTwelve', t('2 & 12 together'), t('one tile pays out on both; no 2 or 12 alone'))}
@@ -221,10 +269,17 @@ export function readRuleChange(target: EventTarget | null, current: RoomOptions,
     return cleanRoomOptions({ ...current, devDeck: el.checked ? deckCounts(players, current.targetVp) : null }, current);
   }
   if (key === 'devDeck') {
-    const card = el.dataset.card as CardType | undefined;
+    const card = el.dataset.part as CardType | undefined;
     const n = num();
     if (!card || !current.devDeck || !Number.isFinite(n)) return null;
     return cleanRoomOptions({ ...current, devDeck: { ...current.devDeck, [card]: clampTo(n, 0, DECK_MAX) } }, current);
+  }
+  if (key === 'pieces') {
+    const kind = PIECE_KINDS.find((k) => k === el.dataset.part);
+    const n = num();
+    if (!kind || !Number.isFinite(n)) return null;
+    const pieces = { ...current.pieces, [kind]: clampTo(n, PIECE_RANGE[kind].min, PIECE_RANGE[kind].max) };
+    return cleanRoomOptions({ ...current, pieces }, current);
   }
   let value: unknown;
   if (key === 'turnTimer') value = clampTimer(Number(el instanceof HTMLInputElement ? el.value : el.dataset.val));

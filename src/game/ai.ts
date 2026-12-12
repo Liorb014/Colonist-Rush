@@ -1,6 +1,26 @@
-import { tokenPips } from './board';
-import { Game, WARDEN_MIN, resCount } from './game';
-import { COSTS, GOODS, HALL, HALLS, HALL_CARD_INFO, HALL_INFO, RESOURCES, emptyRes, type BuildKind, type Good, type HallCard, type Resource, type ResourceMap } from './types';
+import { paysOn, tokenPips } from './board';
+import { Game, WARDEN_MIN, handSize, isGood, resCount } from './game';
+import {
+  COSTS,
+  GOODS,
+  HALL,
+  HALLS,
+  HALL_CARD_INFO,
+  HALL_INFO,
+  RESOURCES,
+  emptyGoods,
+  emptyRes,
+  isResource,
+  type BotLevel,
+  type BuildKind,
+  type Good,
+  type GoodsMap,
+  type HallCard,
+  type HallParams,
+  type Resource,
+  type ResourceMap,
+  type TradeCard,
+} from './types';
 
 const RES_WEIGHT: Record<Resource, number> = { timber: 1, clay: 1, fiber: 0.9, grain: 1, iron: 0.95 };
 const MAX_ACTIONS_PER_TURN = 40;
@@ -17,6 +37,22 @@ const DECAY = { road: 0.55, ship: 0.8 } as const;
 type EdgeKind = 'road' | 'ship';
 
 const actionBudget = new WeakMap<Game, { turn: number; count: number }>();
+
+/** How well a player's bot plays: as set for a bot, normal for everyone else (and players on autopilot). */
+const levelOf = (game: Game, pid: number): BotLevel => game.players[pid].level ?? 'normal';
+const isEasy = (game: Game, pid: number) => levelOf(game, pid) === 'easy';
+const isHard = (game: Game, pid: number) => levelOf(game, pid) === 'hard';
+/** Moves an easy bot makes in a turn before it calls it a day. */
+const EASY_ACTIONS_PER_TURN = 10;
+
+/**
+ * A number from 0 to 1 that changes with the game but repeats for the same
+ * position, so easy bots slip up the same way when a game is replayed.
+ */
+function whim(game: Game, pid: number, salt = 0): number {
+  const x = Math.sin((game.turn + 1) * 12.9898 + (pid + 1) * 78.233 + game.log.length * 37.719 + salt * 4.1414) * 43758.5453;
+  return x - Math.floor(x);
+}
 
 /** Expected production of a corner. Gold counts as a fifth of each resource unless `withGold` is false. */
 function vertexYield(game: Game, v: number, ignoreStorm = false, withGold = true): ResourceMap {
@@ -164,7 +200,8 @@ export function bestExpansion(game: Game, pid: number, kinds: EdgeKind[] = ['roa
 function raidDanger(game: Game, pid: number): boolean {
   if (!game.rules.raiders) return false;
   const strength = game.raidStrength();
-  if (strength === 0 || game.raidTrack < 3) return false;
+  const from = isEasy(game, pid) ? 5 : isHard(game, pid) ? 2 : 3;
+  if (strength === 0 || game.raidTrack < from) return false;
   const total = game.players.reduce((s, p) => s + game.defenseOf(p.id), 0);
   if (total >= strength + 1) return false;
   const owns = game.buildings.some((b) => b?.owner === pid && b.type === 'stronghold');
@@ -172,13 +209,67 @@ function raidDanger(game: Game, pid: number): boolean {
 }
 
 /** A corner for a new guard: next to the bot's own buildings, and better still beside the Storm. */
-function guardSpot(game: Game, pid: number): number | null {
+function guardSpot(game: Game, pid: number, spots = game.validGuardSpots(pid)): number | null {
   const stormCorners = new Set(game.board.hexes[game.storm].vertices);
-  return argmax(game.validGuardSpots(pid), (v) => {
+  return argmax(spots, (v) => {
     let s = stormCorners.has(v) ? 2 : 0;
     for (const n of game.board.vertices[v].neighbors) if (game.buildings[n]?.owner === pid) s += 1;
     return s;
   });
+}
+
+/** The goods a bot wants of a kind: enough for the next level of its hall (none once the hall is at the top). */
+function goodNeed(game: Game, pid: number, g: Good): number {
+  const level = game.players[pid].halls[HALLS.find((h) => HALL_INFO[h].good === g)!];
+  return level < HALL.max ? level + 1 : 0;
+}
+
+/** A Tinkerer swap that brings a better number to the bot's land: [two tiles], or null when none helps. */
+function tinkerSwap(game: Game, pid: number): [number, number] | null {
+  const spots = game.tinkerSpots();
+  // What a tile's number is worth to the bot: its own buildings around it (cities twice), less a little for rivals'.
+  const weight = (h: number) =>
+    game.board.hexes[h].vertices.reduce((s, v) => {
+      const b = game.buildings[v];
+      if (!b) return s;
+      const w = b.type === 'stronghold' ? 2 : 1;
+      return s + (b.owner === pid ? w : -0.5 * w);
+    }, 0);
+  let best: [number, number] | null = null;
+  let gain = 1;
+  for (const a of spots) {
+    for (const b of spots) {
+      if (a >= b) continue;
+      const pa = tokenPips(game.board.hexes[a].number!);
+      const pb = tokenPips(game.board.hexes[b].number!);
+      const g = (pb - pa) * weight(a) + (pa - pb) * weight(b);
+      if (g > gain) {
+        gain = g;
+        best = [a, b];
+      }
+    }
+  }
+  return best;
+}
+
+/** The dice an Omen card sets: the total that pays the bot most (never a 7), with the red die as low as it goes, for hall cards. */
+function omenDice(game: Game, pid: number): [number, number] {
+  const value = (sum: number) => {
+    let s = 0;
+    for (const h of game.board.hexes) {
+      if (h.id === game.storm || h.number === null || !paysOn(h.number, sum)) continue;
+      for (const v of h.vertices) {
+        const b = game.buildings[v];
+        if (!b) continue;
+        const w = b.type === 'stronghold' ? 2 : 1;
+        s += b.owner === pid ? w : -0.4 * w;
+      }
+    }
+    return s;
+  };
+  const sum = argmax([2, 3, 4, 5, 6, 8, 9, 10, 11, 12], value)!;
+  const red = Math.max(1, sum - 6);
+  return [sum - red, red];
 }
 
 /** Guards & Raiders moves: chase the Storm off the bot's land, and ready guards before a raid. */
@@ -248,25 +339,125 @@ function hallCardTarget(game: Game, pid: number, card: HallCard): number | undef
   }
 }
 
+/** How a bot plays a hall card now: its spot and choices, or null to keep it for later. `force` plays it anyway (to make room). */
+function hallCardPlay(game: Game, pid: number, card: HallCard, force: boolean): { vertex?: number; params?: HallParams } | null {
+  const p = game.players[pid];
+  const spots = game.hallCardSpots(pid, card);
+  const others = game.players.filter((o) => o.id !== pid);
+  const goal = COSTS[chooseGoal(game, pid)];
+  const guardWorth = (v: number) => game.guards[v]!.rank * 2 + (game.guards[v]!.active ? 1 : 0);
+  switch (card) {
+    case 'muster':
+    case 'drill':
+    case 'harvest':
+    case 'masonry': {
+      const vertex = hallCardTarget(game, pid, card);
+      return vertex === undefined ? null : { vertex };
+    }
+    case 'blueprints': {
+      const v = argmax(spots, (s) => resCount(vertexYield(game, s, true)));
+      return v === null ? null : { vertex: v };
+    }
+    case 'turncoat': {
+      const v = argmax(spots, guardWorth);
+      if (v === null) return null;
+      const v2 = guardSpot(game, pid, game.turncoatSpots(pid, v));
+      return { vertex: v, params: v2 === null ? {} : { vertex2: v2 } };
+    }
+    case 'ambush': {
+      const v = argmax(spots, guardWorth);
+      return v === null ? null : { vertex: v };
+    }
+    case 'envoy': {
+      // A rival's road, the Longest Road holder's first; never its own unless it must.
+      const e = argmax(
+        spots.filter((x) => game.roads[x] !== pid),
+        (x) => (game.roads[x] === game.longestRoadHolder ? 10 : 0) + game.publicVp(game.roads[x]!),
+      );
+      if (e !== null) return { params: { edge: e } };
+      return force && spots.length ? { params: { edge: spots[0] } } : null;
+    }
+    case 'peddler': {
+      if (game.peddler?.owner === pid && !force) return null;
+      // A tile of the resource it holds most of (to trade 2:1), then a busy one.
+      const h = argmax(spots, (x) => {
+        const hex = game.board.hexes[x];
+        const t = hex.terrain;
+        return (t && isResource(t) ? p.hand[t] * 2 : 0) + (hex.number !== null ? tokenPips(hex.number) * 0.3 : 0);
+      });
+      return h === null ? null : { params: { hexes: [h] } };
+    }
+    case 'tinkerer': {
+      const swap = tinkerSwap(game, pid);
+      if (swap) return { params: { hexes: swap } };
+      return force && spots.length >= 2 ? { params: { hexes: [spots[0], spots[1]] } } : null;
+    }
+    case 'broker':
+    case 'informer': {
+      const o = argmax(game.hallVictims(pid, card), (x) => (card === 'informer' ? game.players[x].hallCards.length : handSize(game.players[x])));
+      return o === null ? null : { params: { player: o } };
+    }
+    case 'levy': {
+      const r = argmax([...RESOURCES], (x) => others.reduce((s, o) => s + Math.min(2, o.hand[x]), 0) * (p.hand[x] < (goal[x] ?? 0) ? 2 : 1));
+      return { params: { res: r! } };
+    }
+    case 'bazaar': {
+      const g = argmax([...GOODS], (x) => others.filter((o) => o.goods[x] > 0).length * 2 + goodNeed(game, pid, x) * 0.1);
+      return { params: { good: g! } };
+    }
+    case 'convoy': {
+      // The card it has most to spare of, if 2:1 is better than the rate it has.
+      const spareOf = (x: TradeCard) => (isGood(x) ? p.goods[x] - goodNeed(game, pid, x) : p.hand[x] - (goal[x] ?? 0));
+      const x = argmax<TradeCard>([...RESOURCES, ...GOODS], spareOf);
+      if (x === null) return null;
+      if (spareOf(x) >= 2 && game.tradeRatio(pid, x) > 2) return { params: { trade: x } };
+      return force ? { params: { trade: x } } : null;
+    }
+    case 'scaffold': {
+      const h = argmax(
+        HALLS.filter((x) => game.canRaiseHall(pid, x, 1)),
+        (x) => p.halls[x],
+      );
+      return h === null ? null : { params: { hall: h } };
+    }
+    case 'signal':
+      return game.raidTrack >= 3 || force ? {} : null;
+    case 'rally':
+      return raidDanger(game, pid) || game.raidTrack >= 4 || force ? {} : null;
+    case 'forge':
+      return raidDanger(game, pid) || game.raidTrack >= 3 || force ? {} : null;
+    // Surveyors' free roads wait until there is somewhere worth building them.
+    case 'scholar':
+      return bestExpansion(game, pid) !== null || force ? {} : null;
+    // Played before the roll (see botStep).
+    case 'omen':
+      return force ? {} : null;
+    default:
+      return {};
+  }
+}
+
 /** Guards & Raiders: play hall cards that help now; one that cannot help only to make room in a full hand. */
 function tryHallCards(game: Game, pid: number): boolean {
   if (!game.mayPlayHallCards(pid)) return false;
   const p = game.players[pid];
+  const full = p.hallCards.length >= HALL.hand;
   for (const card of [...new Set(p.hallCards)]) {
     if (!game.hallCardUseful(pid, card)) {
-      if (p.hallCards.length < HALL.hand) continue;
+      if (!full) continue;
       game.playHallCard(card);
       return true;
     }
-    if (card === 'signal' && game.raidTrack < 3) continue;
-    if (card === 'rally' && !raidDanger(game, pid) && game.raidTrack < 4) continue;
-    // Surveyors' free roads wait until there is somewhere worth building them.
-    if (card === 'scholar' && bestExpansion(game, pid) === null) continue;
-    game.playHallCard(card, hallCardTarget(game, pid, card));
+    // Easy bots forget their cards now and then.
+    if (!full && isEasy(game, pid) && whim(game, pid, HALL_CARDS_SALT) < 0.5) continue;
+    const play = hallCardPlay(game, pid, card, full);
+    if (!play) continue;
+    game.playHallCard(card, play.vertex, play.params);
     return true;
   }
   return false;
 }
+const HALL_CARDS_SALT = 3;
 
 /** Guards & Raiders: goods of a hall already at the top are only good for trading. */
 function spareGood(game: Game, pid: number): Good | null {
@@ -301,7 +492,14 @@ function stormHurts(game: Game, pid: number): boolean {
 /** Where to send the Storm (a land tile) or the Maelstrom (a sea tile, to hit rivals' ships). */
 function chooseStormHex(game: Game, pid: number): number {
   const hexes = [...game.stormSpots(), ...game.maelstromSpots()].map((id) => game.board.hexes[id]);
-  const rival = (o: number) => 1 + game.publicVp(o) / 5 + (resCount(game.players[o].hand) > 0 ? 1 : 0);
+  const rival = (o: number) => 1 + game.publicVp(o) / 5 + (handSize(game.players[o]) > 0 ? 1 : 0);
+  // Easy bots send it anywhere that spares their own land.
+  if (isEasy(game, pid)) {
+    const fine = hexes.filter((h) => h.kind === 'land' && !h.vertices.some((v) => game.buildings[v]?.owner === pid));
+    if (fine.length) return fine[Math.floor(whim(game, pid, 5) * fine.length)].id;
+  }
+  // Hard bots go for whoever is closest to winning.
+  const leader = isHard(game, pid) ? argmax(game.players.filter((o) => o.id !== pid), (o) => game.publicVp(o.id))?.id : undefined;
   return argmax(hexes, (h) => {
     if (h.kind === 'sea') {
       let score = -0.5;
@@ -318,7 +516,7 @@ function chooseStormHex(game: Game, pid: number): number {
       if (!b) continue;
       const w = tokenPips(h.number) * (b.type === 'stronghold' ? 2 : 1);
       if (b.owner === pid) score -= w * 3;
-      else score += w * (1 + game.publicVp(b.owner) / 5) + (resCount(game.players[b.owner].hand) > 0 ? 1 : 0);
+      else score += w * (1 + game.publicVp(b.owner) / 5 + (b.owner === leader ? 1 : 0)) + (handSize(game.players[b.owner]) > 0 ? 1 : 0);
     }
     return score;
   })!.id;
@@ -387,20 +585,30 @@ function rushBuilder(game: Game): (() => void) | null {
 const goldBot = (game: Game) => game.players.find((p) => p.isBot && p.goldOwed > 0) ?? null;
 
 function chooseVictim(game: Game): number {
-  return argmax(game.stealTargets(), (t) => game.publicVp(t) * 10 + resCount(game.players[t].hand))!;
+  const targets = game.stealTargets();
+  if (isEasy(game, game.current)) return targets[Math.floor(whim(game, game.current, 7) * targets.length)];
+  return argmax(targets, (t) => game.publicVp(t) * 10 + handSize(game.players[t]))!;
 }
 
-function chooseDiscard(game: Game, pid: number): ResourceMap {
-  const hand = { ...game.players[pid].hand };
+/** What a bot throws away when it must discard: resources and goods it needs least (easy bots pick at random). */
+function chooseDiscard(game: Game, pid: number): { res: ResourceMap; goods: GoodsMap } {
+  const p = game.players[pid];
+  const hand = { ...p.hand };
+  const goods = { ...p.goods };
   const cost = COSTS[chooseGoal(game, pid)];
-  const out = emptyRes();
+  const out = { res: emptyRes(), goods: emptyGoods() };
   for (let i = 0; i < game.pendingDiscard[pid]; i++) {
-    const r = argmax(
-      RESOURCES.filter((x) => hand[x] > 0),
-      (x) => hand[x] - (cost[x] ?? 0) * 1.5,
-    )!;
-    hand[r]--;
-    out[r]++;
+    const held: TradeCard[] = [...RESOURCES.filter((x) => hand[x] > 0), ...GOODS.filter((g) => goods[g] > 0)];
+    const x = isEasy(game, pid)
+      ? held[Math.floor(whim(game, pid, 11 + i) * held.length)]
+      : argmax(held, (c) => (isGood(c) ? goods[c] - goodNeed(game, pid, c) * 1.2 : hand[c] - (cost[c] ?? 0) * 1.5))!;
+    if (isGood(x)) {
+      goods[x]--;
+      out.goods[x]++;
+    } else {
+      hand[x]--;
+      out.res[x]++;
+    }
   }
   return out;
 }
@@ -414,9 +622,10 @@ function tryBankTrade(game: Game, pid: number, goal: BuildKind): boolean {
     game.bankTrade(good, need[0]);
     return true;
   }
+  const easy = isEasy(game, pid);
   for (const r of need) {
     const give = argmax(
-      RESOURCES.filter((g) => g !== r && hand[g] - (cost[g] ?? 0) >= game.tradeRatio(pid, g)),
+      RESOURCES.filter((g) => g !== r && hand[g] - (cost[g] ?? 0) >= game.tradeRatio(pid, g) && (!easy || game.tradeRatio(pid, g) < 4)),
       (g) => hand[g] - (cost[g] ?? 0) - game.tradeRatio(pid, g),
     );
     if (give) {
@@ -497,14 +706,15 @@ function mainStep(game: Game, pid: number): void {
     game.buyCard();
     return;
   }
+  const easy = isEasy(game, pid);
   // Spare cards go into a road or ship that leads somewhere good (or into the fog).
-  const spareKinds = (['road', 'ship'] as const).filter((k) => game.canAfford(pid, k) && spare(p.hand, COSTS[k], COSTS[goal]));
+  const spareKinds = easy ? [] : (['road', 'ship'] as const).filter((k) => game.canAfford(pid, k) && spare(p.hand, COSTS[k], COSTS[goal]));
   const extra = spareKinds.length ? bestExpansion(game, pid, spareKinds) : null;
   if (extra && extra.score >= SPARE_BUILD_MIN) return buildEdge(game, extra);
   if (tryBankTrade(game, pid, goal)) return;
 
-  // Spend down a big hand rather than lose half of it to the Storm.
-  if (resCount(p.hand) > game.rules.discardLimit) {
+  // Spend down a big hand rather than lose half of it to the Storm (easy bots don't think of it).
+  if (!easy && handSize(p) > game.discardLimitFor(pid)) {
     if (game.canAfford(pid, 'card') && game.deckSize) {
       game.buyCard();
       return;
@@ -512,6 +722,9 @@ function mainStep(game: Game, pid: number): void {
     const kinds = (['road', 'ship'] as const).filter((k) => game.canAfford(pid, k));
     const next = kinds.length ? bestExpansion(game, pid, kinds) : null;
     if (next) return buildEdge(game, next);
+    // Hard bots also pour spare goods into a hall.
+    const hall = isHard(game, pid) && game.rules.raiders ? hallToRaise(game, pid) : null;
+    if (hall) return game.raiseHall(hall);
   }
   game.endTurn();
 }
@@ -519,7 +732,11 @@ function mainStep(game: Game, pid: number): void {
 function setupStep(game: Game, pid: number): void {
   const ctx = context(game, pid);
   if (game.setupStage === 'outpost') {
-    game.placeSetupOutpost(argmax(game.setupSpots(), (v) => spotValue(game, pid, v, ctx))!);
+    const spots = game.setupSpots();
+    if (isEasy(game, pid) && spots.length > 1) {
+      const ranked = [...spots].sort((a, b) => spotValue(game, pid, b, ctx) - spotValue(game, pid, a, ctx)).slice(0, 6);
+      game.placeSetupOutpost(ranked[Math.floor(whim(game, pid, 13) * ranked.length)]);
+    } else game.placeSetupOutpost(argmax(spots, (v) => spotValue(game, pid, v, ctx))!);
   } else {
     game.placeSetupRoad(argmax(game.validRoadSpots(pid), (e) => prospect(game, pid, e, 'road', ctx))!);
   }
@@ -564,7 +781,8 @@ export function botStep(game: Game): boolean {
   if (game.phase === 'discard') {
     const bot = game.players.find((p) => p.isBot && game.pendingDiscard[p.id] > 0);
     if (!bot) return false;
-    game.discard(bot.id, chooseDiscard(game, bot.id));
+    const d = chooseDiscard(game, bot.id);
+    game.discard(bot.id, d.res, d.goods);
     return true;
   }
 
@@ -583,12 +801,14 @@ export function botStep(game: Game): boolean {
   const spent = actionBudget.get(game)!;
   spent.count++;
 
+  const maxActions = isEasy(game, pid) ? EASY_ACTIONS_PER_TURN : MAX_ACTIONS_PER_TURN;
   switch (game.phase) {
     case 'setup':
       setupStep(game, pid);
       return true;
     case 'roll':
       if (game.playableCards(pid).includes('scout') && stormHurts(game, pid)) game.playCard('scout');
+      else if (!isEasy(game, pid) && p.hallCards.includes('omen') && game.mayPlayHallCard(pid, 'omen')) game.playHallCard('omen', undefined, { dice: omenDice(game, pid) });
       else game.roll();
       return true;
     case 'storm':
@@ -604,7 +824,7 @@ export function botStep(game: Game): boolean {
       return true;
     }
     case 'main':
-      if (spent.count > MAX_ACTIONS_PER_TURN) game.endTurn();
+      if (spent.count > maxActions) game.endTurn();
       else mainStep(game, pid);
       return true;
     default:
@@ -623,9 +843,11 @@ export function forceMove(game: Game, pid: number): void {
   for (let i = 0; i < 12 && game.phase !== 'over' && game.waitingOn().includes(pid); i++) {
     if (setupAt !== null && (game.phase !== 'setup' || game.setupIndex !== setupAt)) break;
     switch (game.phase) {
-      case 'discard':
-        game.discard(pid, chooseDiscard(game, pid));
+      case 'discard': {
+        const d = chooseDiscard(game, pid);
+        game.discard(pid, d.res, d.goods);
         break;
+      }
       case 'setup':
         setupStep(game, pid);
         break;
@@ -668,7 +890,9 @@ export function botAcceptsTrade(
 ): boolean {
   const hand = game.players[botId].hand;
   if (RESOURCES.some((r) => (botGives[r] ?? 0) > hand[r])) return false;
-  if (game.publicVp(from) >= game.targetVp - 2) return false; // don't feed the leader
+  const level = levelOf(game, botId);
+  // Don't feed the leader (easy bots don't watch the score).
+  if (level !== 'easy' && game.publicVp(from) >= game.targetVp - (level === 'hard' ? 3 : 2)) return false;
   const cost = COSTS[chooseGoal(game, botId)];
   let gain = 0;
   let loss = 0;
@@ -680,5 +904,5 @@ export function botAcceptsTrade(
       loss += left < need ? 2.2 : left >= 2 ? 0.6 : 1;
     }
   }
-  return gain - loss >= 0.3;
+  return gain - loss >= (level === 'easy' ? -0.6 : level === 'hard' ? 0.8 : 0.3);
 }

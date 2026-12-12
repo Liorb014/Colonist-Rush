@@ -29,15 +29,19 @@ The welcome page has two choices, **Create a room** or **Join a room**, plus you
 2. Friends open the link, or type the code and click **Join**.
 3. In the lobby everyone can change their name and pick a color (from the palette or any custom color; colors too close to another player's are taken). The host can fill empty seats with bots (up to 6 players), pick a map from the previews, set the game options below, then **Start game**.
 
+**Bots** come in three levels, set per bot in the lobby (the host can change a bot's level until the game starts) or for all of them when playing offline. **Easy** bots play loosely: they settle and send the Storm partly at random, take fewer steps a turn, trade generously and sometimes sit on their hall cards. **Normal** bots play a steady game. **Hard** bots send the Storm at the leader, pour spare goods into their halls, trade carefully and stop trading with anyone close to winning sooner.
+
 If the game server can't be reached, the page offers **Play offline against bots** instead.
 
 In a game there is chat, and **Trade** opens the trade window: on the **Players** tab you build a deal and offer it to everyone, each player accepts or declines, and you pick who to trade with; on the **Bank & harbors** tab you trade at your best rate, several at a time. If someone's connection drops, their seat is held for them; after 20 seconds a bot plays it until they come back. Refreshing the page puts you back in your seat.
 
 **Server updates:** games and lobbies carry on when the server restarts or a new version goes live. Before the old server stops, it hands every room to the new one, and a locked copy to each player's browser in case the new server doesn't have it. Players see **Server updating…** or **Reconnecting…** for a few seconds, then play on from where they were. Some hosts (Render among them) stop passing messages along before they close the old connections, so the page doesn't wait for that: when a connection goes quiet, it asks the server for a sign of life, and if none comes back within 4 seconds, it connects again. Refreshing the page during an update works too. Each browser also keeps a locked copy that the server refreshes every 20 seconds, so even a server that crashes takes at most the last 20 seconds of play with it.
 
-**Settings** (⚙️ on the welcome page, in a room's lobby and in a game): name and color, language, sound effects and music volume (each with a **Mute** box that keeps the volume for later), 3D or flat board, turn alerts and warning signs. When it's your turn you hear a chime and see a banner; if the tab is in the background the title flashes and, if you allow it, a notification pops up. Warning signs light up dangers in red: the raider fleet glows when it is two steps from the island, and your card count gets a running red light while a 7 would cost you half your cards.
+**Settings** (⚙️ on the welcome page, in a room's lobby and in a game): name and color, language, sound effects and music volume (each with a **Mute** box that keeps the volume for later), 3D or flat board, turn alerts and warning signs. When it's your turn you hear a chime and see a banner; if the tab is in the background the title flashes and, if you allow it, a notification pops up. Warning signs light up dangers in red: the raider fleet glows when it is two steps from the island, and a player's card count turns red, with a light running along its digits from first to last, while a 7 would cost them half their cards.
 
-**The board:** scroll or pinch to zoom, or use the + / − / ⟲ buttons in the corner. Once zoomed in, drag to move around; the view stops at the edges of the map.
+**Card counts** beside each player are drawn in seven-segment LED digits, and count every card in hand: resources and, in Guards & Raiders, goods. Nobody sees how many of another player's cards are goods.
+
+**The board:** scroll or pinch to zoom, or use the + / − / ⟲ buttons in the corner. Once zoomed in, drag to move around; the view stops at the edges of the map. On short desktop windows the top bar, the prompt, your cards and the build buttons slim down and the turn buttons stand in a column at the end of the dock, so the board keeps its room. The build buttons show how many of each piece you have left.
 
 **On a phone:** the game fits the screen: a one-line top bar, the players in a row above the board, and your cards and buttons below it (the build buttons scroll sideways). ☰ opens a panel with the players, the bank, the log and the chat; new chat messages show as a badge on it. On its side the board sits on the left and your cards on the right.
 
@@ -63,7 +67,8 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. Custom maps are as big as you draw them. |
 | ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards (a card can be played the moment you buy it) and trade with the bank, their harbors or each other at any time, without waiting for their turn. Two Resources and Monopoly can be played even on other players' turns. The first to reach the target wins on the spot. |
 | 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards (in place of development cards) and crowns; guards and walls defend against a raider fleet. Switching it on moves a 10 VP goal to 13. See the rules below. |
-| Victory points | 8 to 25. Longer games get more pieces, a bigger bank and a bigger development deck. |
+| Victory points | 8 to 25. Longer games get a bigger bank and a bigger development deck; the pieces stay as set below. |
+| Pieces per player | 5 settlements, 4 cities, 15 roads and 15 ships unless the host sets other numbers (settlements 2–15, cities 1–12, roads 2–40, ships 0–40; ships only on maps with sea). The form shows the most points buildings can bring (2 per city plus 1 per settlement) and suggests more pieces when the target is well past that. |
 | Discard limit | 7 to 20: when a 7 is rolled, you lose half your hand only if you hold more cards than this. |
 | Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
 | Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). Not offered with Guards & Raiders, which has no development cards. |
@@ -96,7 +101,7 @@ Maps are kept in your browser; as host, your map goes to everyone in the room. T
 - **Lucky doubles:** doubles make every producing tile pay out twice (can be turned off).
 - **A 7 brings the Storm:** anyone over the discard limit (7 by default) discards half; the roller moves the Storm to a land tile (it stops producing) and robs a neighbor.
 - **🪙 Gold Vein:** pays out like any other tile, but you choose which resource each card is. Gold never gets a 6 or an 8.
-- **Building:** settlements need a free corner on your road or ship, two steps from any building.
+- **Building:** settlements need a free corner on your road or ship, two steps from any building. Each player builds with a limited set of pieces (5 settlements, 4 cities, 15 roads and 15 ships unless the host sets other numbers); a settlement that becomes a city goes back to your supply.
 - **Trading:** 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer deals to other players.
 - **Bonuses:** Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.
 
@@ -121,7 +126,7 @@ On every map except Heartland:
 An optional, longer mode with more to build and a threat from the sea. It plays to 13 VP unless you pick another goal. There are no development cards in this mode (so no Knights and no Warden): the halls' cards take their place.
 
 - **Setup:** everyone places a settlement and a road, then a **city** and a road in reverse order. The city pays out at once.
-- **The fleet:** an event die rolls with the two dice, one of which is red. Half its faces move the raider fleet one step closer; after 7 steps the raiders attack. The other half each show one of the three halls (see below). The fleet sails a row of sea tiles in the open sea beside the map (over the top of the map when there is no room), tile by tile, and the raiders' strength against your defense shows beside it.
+- **The fleet:** an event die rolls with the two dice, one of which is red. Three of its six faces show the raider ship and move the fleet one step closer; after 7 steps the raiders attack. The other three each show a hall's good on the hall's color: 🧵 Sailcloth (yellow, Harbor Hall), ⚙️ Steel (blue, Watch Hall) or 📜 Charts (green, Lore Hall), and the red die then says who draws a hall card (see below). Every roll is written in the log, hall faces too, even when nobody draws. The fleet sails a column of sea tiles down the open sea beside the map (right in Hebrew, left in English), tile by tile; where the map leaves no sea there, the column floats down the side of the map, or across its top on small screens. Under the track a box shows which tile the fleet is on (for example 3/7) above the raiders' strength against your defense.
 - **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a card from the hall they have raised highest (if their hand has room).
 - **Defeat:** the weakest defenders who own cities lose one. A wall breaks instead if they have one; otherwise the city falls back to a settlement.
@@ -138,9 +143,9 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 
 #### Goods and halls
 
-- **Goods:** a city next to a 🐑 Sheep, ⛏️ Iron or 🌲 Tree tile takes 1 resource and 1 good instead of 2 resources: 🧵 Sailcloth, ⚙️ Steel or 📜 Charts. Goods don't count toward the Storm's discard limit, and they trade at the bank 4:1 like resources, in either direction.
+- **Goods:** a city next to a 🐑 Sheep, ⛏️ Iron or 🌲 Tree tile takes 1 resource and 1 good instead of 2 resources: 🧵 Sailcloth, ⚙️ Steel or 📜 Charts. Goods are cards in hand like resources: they count toward the discard limit, you can pick them when you discard, and a thief can take one. They trade at the bank 4:1 like resources, in either direction. Other players see only how many cards you hold, not how many are goods.
 - **Halls:** everyone has three, each with five levels, starting at level 0. Raising a hall to level *n* costs *n* of its good (1, then 2, 3, 4 and 5) and needs at least one city. Level 3 unlocks the hall's ability. The first player to bring a hall to level 4 takes its crown, worth 2 VP; the first to reach level 5 takes the crown from a holder who is still below 5.
-- **The halls window** shows each hall as a C-shaped board of five boxes, one per level, with the goods that level costs drawn on it. Tap a box to turn it over: its back shows the red die numbers that bring that level a hall card.
+- **The halls window** shows each hall as a C-shaped board of five boxes, one per level, with the goods that level costs drawn on it. The box for a hall's next level glows when you can pay for it: click it to raise the hall. A raised box turns over for good, with a ✓ beside its dice, the red die numbers that bring that level a hall card; it never turns back. Boxes you can't buy yet stay shut and say what they need.
 
 | Hall | Good | Ability from level 3 |
 | --- | --- | --- |
@@ -154,15 +159,15 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 | --- | --- | --- | --- | --- | --- |
 | Red die | 1–2 | 1–3 | 1–4 | 1–5 | 1–6 |
 
-You hold at most 4 hall cards; with 4 in hand you draw nothing. Victory point cards are shown at once and count straight away. Play the rest on your own turn after the roll, as many as you like. Other players see how many you hold, not which.
+You hold at most 4 hall cards; with 4 in hand you draw nothing. Victory point cards are shown at once and count straight away. Play the rest on your own turn after the roll (the Omen before it), as many as you like. Other players see how many you hold, not which. Each hall has its own deck of 20 to 22 cards:
 
 | Hall | Cards (how many) |
 | --- | --- |
-| ⚖️ Harbor Hall | 🐫 Caravan (3): take 1 of each good. 💰 Tribute (3): every opponent holding more resource cards than you gives you 1 at random. 🏷️ Harbor Dues (3): pick 1 resource per harbor you have settled (1 to 3). 🏺 Bazaar (3): every opponent hands you 1 of the good they hold most of. 🏅 Golden Charter (1): 1 VP. |
-| 🗼 Watch Hall | 📯 Rally (3): ready up to 2 guards for free. 🪖 Muster (3): recruit a guard for free. 🎖️ Drill (3): promote a guard for free. 🏮 Signal Fire (3): the raider fleet falls back 2 steps. 🚩 Hero's Banner (1): 1 VP. |
-| 📚 Lore Hall | ⚗️ Assay (3): pick 1 resource per city you own. 🌻 Harvest (3): every tile around one of your cities pays you 1 of its resource. 📐 Surveyors (3): build 2 roads (or ships, on sea maps) for free. ⚒️ Masonry (3): a free wall around one of your cities. 🔭 Observatory (1): 1 VP. |
+| ⚖️ Harbor Hall | 🛒 Peddler (6): put the peddler on a land tile beside your buildings; you trade its resource 2:1 while it stays, and it is worth 1 VP while you hold it (the next Peddler played takes it over). 🧾 Levy (4): name a resource; every opponent gives you 2 of it. 📦 Busy Wharf (2): every opponent holding goods gives you 1 good for 1 of your resources. 🤝 Broker (2): take 2 cards at random from an opponent with more points than you. ⛵ Convoy (2): name a resource or a good; the bank takes it 2:1 for the rest of your turn. 🏺 Bazaar (2): name a good; every opponent gives you 1. 🐫 Caravan (1): take 1 of each good. 💰 Tribute (1): every opponent holding more cards than you gives you 1 at random. 🏷️ Harbor Dues (1): pick 1 resource per harbor you have settled (1 to 3). 🏅 Golden Charter (1): 1 VP. |
+| 🗼 Watch Hall | 🌪️ Stormcaller (2): move the Storm, then take 1 card at random from everyone beside it. 🎭 Turncoat (2): an opponent's guard leaves them and one of the same rank joins you for free. 🕊️ Envoy (2): remove a road with an open end; your own you build again for free. 🗡️ Ambush (2): drive off an opponent's guard on a corner your roads or ships touch. 🔥 Unrest (2): every opponent with at least as many points as you discards half of their cards. 🕵️ Informer (3): take a hall card at random from an opponent. 📯 Rally (2): ready all your guards for free. 🍷 Feast (2): every opponent with more points than you gives you 2 cards. 🪖 Muster (1): recruit a guard for free. 🎖️ Drill (1): promote a guard for free. 🏮 Signal Fire (1): the raider fleet falls back 2 steps. 🚩 Hero's Banner (1): 1 VP. |
+| 📚 Lore Hall | 🔮 Omen (2): before you roll, choose what the two dice show. 🏗️ Scaffold (2): raise a hall a level for 1 good less. 🔧 Tinkerer (2): swap the numbers of 2 tiles (not a 2, 12, 6 or 8). 💧 Canals (2): 2 wheat for each wheat field beside your buildings. 🪨 Deep Shafts (2): 2 iron for each iron ridge beside your buildings. 📘 Blueprints (2): turn a settlement into a city for 2 iron and 1 wheat. 🔨 Forge (2): promote 2 guards for free. 📐 Surveyors (2): build 2 roads (or ships, on sea maps) for free. ⚒️ Masonry (1): a free wall around one of your cities. ⚗️ Assay (1): pick 1 resource per city you own. 🌻 Harvest (1): every tile around one of your cities pays you 1 of its resource. 🔭 Observatory (1): 1 VP. |
 
-A card that does nothing at the moment (Muster with no free corner, say) can still be played to make room in your hand.
+Cards played on the board (Peddler, Turncoat, Envoy, Ambush, Blueprints, Tinkerer and the like) light up the spots they can go; cards that need a choice (a player, a resource, a good, a hall or the dice) open a window for it. A card that does nothing at the moment (Muster with no free corner, say) can still be played to make room in your hand: the game asks first.
 
 Keyboard: `Space` or `R` roll (not in Rush mode, where the dice roll by themselves), `E` end turn, `Esc` cancel, `+` / `-` zoom, `0` reset the view.
 

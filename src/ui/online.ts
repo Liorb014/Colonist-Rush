@@ -1,5 +1,5 @@
 import { Game } from '../game/game';
-import type { Action, Board, Snapshot } from '../game/types';
+import { BOT_LEVELS, isBotLevel, type Action, type Board, type BotLevel, type Snapshot } from '../game/types';
 import { NetClient } from '../net/client';
 import { MAX_SEATS, cleanColor, tooClose, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
 import { art } from './art';
@@ -26,6 +26,16 @@ export interface OnlineStart {
 }
 
 const TOKEN_KEY = 'colonist-rush.token';
+const LEVEL_NAMES: Record<BotLevel, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+
+/** A bot's level: three buttons for the host, a tag for everyone else. */
+function botLevelHtml(level: BotLevel, seat: number | null): string {
+  if (seat === null) return `<span class="tag bot-level ${level}">${t(LEVEL_NAMES[level])}</span>`;
+  return `<span class="seg mini bot-level" role="group" aria-label="${t('Bot level')}">${BOT_LEVELS.map(
+    (l) => `<button type="button" data-action="bot-level" data-arg="${seat}:${l}" class="${l === level ? 'sel' : ''}" aria-pressed="${l === level}">${t(LEVEL_NAMES[l])}</button>`,
+  ).join('')}</span>`;
+}
+
 export const JOINED_KEY = 'colonist-rush.joined';
 /** A sealed copy of my room, in case a server stops without handing it over (see `KeptRoom`). */
 const SAVED_KEY = 'colonist-rush.saved-room';
@@ -482,8 +492,17 @@ class LobbyView {
         this.editMap(el.dataset.action === 'new-map');
         break;
       case 'add-bot':
-        this.net.send({ t: 'addBot' });
+        this.net.send({ t: 'addBot', level: prefs().botLevel });
         break;
+      case 'bot-level': {
+        const [seat, level] = arg.split(':');
+        if (isBotLevel(level)) {
+          this.net.send({ t: 'setBotLevel', seat: +seat, level });
+          // New bots start at the level last chosen.
+          savePrefs({ botLevel: level });
+        }
+        break;
+      }
       case 'remove':
         this.net.send({ t: 'removeSeat', seat: +arg });
         break;
@@ -516,7 +535,8 @@ class LobbyView {
           s.kind === 'human' && !s.connected ? `<span class="tag warn">${t('offline')}</span>` : '',
         ].join(' ');
         const remove = isHost && s.kind === 'bot' ? `<button class="ghost small" data-action="remove" data-arg="${i}" title="${t('Remove bot')}">✕</button>` : '';
-        return `<li style="--pc:${s.color}"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(s.name)}</span> ${tags}${remove}</li>`;
+        const level = s.kind === 'bot' ? botLevelHtml(s.level ?? 'normal', isHost ? i : null) : '';
+        return `<li style="--pc:${s.color}"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(s.name)}</span> ${tags}${level}${remove}</li>`;
       })
       .join('');
     const empty = Array.from({ length: MAX_SEATS - room.seats.length }, () => `<li class="empty-seat">${t('Open seat')}</li>`).join('');

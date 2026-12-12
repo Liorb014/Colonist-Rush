@@ -1,3 +1,4 @@
+import { isBotLevel, type BotLevel } from '../game/types';
 import { DEFAULT_ROOM_OPTIONS, MAX_SEATS, PALETTE, cleanColor, cleanRoomOptions, type RoomOptions } from '../net/protocol';
 
 export type Lang = 'en' | 'he';
@@ -21,6 +22,8 @@ export interface Prefs {
   warnings: boolean;
   /** Opponents in an offline game. */
   bots: number;
+  /** How well bots play, offline and when added to a room. */
+  botLevel: BotLevel;
   /** The options a new room (or offline game) starts with. */
   options: RoomOptions;
 }
@@ -43,6 +46,7 @@ export function loadPrefs(): Prefs {
     alerts: true,
     warnings: true,
     bots: 3,
+    botLevel: 'normal',
     options: DEFAULT_ROOM_OPTIONS,
   };
   try {
@@ -59,6 +63,7 @@ export function loadPrefs(): Prefs {
       alerts: typeof saved.alerts === 'boolean' ? saved.alerts : defaults.alerts,
       warnings: typeof saved.warnings === 'boolean' ? saved.warnings : defaults.warnings,
       bots: Number.isInteger(saved.bots) ? Math.min(MAX_BOTS, Math.max(1, saved.bots as number)) : defaults.bots,
+      botLevel: isBotLevel(saved.botLevel) ? saved.botLevel : defaults.botLevel,
       // Older saves kept targetVp and rushRolls (now luckyDoubles) at the top level.
       options: cleanRoomOptions({ ...saved, ...(saved.options ?? {}) }, DEFAULT_ROOM_OPTIONS),
     };

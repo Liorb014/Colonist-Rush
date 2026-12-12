@@ -716,6 +716,31 @@ label.toggle small {
 .seats li button {
   margin-inline-start: auto;
 }
+/* A bot's level: three small buttons for the host, a tag for the others. */
+.seats li .bot-level {
+  margin-inline-start: auto;
+}
+.seats li .bot-level button,
+.seats li .bot-level + button {
+  margin-inline-start: 0;
+}
+.seg.mini {
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.seg.mini button {
+  padding: 2px 7px;
+  font-size: 0.72rem;
+  border-radius: 6px;
+}
+.tag.bot-level.easy {
+  background: #1f4a2c;
+  color: #9fe7a8;
+}
+.tag.bot-level.hard {
+  background: #5a2430;
+  color: #ffb3a8;
+}
 .seats .empty-seat {
   color: var(--muted);
   border-style: dashed;
@@ -1142,23 +1167,44 @@ svg.art {
 .sum.seven {
   color: #ff8f8f;
 }
+/* Guards & Raiders: the event die, the size of the other two. A black face with the raider ship, or a face
+   in a hall's colour with its good. */
 .event-die {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: 8px;
   background: linear-gradient(145deg, #2b3a5c, #18233d);
-  border: 1px solid #3c5180;
+  box-shadow:
+    0 3px 0 #0b1122,
+    0 6px 10px rgba(0, 0, 0, 0.35);
   font-size: 1rem;
 }
 .event-die.ship {
-  background: linear-gradient(145deg, #4a1d27, #2a0f15);
-  border-color: #a33a4e;
+  background: linear-gradient(145deg, #3a3a42, #0a0a0d);
+  box-shadow:
+    0 3px 0 #000,
+    0 6px 10px rgba(0, 0, 0, 0.35);
+}
+.event-die.hall {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--hc) 60%, white), var(--hc) 55%, color-mix(in srgb, var(--hc) 70%, black));
+  box-shadow:
+    0 3px 0 color-mix(in srgb, var(--hc) 45%, black),
+    0 6px 10px rgba(0, 0, 0, 0.35);
 }
 .event-die .art {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+}
+.dice.rolling .event-die {
+  animation: tumble 0.78s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+/* A hall face: the red die decides which levels of that hall draw a card. */
+.dice.hall-roll .die.red {
+  outline: 2px solid var(--hc);
+  outline-offset: 2px;
 }
 .lucky-badge {
   background: linear-gradient(90deg, #ff4d6d, #f9a03f);
@@ -1369,24 +1415,55 @@ svg.art {
     filter: brightness(1.5) drop-shadow(0 0 10px #ff7a2d);
   }
 }
+/* The fleet's pill: the tile the fleet is on, over its strength (one per city) against the guards' defense. Keep in step with FLEET_PILL. */
 .fleet-vs {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 104px;
+  max-width: 124px;
+  box-sizing: border-box;
+  padding: 4px 9px 5px;
+  border-radius: 12px;
   border: 1px solid var(--line);
-  background: rgba(8, 16, 34, 0.7);
+  background: rgba(8, 16, 34, 0.78);
   font-size: 0.82rem;
   font-weight: 800;
   white-space: nowrap;
 }
-.fleet-vs > span {
+.fleet-step,
+.fleet-sides {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+/* A count of tiles, "3/7", reads left to right in Hebrew too. */
+.fleet-step {
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 1.16em;
+  direction: ltr;
+}
+.fleet-step b {
+  font-weight: 900;
+}
+.fleet-step small {
+  margin-inline-start: -4px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.fleet-step.near b {
+  color: #ff5468;
+  text-shadow: 0 0 6px rgba(255, 60, 80, 0.8);
+}
+.fleet-sides > span {
   display: flex;
   align-items: center;
   gap: 3px;
 }
-.fleet-vs small {
+.fleet-sides small {
   color: var(--muted);
   font-weight: 400;
 }
@@ -1396,48 +1473,86 @@ svg.art {
 .fleet-vs.safe {
   border-color: #2f7d4a;
 }
+/*
+ * Down a column only the pill lies across. In the side sea it takes the column's width, its text shrinking
+ * to fit down to FLEET_PILL.narrow, and where the column is narrower still it reaches out over the map's
+ * edge (never past the board's). Floating over the map it keeps to its small size.
+ */
+.fleet-slot[data-place='side'][data-dir='down'] .fleet {
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-inline: 4px;
+}
 .fleet-slot[data-dir='down'] .fleet-vs {
-  flex-direction: column;
-  gap: 1px;
-  padding: 4px 6px;
-  border-radius: 12px;
+  align-self: safe center;
+  min-width: 0;
+  max-width: none;
+  padding: 3px 6px 4px;
+  font-size: 0.72rem;
+}
+.fleet-slot[data-place='side'][data-dir='down'] .fleet-vs {
+  font-size: clamp(0.66rem, calc((var(--room) - 8px) / 9), 0.82rem);
+}
+/* Over the map, the column floats down its side. */
+.fleet-slot[data-place='over'][data-dir='down'] {
+  inset-block: 8px;
+  inset-inline: 8px auto;
 }
 
-/* Warning signs: your card count, while a 7 would cost you half your hand. A red light runs around it. */
-.hand-count.over-limit {
-  position: relative;
-  display: inline-block;
-  padding: 0 5px;
-  border-radius: 7px;
-  color: #ff5468;
-  font-weight: 800;
-  text-shadow:
-    0 0 4px rgba(255, 60, 80, 0.9),
-    0 0 10px rgba(255, 30, 60, 0.6);
+
+/*
+ * Card counts in seven-segment LED digits, unlit segments faintly showing. Warning signs: while a player
+ * holds more cards than their limit (a 7 would cost them half), the digits light red and a light runs
+ * along the number from its first digit to its last, again and again.
+ */
+.led {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14em;
+  direction: ltr;
+  vertical-align: middle;
+  padding: 0.16em 0.26em;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
-.hand-count.over-limit::before {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  padding: 2px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--snake), transparent 0turn 0.55turn, #ff2d55 0.85turn, #ffe1e6 0.97turn, transparent 1turn);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  filter: drop-shadow(0 0 3px #ff2d55);
-  animation: snake 1.4s linear infinite;
+.led svg {
+  display: block;
+  width: 0.66em;
+  height: 1.1em;
+  overflow: visible;
 }
-@property --snake {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
+.led .seg {
+  fill: rgba(255, 226, 160, 0.09);
 }
-@keyframes snake {
-  to {
-    --snake: 360deg;
+.led .seg.on {
+  fill: #ffd978;
+}
+.led.over {
+  background: rgba(40, 0, 8, 0.7);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 45, 85, 0.45),
+    0 0 8px rgba(255, 45, 85, 0.35);
+}
+.led.over svg {
+  filter: drop-shadow(0 0 1.5px rgba(255, 45, 85, 0.95));
+}
+.led.over .seg {
+  fill: rgba(255, 45, 85, 0.14);
+}
+.led.over .seg.on {
+  fill: #e0193f;
+  animation: led-run 1.5s linear infinite;
+  animation-delay: calc(var(--x) * 0.75s - 1.5s);
+}
+@keyframes led-run {
+  0%,
+  28%,
+  100% {
+    fill: #e0193f;
+  }
+  9% {
+    fill: #fff1f3;
   }
 }
 
@@ -1447,15 +1562,15 @@ svg.art {
   .fleet-wake,
   .fleet-ship.near::before,
   .fleet.raiding .fleet-isle,
-  .hand-count.over-limit::before {
+  .led.over .seg.on {
     animation: none;
     transition: none;
   }
   .fleet-ship.near .fleet-hull {
     filter: drop-shadow(0 0 5px #ff3030) drop-shadow(0 0 12px rgba(255, 40, 40, 0.8));
   }
-  .hand-count.over-limit::before {
-    background: #ff2d55;
+  .led.over .seg.on {
+    fill: #ff2d55;
   }
 }
 
@@ -2009,6 +2124,13 @@ svg.board {
   fill: #fff;
   animation: none;
 }
+/* The first pick of a two-step hall card. */
+.vertex-target.sel {
+  fill: rgba(255, 224, 102, 0.55);
+  stroke: #ffe066;
+  stroke-width: 0.07;
+  animation: none;
+}
 .edge-hit {
   stroke: transparent;
   stroke-width: 0.32;
@@ -2048,6 +2170,19 @@ svg.board {
   fill: rgba(10, 40, 90, 0.4);
   stroke: #9fe3ff;
   stroke-dasharray: none;
+}
+.hex-target.sel {
+  fill: rgba(255, 224, 102, 0.28);
+  stroke: #ffe066;
+  stroke-width: 0.1;
+}
+.peddler-disc {
+  stroke: #0d1426;
+  stroke-width: 0.03;
+  opacity: 0.92;
+}
+.peddler use {
+  pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ dock */
@@ -2209,12 +2344,36 @@ svg.board {
   margin-inline-start: auto;
 }
 .build {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
   padding: 6px 10px;
   min-width: 78px;
+}
+/* How many of the piece I have left to build. */
+.build .left {
+  position: absolute;
+  top: -7px;
+  inset-inline-end: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #0b1220;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.68rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.build .left.none {
+  border-color: #a33a4e;
+  color: #ff7a8a;
 }
 .b-name {
   font-weight: 700;
@@ -2290,8 +2449,8 @@ svg.board {
   color: var(--muted);
 }
 .player {
-  padding: 8px 10px;
-  border-radius: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
   border: 1px solid transparent;
   border-inline-start: 4px solid var(--pc);
   background: rgba(8, 16, 34, 0.35);
@@ -2312,11 +2471,17 @@ svg.board {
 .player-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+.player-head .avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 1.02rem;
 }
 .player .name {
   flex: 1;
   min-width: 0;
+  font-size: 1.02rem;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2332,6 +2497,26 @@ svg.board {
   font-weight: 900;
   font-size: 1.3rem;
   color: var(--gold);
+}
+.player .vp {
+  font-size: 1.55rem;
+}
+.player .stats {
+  gap: 8px 13px;
+  font-size: 0.94rem;
+  margin-top: 6px;
+}
+.player .stats .art {
+  width: 1.6em;
+  height: 1.6em;
+  vertical-align: -0.48em;
+}
+.player .stats .led {
+  font-size: 1.06rem;
+}
+.player .badges .art {
+  width: 1.45em;
+  height: 1.45em;
 }
 .vp small {
   font-size: 0.65rem;
@@ -3499,10 +3684,6 @@ svg.board {
   border-color: var(--gold);
   box-shadow: 0 0 12px rgba(244, 198, 79, 0.35);
 }
-.event-die.hall {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--hc) 55%, #1d2740), color-mix(in srgb, var(--hc) 22%, #121a2c));
-  border-color: var(--hc);
-}
 .halls-stats {
   margin-top: 3px;
   gap: 8px;
@@ -3663,14 +3844,22 @@ svg.board {
   transform-style: preserve-3d;
   transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.3, 1.15);
 }
-.hall-box:hover .flip {
+.hall-box:hover:not(:disabled) .flip {
   transform: translateY(-2px);
 }
+/* A bought level: turned over for good, its dice up. */
 .hall-box.flipped .flip {
   transform: rotateY(180deg);
 }
-.hall-box.flipped:hover .flip {
-  transform: rotateY(180deg) translateY(-2px);
+.hall-box:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.hall-box.ready {
+  cursor: pointer;
+}
+.hall-box.next:not(.ready) .front {
+  filter: saturate(0.7) brightness(0.86);
 }
 .hall-box .face {
   position: absolute;
@@ -3805,12 +3994,22 @@ svg.board {
   gap: 6px;
   font-size: 0.78rem;
 }
-.hall-info .hall-raise {
+.hall-info .hall-next {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 700;
+}
+.hall-info .hall-next.ready {
+  color: var(--gold);
+}
+.hall-next > .art {
+  width: 16px;
+  height: 16px;
 }
 .cost-goods {
   display: inline-flex;
@@ -3905,6 +4104,141 @@ svg.board {
 .rules-list.compact {
   gap: 3px;
   font-size: 0.88rem;
+}
+
+/* --------------------------------------------------------- desktop windows */
+
+/* The modal root only holds fixed overlays: keep it out of the game's grid, where it would take a row. */
+.modal-root {
+  position: absolute;
+}
+
+@media (min-width: 901px) and (min-height: 521px) {
+  /* The turn's buttons stand in a column at the dock's end, beside both of its rows. */
+  .dock {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'hand cards turn'
+      'build build turn';
+  }
+  .actions {
+    display: contents;
+  }
+  .build-row {
+    grid-area: build;
+  }
+  .turn-group {
+    grid-area: turn;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    margin: 0;
+    padding-inline-start: 14px;
+    border-inline-start: 1px solid var(--line);
+  }
+}
+
+/* Short desktop windows: a slimmer top bar, prompt and dock, so the board keeps its room. */
+@media (min-width: 901px) and (min-height: 521px) and (max-height: 820px) {
+  .topbar {
+    min-height: 44px;
+    padding: 4px 14px;
+  }
+  .prompt {
+    margin: 4px 12px 0;
+    padding: 4px 14px;
+    font-size: 0.88rem;
+  }
+  .dock {
+    gap: 6px 12px;
+    padding: 6px 12px 8px;
+    margin: 4px 12px 8px;
+  }
+  .res-card {
+    width: 46px;
+    height: 58px;
+  }
+  .res-card .icon {
+    font-size: 1.2rem;
+  }
+  .res-card .label {
+    max-width: 42px;
+    margin-top: 2px;
+    font-size: 0.55rem;
+  }
+  .res-card .count {
+    top: -7px;
+    inset-inline-end: -7px;
+    min-width: 21px;
+    height: 21px;
+    font-size: 0.78rem;
+  }
+  .dev-card {
+    padding: 5px 8px;
+  }
+  .dev-card .icon .art {
+    width: 24px;
+    height: 24px;
+  }
+  .build {
+    gap: 2px;
+    padding: 4px 8px;
+    min-width: 66px;
+  }
+  .b-name {
+    font-size: 0.8rem;
+  }
+  .costs {
+    font-size: 0.7rem;
+  }
+  .actions .big {
+    min-width: 110px;
+  }
+  /* The side panel: slightly slimmer player boxes, so the log keeps some room; past that it scrolls. */
+  .sidebar {
+    padding-block: 6px;
+    gap: 8px;
+  }
+  .side-dynamic {
+    gap: 8px;
+    overflow-y: auto;
+  }
+  .panel {
+    padding: 8px 10px;
+  }
+  .panel h3 {
+    margin-bottom: 5px;
+  }
+  .player {
+    padding: 6px 10px;
+    margin-bottom: 4px;
+  }
+  .player-head .avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 0.92rem;
+  }
+  .player .vp {
+    font-size: 1.35rem;
+  }
+  .player .stats {
+    gap: 4px 11px;
+    margin-top: 4px;
+    font-size: 0.86rem;
+  }
+  .player .stats .art {
+    width: 1.5em;
+    height: 1.5em;
+  }
+  .log {
+    min-height: 70px;
+  }
+  .chat {
+    max-height: 26vh;
+  }
+  .chat-list {
+    min-height: 24px;
+  }
 }
 
 /* ------------------------------------------------------------ small screens */
@@ -4254,11 +4588,13 @@ svg.board {
     flex-wrap: nowrap;
     gap: 6px;
   }
+  /* Room above the buttons for their pieces-left badges, which the sideways scroll would clip. */
   .build-row {
     flex-wrap: nowrap;
     overflow-x: auto;
     gap: 6px;
     scrollbar-width: none;
+    padding-top: 7px;
     padding-bottom: 2px;
   }
   .build-row::-webkit-scrollbar {

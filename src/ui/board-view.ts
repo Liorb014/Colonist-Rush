@@ -6,10 +6,10 @@ export type Highlight =
   | { kind: 'none' }
   | { kind: 'outposts'; ids: number[] }
   | { kind: 'strongholds'; ids: number[] }
-  | { kind: 'corners'; ids: number[] }
+  | { kind: 'corners'; ids: number[]; sel?: number[] }
   | { kind: 'roads'; ids: number[] }
   | { kind: 'ships'; ids: number[] }
-  | { kind: 'hexes'; ids: number[] };
+  | { kind: 'hexes'; ids: number[]; sel?: number[] };
 
 /** How the board is drawn: tilted with raised tiles, or flat from straight above. */
 export interface BoardLook {
@@ -198,6 +198,15 @@ class Painter {
       <circle cx="${f(x - 0.03 * s)}" cy="${f(y - 0.62 * s)}" r="0.014" class="statue-eye" />
       <circle cx="${f(x + 0.03 * s)}" cy="${f(y - 0.62 * s)}" r="0.014" class="statue-eye" />
       <use href="#art-storm" x="${f(x - 0.21)}" y="${f(y - 0.98 * s - 0.21)}" width="0.42" height="0.42" class="statue-cloud" />
+    </g>`;
+  }
+
+  /** The peddler's cart, at the left of its tile on a disc in its owner's colour. */
+  peddler(h: Hex, color: string): string {
+    const m = this.p(h.x - 0.46, h.y + 0.3);
+    return `<g class="peddler" aria-label="The peddler">
+      <ellipse cx="${f(m.x)}" cy="${f(m.y)}" rx="0.25" ry="${f(0.25 * Math.max(0.6, this.look.tilt))}" fill="${color}" class="peddler-disc" />
+      <use href="#art-peddler" x="${f(m.x - 0.27)}" y="${f(m.y - 0.44)}" width="0.54" height="0.54" />
     </g>`;
   }
 
@@ -536,15 +545,21 @@ export function renderBoard(game: Game, hl: Highlight, look: BoardLook = LOOK_3D
   });
   const st = hexes[game.storm];
   things.push({ y: st.y + 0.3, svg: pt.statue(st) });
+  if (game.peddler) {
+    const ph = hexes[game.peddler.hex];
+    things.push({ y: ph.y + 0.3, svg: pt.peddler(ph, game.players[game.peddler.owner].color) });
+  }
   things.sort((a, b) => a.y - b.y);
   out.push(`<g class="pieces">${things.map((t) => t.svg).join('')}</g>`);
 
   // Clickable targets for the current action.
   out.push('<g class="targets">');
   if (hl.kind === 'hexes') {
-    for (const id of hl.ids) {
+    // A tile already picked (the first of two) stays marked, and a click on it takes it back.
+    const sel = hl.sel ?? [];
+    for (const id of [...hl.ids.filter((x) => !sel.includes(x)), ...sel]) {
       const sea = hexes[id].kind === 'sea' ? ' sea' : '';
-      out.push(`<polygon points="${Painter.poly(pt.corners(hexes[id].x, hexes[id].y, 0.94))}" class="hex-target${sea}" data-hex="${id}" />`);
+      out.push(`<polygon points="${Painter.poly(pt.corners(hexes[id].x, hexes[id].y, 0.94))}" class="hex-target${sea}${sel.includes(id) ? ' sel' : ''}" data-hex="${id}" />`);
     }
   } else if (hl.kind === 'roads' || hl.kind === 'ships') {
     for (const id of hl.ids) {
@@ -555,9 +570,10 @@ export function renderBoard(game: Game, hl: Highlight, look: BoardLook = LOOK_3D
     }
   } else if (hl.kind === 'outposts' || hl.kind === 'strongholds' || hl.kind === 'corners') {
     const r = hl.kind === 'strongholds' ? 0.38 : hl.kind === 'corners' ? 0.26 : 0.18;
-    for (const id of hl.ids) {
+    const sel = hl.kind === 'corners' ? (hl.sel ?? []) : [];
+    for (const id of [...hl.ids, ...sel.filter((x) => !hl.ids.includes(x))]) {
       const p = pt.p(vertices[id].x, vertices[id].y);
-      out.push(`<ellipse cx="${f(p.x)}" cy="${f(p.y)}" rx="${r}" ry="${f(r * Math.max(0.8, look.tilt))}" class="vertex-target ${hl.kind}" data-vertex="${id}" />`);
+      out.push(`<ellipse cx="${f(p.x)}" cy="${f(p.y)}" rx="${r}" ry="${f(r * Math.max(0.8, look.tilt))}" class="vertex-target ${hl.kind}${sel.includes(id) ? ' sel' : ''}" data-vertex="${id}" />`);
     }
   }
   out.push('</g>');

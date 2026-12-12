@@ -43,6 +43,14 @@ const gains = (p: LogParams) => describeAll(p.res as Partial<ResourceMap>, p.goo
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hall = (p: LogParams) => `${HALL_INFO[p.hall as Hall].icon} ${HALL_INFO[p.hall as Hall].label}`;
 const hallCard = (p: LogParams) => `${HALL_CARD_INFO[p.card as HallCard].icon} ${HALL_CARD_INFO[p.card as HallCard].label}`;
+const hallCardOf = (c: unknown) => `${HALL_CARD_INFO[c as HallCard].icon} ${HALL_CARD_INFO[c as HallCard].label}`;
+/** One card that changed hands, a resource (`res`) or a good (`good`), such as "1 🌲 Tree"; null when the line does not say which. */
+const oneCard = (p: LogParams) =>
+  typeof p.res === 'string'
+    ? `1 ${RESOURCE_INFO[p.res as Resource].icon} ${RESOURCE_INFO[p.res as Resource].label}`
+    : typeof p.good === 'string'
+      ? `1 ${GOOD_INFO[p.good as Good].icon} ${GOOD_INFO[p.good as Good].label}`
+      : null;
 
 /**
  * Every line the game log can show, in English. Lines are stored with their
@@ -64,14 +72,11 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   goldAuto: (p) => `${str(p, 'name')}'s gold turns into ${bundle(p, 'res')}.`,
   pickTake: (p) => `${str(p, 'name')} picks ${bundle(p, 'res')}.`,
   pickAuto: (p) => `${str(p, 'name')} gets ${bundle(p, 'res')}.`,
-  discard: (p) => `${str(p, 'name')} loses ${bundle(p, 'res')} to the Storm.`,
+  discard: (p) => (p.unrest ? `${str(p, 'name')} discards ${gains(p)} in the unrest.` : `${str(p, 'name')} loses ${gains(p)} to the Storm.`),
   maelstrom: (p) => `${str(p, 'name')} stirs up the Maelstrom at sea.`,
   stormTo: (p) => `${str(p, 'name')} sends the Storm to ${p.num ? p.num : p.dunes ? 'the dunes' : 'a quiet tile'}.`,
-  // `res` is there only for the thief and the victim.
-  steal: (p) =>
-    p.res
-      ? `${str(p, 'name')} steals 1 ${RESOURCE_INFO[p.res as Resource].icon} ${RESOURCE_INFO[p.res as Resource].label} from ${str(p, 'victim')}.`
-      : `${str(p, 'name')} steals a card from ${str(p, 'victim')}.`,
+  // `res` or `good` is there only for the thief and the victim.
+  steal: (p) => `${str(p, 'name')} steals ${oneCard(p) ?? 'a card'} from ${str(p, 'victim')}.`,
   road: (p) => `${str(p, 'name')} builds a road${p.free ? ' (Two Roads)' : ''}.`,
   ship: (p) => `${str(p, 'name')} builds a ship${p.free ? ' (Two Roads)' : ''}.`,
   exploreSea: (p) => `${str(p, 'name')} sails into the cloud and finds open sea.`,
@@ -118,11 +123,8 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   hallHonor: (p) => `${str(p, 'name')} draws ${hallCard(p)} (+1 VP)!`,
   lorePick: (p) => `${str(p, 'name')}'s Lore Hall pays 1 resource of their choice.`,
   hallPlay: (p) => `${str(p, 'name')} plays ${hallCard(p)}.`,
-  // `res` is there only for the two players.
-  tribute: (p) =>
-    p.res
-      ? `${str(p, 'victim')} pays ${str(p, 'name')} 1 ${RESOURCE_INFO[p.res as Resource].icon} ${RESOURCE_INFO[p.res as Resource].label} in tribute.`
-      : `${str(p, 'victim')} pays ${str(p, 'name')} a card in tribute.`,
+  // `res` or `good` is there only for the two players.
+  tribute: (p) => `${str(p, 'victim')} pays ${str(p, 'name')} ${oneCard(p) ?? 'a card'} in tribute.`,
   hallGain: (p) => `${str(p, 'name')} plays ${hallCard(p)} and collects ${gains(p)}.`,
   hallRally: (p) => `${str(p, 'name')} plays ${hallCard(p)} and readies ${plural(num(p, 'n'), 'guard')}.`,
   hallSignal: (p) => `${str(p, 'name')} plays ${hallCard(p)}: the raider fleet falls back (${num(p, 'track')}/${num(p, 'max')}).`,
@@ -130,6 +132,32 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   hallScholar: (p) => `${str(p, 'name')} plays ${hallCard(p)} and draws a development card.`,
   hallPicks: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${plural(num(p, 'n'), 'resource')} of their choice.`,
   hallWasted: (p) => `${str(p, 'name')} plays ${hallCard(p)}, but it does nothing now.`,
+  eventHall: (p) => `The event die shows the ${hall(p)} and the red die ${num(p, 'red')}: level ${num(p, 'n')} and up draw a hall card.`,
+  peddler: (p) =>
+    `${str(p, 'name')} plays ${hallCard(p)}: the peddler sets up on the ${TERRAIN_INFO[p.terrain as Terrain].label}${p.from ? `, leaving ${str(p, 'from')}` : ''} (+1 VP).`,
+  levy: (p) => `${str(p, 'name')} plays ${hallCard(p)} on ${RESOURCE_INFO[p.res as Resource].label} and collects ${num(p, 'n')}.`,
+  // `res` and `good` are there only for the two players.
+  wharf: (p) =>
+    p.res
+      ? `${str(p, 'name')} swaps 1 ${tradeIcon(p.res)} for 1 ${tradeIcon(p.good)} with ${str(p, 'other')}.`
+      : `${str(p, 'name')} swaps a resource for a good with ${str(p, 'other')}.`,
+  // `res` and `goods` are there only for the two players.
+  broker: (p) => `${str(p, 'name')} plays ${hallCard(p)} and takes ${p.res ? gains(p) : plural(num(p, 'n'), 'card')} from ${str(p, 'victim')}.`,
+  convoy: (p) => `${str(p, 'name')} plays ${hallCard(p)}: the bank takes ${tradeIcon(p.x)} 2:1 from them this turn.`,
+  turncoat: (p) => `${str(p, 'name')} plays ${hallCard(p)}: a guard of ${str(p, 'other')}'s ${p.joins ? 'changes sides' : 'leaves'}.`,
+  envoy: (p) =>
+    `${str(p, 'name')} plays ${hallCard(p)} and removes ${str(p, 'other') === str(p, 'name') ? 'one of their own roads' : `a road of ${str(p, 'other')}'s`}.`,
+  ambush: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${str(p, 'other')}'s guard ${p.fled ? 'flees' : 'goes home'}.`,
+  unrest: (p) =>
+    p.names
+      ? `${str(p, 'name')} plays ${hallCard(p)}: ${str(p, 'names')} must discard half their cards.`
+      : `${str(p, 'name')} plays ${hallCard(p)}, but nobody has cards to lose.`,
+  // `took` is there only for the two players.
+  informer: (p) => `${str(p, 'name')} plays ${hallCard(p)} and takes ${p.took ? hallCardOf(p.took) : 'a hall card'} from ${str(p, 'victim')}.`,
+  // `res` and `goods` are there only for the two players.
+  feast: (p) => `${str(p, 'other')} brings ${str(p, 'name')} ${p.res ? gains(p) : plural(num(p, 'n'), 'card')} for the feast.`,
+  tinker: (p) => `${str(p, 'name')} plays ${hallCard(p)} and swaps the ${str(p, 'a')} and the ${str(p, 'b')}.`,
+  hallForge: (p) => `${str(p, 'name')} plays ${hallCard(p)} and promotes ${plural(num(p, 'n'), 'guard')}.`,
 };
 
 export function logTextEn(k: string, p: LogParams): string {

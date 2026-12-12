@@ -192,6 +192,18 @@ const UNDO_ARROW = `<path d="M48 51 C53 34 44 22 25 22" fill="none" stroke-width
   <path d="M48 51 C53 34 44 22 25 22" fill="none" stroke="${GOLD}" stroke-width="6.6"/>
   ${shine('M25 12.5 L15 20', 1.6)}`;
 
+/** A small sailing ship, 54 wide, for drawings with more than one. */
+const BOAT = `<path d="M31 40 V6" stroke-width="2.4"/>
+  <path d="M17 12 H45 C47 20 47 28 44 36 H18 C15 28 15 20 17 12 Z" fill="url(#ag-cloth)"/>
+  <path d="M27 12 H35 V36 H27 Z" fill="url(#ag-blue)" stroke-width="1.2"/>
+  <path d="M31 6 L22 8.5 L31 11 Z" fill="url(#ag-red)" stroke-width="1.3"/>
+  <path d="M6 38 H52 L60 32 C59.5 44 53 50 45 51 H19 C11 50 7 45 6 38 Z" fill="url(#ag-wood)"/>`;
+
+/** A number token. */
+const token = (x: number, y: number, n: string) =>
+  `<circle cx="${x}" cy="${y}" r="12" fill="url(#ag-parch)"/><circle cx="${x}" cy="${y}" r="9.2" fill="none" stroke="#c9a96a" stroke-width="1.2"/>
+  <text x="${x}" y="${y + 6}" text-anchor="middle" font-size="17" font-weight="900" font-family="system-ui, sans-serif" fill="${INK}" stroke="none">${n}</text>`;
+
 // ------------------------------------------------------------------ drawings
 
 const DRAWINGS: Record<ArtId, string> = {
@@ -939,6 +951,64 @@ const DRAWINGS: Record<ArtId, string> = {
     <circle cx="42" cy="41" r="8" fill="url(#ag-gold)"/>
     <path d="${star(42, 41, 4.6)}" fill="#fff3b8" stroke-width="1"/>`,
 
+  peddler: `${shadow(30, 58, 25)}
+    <path d="M44 34 L61 25" stroke-width="4.6"/>
+    <path d="M44 34 L61 25" stroke="#dba46a" stroke-width="2.2"/>
+    <path d="M13 44 L10 56" stroke-width="3.4"/>
+    <path d="M12 23 C10 16 13.5 11 18 10 L17 7 H23 L22 10 C26.5 11 29.5 16 28 23 Z" fill="url(#ag-burlap)"/>
+    <path d="M17.5 10.5 C19.5 11.6 21.5 11.6 23 10.5" fill="none" stroke="#c0281d" stroke-width="2"/>
+    <path d="M30 23 C27.5 20 28 15 31.5 13.5 V11 H36.5 V13.5 C40 15 40.5 20 38 23 Z" fill="url(#ag-brick)"/>
+    <ellipse cx="45" cy="19.5" rx="6.5" ry="4" fill="url(#ag-blue)"/>
+    <path d="M40 19.5 H50" stroke="${GOLD}" stroke-width="1.4"/>
+    <path d="M6 23 H48 L44 44 H10 Z" fill="url(#ag-wood)"/>
+    <path d="M7.8 30 H46.6 M9.2 37 H45.2" stroke="#7a4a22" stroke-opacity=".55" stroke-width="1.2"/>
+    ${wheel(27, 45, 10)}
+    ${shine('M10 26 H24', 1.6)}`,
+
+  levy: `${shadow(32, 58, 26)}
+    <path d="M9 33 V27 C9 18 55 18 55 27 V33 Z" fill="url(#ag-dark)"/>
+    <rect x="9" y="32" width="46" height="23" rx="2" fill="url(#ag-wood)"/>
+    <path d="M9 41 H55" stroke="#7a4a22" stroke-opacity=".5" stroke-width="1.2"/>
+    <path d="M15 22.6 V55 M49 22.6 V55" stroke-width="6.4"/>
+    <path d="M15 22.6 V55 M49 22.6 V55" stroke="#8d97aa" stroke-width="3.6"/>
+    <rect x="26" y="35" width="12" height="13" rx="2" fill="url(#ag-gold)"/>
+    <circle cx="32" cy="40" r="2" fill="${INK}" stroke="none"/><path d="M31 41 H33 L33.8 45 H30.2 Z" fill="${INK}" stroke="none"/>
+    <path d="M25 22.2 H39" stroke-width="3.4"/>
+    <circle cx="32" cy="10" r="7" fill="url(#ag-gold)"/><circle cx="32" cy="10" r="4" fill="none" stroke-width="1.1"/>
+    <path d="M21 6 L24 9 M43 6 L40 9 M19 13 H23 M45 13 H41" stroke-width="1.6"/>
+    ${shine('M13 29 C14 25.5 18 23.5 22 22.6', 1.6)}`,
+
+  wharf: `${shadow(32, 59, 27)}
+    <rect x="9" y="44" width="4" height="12" fill="url(#ag-dark)"/>
+    <rect x="30" y="44" width="4" height="12" fill="url(#ag-dark)"/>
+    <rect x="51" y="44" width="4" height="12" fill="url(#ag-dark)"/>
+    <path d="M3 51 C9 48 13 48 18 51 C23 54 27 54 32 51 C37 48 41 48 46 51 C51 54 55 54 61 51 V58 C55 61 9 61 3 58 Z" fill="url(#ag-sea)"/>
+    <rect x="4" y="40" width="56" height="5" rx="1" fill="url(#ag-wood)"/>
+    <path d="M12 40 V10 M12 12 L50 8 M12 24 L26 10.5" fill="none" stroke-width="5.4"/>
+    <path d="M12 40 V10 M12 12 L50 8 M12 24 L26 10.5" fill="none" stroke="#dba46a" stroke-width="2.8"/>
+    <path d="M46 9 V18 M42 22 L46 18 L50 22" fill="none" stroke-width="1.4"/>
+    <rect x="38" y="22" width="16" height="14" rx="1" fill="url(#ag-wood)"/>
+    <path d="M38 22 L54 36 M54 22 L38 36" stroke="#7a4a22" stroke-opacity=".6" stroke-width="1.4"/>
+    <rect x="38" y="22" width="16" height="14" rx="1" fill="none"/>
+    <path d="M19 40 C17.5 35 17.5 30 19 25 H29 C30.5 30 30.5 35 29 40 Z" fill="url(#ag-wood)"/>
+    <path d="M18.3 29 H29.7 M18.3 36 H29.7" stroke-width="1.6"/>`,
+
+  broker: `${shadow(32, 58, 26)}
+    <path d="M2 44 L14 34 L22 44 L10 54 Z" fill="url(#ag-blue)"/>
+    <path d="M62 44 L50 34 L42 44 L54 54 Z" fill="url(#ag-red)"/>
+    <path d="M12.6 35.6 L20.4 45.4 M51.4 35.6 L43.6 45.4" stroke="${GOLD}" stroke-width="2.2"/>
+    <path d="M17 38 C22 31 30 28 38 29 L47 36 C46 43 40 47 32 47 C26 47 21 44 19 41 Z" fill="#f2c79b"/>
+    <path d="M28 31 C32 29.5 36 30 38 32.5 C36.5 34.5 33 34.5 30 33.5" fill="#f2c79b" stroke-width="1.6"/>
+    <path d="M30 38 C33 37 37 37.5 40 39.5 M28.5 42 C31.5 41 35 41.5 38 43.5" fill="none" stroke-width="1.4"/>
+    <circle cx="32" cy="15" r="8" fill="url(#ag-gold)"/><circle cx="32" cy="15" r="4.8" fill="none" stroke-width="1.1"/>
+    ${twinkle(46, 10, 3.2)}${twinkle(18, 12, 2.4)}`,
+
+  convoy: `${shadow(30, 59, 26)}
+    <g transform="translate(24 2) scale(.62)">${BOAT}</g>
+    <path d="M30 33.5 C34 31.5 37 31.5 41 33.5 C45 35.5 48 35.5 52 33.5 C55 31.5 58 31.5 61 33.5" fill="none" stroke="#1f6fae" stroke-width="1.6"/>
+    <g transform="translate(0 13) scale(.8)">${BOAT}</g>
+    <path d="M3 52 C8 49 12 49 17 52 C22 55 26 55 31 52 C36 49 40 49 45 52 C50 55 54 55 61 52 V58 C55 61 9 61 3 58 Z" fill="url(#ag-sea)"/>`,
+
   // Watch Hall cards
   rally: `${shadow(30, 57, 22)}
     <path d="M14 26 C15 44 32 50 41 42" fill="none" stroke-width="4.4"/>
@@ -981,6 +1051,89 @@ const DRAWINGS: Record<ArtId, string> = {
     <path d="M18.5 17 H45.5 V42.5 L32 36 L18.5 42.5 Z" fill="none" stroke="${GOLD}" stroke-width="1.4"/>
     <path d="${star(32, 26, 7.5)}" fill="url(#ag-gold)" stroke-width="1.3"/>
     <circle cx="32" cy="5" r="3.4" fill="url(#ag-gold)"/>`,
+
+  stormcaller: `${shadow(34, 59, 22)}
+    <path d="M27 21 H55 C52 28 47.5 31 45.5 36 C43.5 41 42 45 42.5 52 L39.5 52.5 C38 46 37.5 41 36.5 36 C34 30.5 29.5 27.5 27 21 Z" fill="url(#ag-storm)"/>
+    <path d="M30.5 27 H51.5 M35 33.5 H47.5 M37.5 40 H44 M39 46 H43" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/>
+    <path d="M21 21 C16 21 14 17 16 14 C17 10 22 9.5 24 11.5 C26 6 33 4 38 7.5 C42 4 50 5 52 10.5 C57 10.5 60 14.5 58 18.5 C57 21 54.5 22 52 22 Z" fill="url(#ag-storm)"/>
+    <path d="M24 16 C27 13.5 31 14 32.5 16.5 M41 15.5 C43.5 13 47 13.5 48.5 16" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.4"/>
+    <path d="M52 26 L48 34 H52.5 L49 42 L57 31.5 H52.8 L55.5 26 Z" fill="url(#ag-yellow)" stroke-width="1.4"/>
+    <path d="M10 58 L19 23" stroke-width="5"/>
+    <path d="M10 58 L19 23" stroke="#dba46a" stroke-width="2.4"/>
+    <circle cx="19.5" cy="20" r="5" fill="url(#ag-glass)"/>
+    <circle cx="18" cy="18.5" r="1.6" fill="#fff" stroke="none"/>
+    ${twinkle(9, 13, 3)}${twinkle(27, 31, 2.4)}`,
+
+  turncoat: `${shadow(32, 59, 23)}
+    <path d="M19 11 H45 L56 54 C49 57 41 57 35 55 C29 57 17 57 8 54 Z" fill="url(#ag-red)"/>
+    <path d="M24 16 L19 52 M31 17 L29 55 M37 17 L38 54" stroke="#7d1a12" stroke-opacity=".5" stroke-width="1.3"/>
+    <path d="M40 11 H45 L56 54 C52 55.6 47 56.2 42 55.7 C46 41 44 25 40 11 Z" fill="url(#ag-blue)"/>
+    <path d="M43 15 C46.5 28 48 41 45.5 53" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.4"/>
+    <path d="M16 11 C22 16.5 42 16.5 48 11 L46 6 C39 10 25 10 18 6 Z" fill="url(#ag-gold)"/>
+    <circle cx="32" cy="14" r="3.6" fill="url(#ag-blue)" stroke-width="1.5"/>
+    <path d="M6 34 C4 27 7 21 13 19" fill="none" stroke-width="4.4"/>
+    <path d="M6 34 C4 27 7 21 13 19" fill="none" stroke="${GOLD}" stroke-width="2.2"/>
+    <path d="M11 14.5 L17.5 19 L10.5 22.5 Z" fill="${GOLD}" stroke-width="1.3"/>`,
+
+  envoy: `${shadow(32, 59, 22)}
+    <path d="M15 41 L3 37 L5 46 L16 45 Z" fill="url(#ag-cloud)"/>
+    <path d="M13 42 C19 34 29 31 38 32 C42 32.5 45 29.5 46.5 25.5 C48 21 54 20 57 23.5 L62 25.5 L57.2 27.5 C56.5 35 50 42 40 44.5 C31 46.5 21 46 13 42 Z" fill="url(#ag-cloud)"/>
+    <path d="M22 37 C19 26 23 14 34 6 C34.5 14 37.5 21 41 31 C35 34.5 28 36.5 22 37 Z" fill="url(#ag-cloud)"/>
+    <path d="M27 32 C26 25 28 18 32 13 M32 33 C31.5 27 33 22 35.5 18" fill="none" stroke-opacity=".45" stroke-width="1.2"/>
+    <circle cx="53" cy="24.5" r="1.4" fill="${INK}" stroke="none"/>
+    <path d="M57 23.5 L62 25.5 L57.2 27.5 Z" fill="url(#ag-gold)" stroke-width="1.2"/>
+    <path d="M59 27 C57.5 33 54 37.5 49.5 40" fill="none" stroke="#2c8a45" stroke-width="1.8"/>
+    ${[[57.5, 31.5, 30], [54.5, 36, 50], [51, 39, 70]].map(([x, y, a]) => `<ellipse cx="${x}" cy="${y}" rx="3.6" ry="1.7" transform="rotate(${a} ${x} ${y})" fill="url(#ag-leaf)" stroke-width="1.1"/>`).join('')}`,
+
+  ambush: `${shadow(32, 59, 27)}
+    <g transform="translate(40 40) rotate(-140) scale(.75)">${SWORD}</g>
+    <path d="M6 56 C2 49 6 42 13 43 C12 35 20 30 27 34 C30 27 40 27 42 34 C48 30 57 35 55 42 C61 44 62 53 57 56 Z" fill="url(#ag-leaf)"/>
+    <path d="M12 50 C14 47 17 46.5 19 47.5 M44 46 C47 44 50 44.5 52 46 M27 53 C30 51 33 51 35 52" fill="none" stroke="#14492a" stroke-width="1.4"/>
+    <ellipse cx="25" cy="43" rx="3.6" ry="2.6" fill="#fff3a0" stroke-width="1.3"/><ellipse cx="35" cy="43" rx="3.6" ry="2.6" fill="#fff3a0" stroke-width="1.3"/>
+    <circle cx="26" cy="43.3" r="1.3" fill="${INK}" stroke="none"/><circle cx="36" cy="43.3" r="1.3" fill="${INK}" stroke="none"/>
+    <path d="M21 39.5 L28 41 M39 39.5 L32 41" stroke-width="1.8"/>`,
+
+  unrest: `${shadow(32, 59, 24)}
+    <g transform="rotate(28 32 40)">
+      <rect x="30" y="20" width="4.4" height="40" rx="1.6" fill="url(#ag-wood)"/>
+      <path d="M22 21 H42.4" stroke-width="4.4"/>
+      <path d="M22 21 H42.4" stroke="#bcc8d6" stroke-width="2.2"/>
+      <path d="M23 21 V7 L21.5 4 M32.2 21 V4 M41.4 21 V7 L43 4" fill="none" stroke-width="3.8"/>
+      <path d="M23 21 V7 L21.5 4 M32.2 21 V4 M41.4 21 V7 L43 4" fill="none" stroke="#bcc8d6" stroke-width="1.8"/>
+    </g>
+    <g transform="rotate(-24 32 44)">
+      <path d="M29 31 H35 L33.6 60 H30.4 Z" fill="url(#ag-wood)"/>
+      <path d="M25 26 H39 L36 33 H28 Z" fill="url(#ag-iron)"/>
+      <path d="M32 2 C35.5 8 43.5 11 43 20 C42.5 25.5 38 28.5 32 28.5 C26 28.5 21.5 25.5 21 20 C20.5 13.5 25.5 11 26.5 6.5 C29 10 29.5 12.5 30.8 13.5 C33 9.5 30.5 5.5 32 2 Z" fill="url(#ag-fire)"/>
+      <path d="M32 12.5 C33.5 17 37.5 18.5 37 23 C36.7 25.6 34.6 27 32 27 C29.4 27 27.2 25.6 27 23 C26.8 20.5 29 19.5 29.5 17.5 C31 19.2 31.2 20 32 20.5 C32.8 18 31.6 15 32 12.5 Z" fill="#fff3a0" stroke="none"/>
+    </g>`,
+
+  informer: `${shadow(32, 59, 23)}
+    <path d="M9 59 C10 47 17 40 24 38 L32 47 L40 38 C47 40 54 47 55 59 Z" fill="url(#ag-storm)"/>
+    <path d="M20 27 C20 38 25.5 44 32 44 C38.5 44 44 38 44 27 Z" fill="url(#ag-face)"/>
+    <path d="M24 38 L19 52 L32 47 Z M40 38 L45 52 L32 47 Z" fill="url(#ag-slate)"/>
+    <ellipse cx="26.5" cy="33" rx="3.2" ry="1.9" fill="#fff3a0" stroke="none"/><ellipse cx="37.5" cy="33" rx="3.2" ry="1.9" fill="#fff3a0" stroke="none"/>
+    <circle cx="27.5" cy="33" r="1" fill="${INK}" stroke="none"/><circle cx="38.5" cy="33" r="1" fill="${INK}" stroke="none"/>
+    <ellipse cx="32" cy="25" rx="25" ry="5.5" fill="url(#ag-dark)"/>
+    <path d="M18 25 C17 14 22 7 32 7 C42 7 47 14 46 25 C40 27 24 27 18 25 Z" fill="url(#ag-dark)"/>
+    <path d="M32 8 C30 12 30 15 32 17" fill="none" stroke-opacity=".5" stroke-width="1.3"/>
+    <path d="M18.4 20 C25 22.4 39 22.4 45.6 20 L46 24.5 C40 26.6 24 26.6 18 24.5 Z" fill="url(#ag-red)" stroke-width="1.5"/>
+    ${shine('M22 17.5 C22 13 25 10 28.5 9', 1.6)}`,
+
+  feast: `${shadow(31, 59, 28)}
+    <ellipse cx="28" cy="50" rx="24" ry="6.5" fill="url(#ag-steel)"/>
+    <ellipse cx="28" cy="49" rx="18" ry="4" fill="none" stroke-opacity=".35" stroke-width="1.2"/>
+    ${[[40, 40], [45, 41.5], [37.5, 45], [42.5, 46], [47.5, 46.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="url(#ag-grape)" stroke-width="1.3"/>`).join('')}
+    <path d="M42 36.5 C42 34.5 43 33 45 32.5" fill="none" stroke-width="1.7"/>
+    <path d="M19 37 L10 30" stroke-width="5"/><path d="M19 37 L10 30" stroke="#fff6e6" stroke-width="2.6"/>
+    <circle cx="10.5" cy="26.8" r="2.7" fill="#fff6e6" stroke-width="1.4"/><circle cx="7" cy="30.2" r="2.7" fill="#fff6e6" stroke-width="1.4"/>
+    <path d="M30 49.5 C37 47 39.5 37.5 32 33 C25 29 16.5 33.5 17.5 41 C18 46.5 24 51.5 30 49.5 Z" fill="url(#ag-brick)"/>
+    <path d="M23 37 C25 35.4 28 35 30.5 35.8" fill="none" stroke="#ffdcc8" stroke-opacity=".8" stroke-width="1.6"/>
+    <path d="M44 4 H62 C62 15 58 21 53 21 C48 21 44 15 44 4 Z" fill="url(#ag-gold)"/>
+    <path d="M45.4 8 H60.6 C60.1 14.5 57.5 18.5 53 18.5 C48.5 18.5 45.9 14.5 45.4 8 Z" fill="url(#ag-grape)" stroke-width="1.2"/>
+    <rect x="51.5" y="21" width="3" height="18" fill="url(#ag-gold)" stroke-width="1.4"/>
+    <ellipse cx="53" cy="40" rx="7" ry="2.6" fill="url(#ag-gold)"/>
+    ${shine('M47 6.5 C47 10.5 48 13.5 49.5 15.5', 1.4)}`,
 
   // Lore Hall cards
   assay: `${shadow(32, 58, 18)}
@@ -1064,6 +1217,80 @@ const DRAWINGS: Record<ArtId, string> = {
     ${shine('M17 34 C17 27 20 23 24 21.5', 1.8)}
     <path d="${star(53, 9, 4.5)}" fill="url(#ag-gold)" stroke-width="1.1"/>
     ${twinkle(11, 12, 3)}${twinkle(22, 6, 2.2)}`,
+
+  omen: `${shadow(32, 59, 18)}
+    <path d="M17 57 L21 46 H43 L47 57 Z" fill="url(#ag-gold)"/>
+    <path d="M19 51.5 H45" stroke-opacity=".4" stroke-width="1.2"/>
+    <circle cx="32" cy="28" r="19" fill="url(#ag-glass)"/>
+    <circle cx="32" cy="28" r="19" fill="url(#ag-grape)" fill-opacity=".3" stroke="none"/>
+    <g transform="rotate(14 32 30)">
+      <rect x="24" y="22" width="16" height="16" rx="3.5" fill="url(#ag-cloth)" stroke-width="1.6"/>
+      ${pips(24, 22, 16, 5, INK)}
+    </g>
+    ${shine('M19 22 C20 16 24 12 29 11', 2)}
+    ${twinkle(53, 9, 3.6)}${twinkle(11, 12, 2.6)}${twinkle(50, 44, 2.2)}`,
+
+  scaffold: `${shadow(32, 59, 28)}
+    <path d="M15 56 V30 L19 27 V24 H26 V30 H33 V22 H40 V27 L44 30 H49 V56 Z" fill="url(#ag-stone)"/>
+    <path d="M15 38 H49 M15 47 H49 M24 30 V38 M37 30 V38 M20 38 V47 M31 38 V47 M42 38 V47 M26 47 V56 M37 47 V56" stroke="#7d7262" stroke-opacity=".7" stroke-width="1.2"/>
+    <path d="M9 57 V9 M55 57 V9 M6 20 H58 M9 57 L24 40 M55 40 L40 20" fill="none" stroke-width="5"/>
+    <path d="M9 57 V9 M55 57 V9 M6 20 H58 M9 57 L24 40 M55 40 L40 20" fill="none" stroke="#dba46a" stroke-width="2.6"/>
+    <rect x="4" y="37" width="56" height="4.5" rx="1" fill="url(#ag-wood)" stroke-width="1.5"/>
+    <path d="M26 20 V27" stroke-width="1.4"/>
+    <path d="M22 27 H30 L29 33 H23 Z" fill="url(#ag-iron)" stroke-width="1.4"/>`,
+
+  tinkerer: `${shadow(32, 58, 26)}
+    ${token(16, 33, '5')}${token(48, 33, '9')}
+    <path d="M18 18 C24 7 40 7 46 18" fill="none" stroke-width="5"/>
+    <path d="M18 18 C24 7 40 7 46 18" fill="none" stroke="${GOLD}" stroke-width="2.6"/>
+    <path d="M41 16 L47.5 23 L51 13.5 Z" fill="${GOLD}" stroke-width="1.4"/>
+    <path d="M46 48 C40 59 24 59 18 48" fill="none" stroke-width="5"/>
+    <path d="M46 48 C40 59 24 59 18 48" fill="none" stroke="${GOLD}" stroke-width="2.6"/>
+    <path d="M23 50 L16.5 43 L13 52.5 Z" fill="${GOLD}" stroke-width="1.4"/>`,
+
+  canals: `${shadow(32, 59, 27)}
+    ${wheat(13, 44, 16, 15)}${wheat(24, 44, 24, 10)}${wheat(35, 44, 32, 15)}
+    <path d="M3 44 C15 41 25 47 37 44 C47 41.5 54 45 61 43 V52 C54 54 47 50.5 37 53 C25 56 15 50 3 53 Z" fill="url(#ag-sea)"/>
+    <path d="M3 44 C15 41 25 47 37 44 C47 41.5 54 45 61 43 M3 53 C15 50 25 56 37 53 C47 50.5 54 54 61 52" fill="none" stroke-width="4.6"/>
+    <path d="M3 44 C15 41 25 47 37 44 C47 41.5 54 45 61 43 M3 53 C15 50 25 56 37 53 C47 50.5 54 54 61 52" fill="none" stroke="#c8bfae" stroke-width="2.4"/>
+    <path d="M10 48.5 C13 47 16 47.5 19 48.6 M40 47.6 C43 46.6 46 46.8 49 47.8" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.4"/>
+    <path d="M50 6 C54 12 57.5 16.5 57.5 21 C57.5 25.5 54 28.5 50 28.5 C46 28.5 42.5 25.5 42.5 21 C42.5 16.5 46 12 50 6 Z" fill="url(#ag-sea)"/>
+    ${shine('M46.5 20 C46.5 17.5 47.5 15.5 49 13.5', 1.6)}`,
+
+  shafts: `${shadow(32, 59, 28)}
+    <path d="M3 44 H61 V57 H3 Z" fill="url(#ag-sand)"/>
+    <path d="M23 44 H41 V57 H23 Z" fill="url(#ag-face)"/>
+    <path d="M17 45 L28 9 M47 45 L36 9 M22 30 H42" fill="none" stroke-width="5"/>
+    <path d="M17 45 L28 9 M47 45 L36 9 M22 30 H42" fill="none" stroke="#dba46a" stroke-width="2.6"/>
+    <rect x="24" y="5" width="16" height="5" rx="1.5" fill="url(#ag-wood)"/>
+    <circle cx="32" cy="12" r="5.2" fill="url(#ag-iron)"/><circle cx="32" cy="12" r="1.8" fill="url(#ag-gold)" stroke-width="1.2"/>
+    <path d="M32 17 V35" stroke-width="1.4"/>
+    <path d="M26 35 L28.5 31 L32 33 L35 30 L38 35 Z" fill="url(#ag-slate)" stroke-width="1.3"/>
+    <path d="M25 35 H39 L37 44 H27 Z" fill="url(#ag-iron)"/>
+    <path d="M47 57 L49 49 L55 45 L60 48 L61 57 Z" fill="url(#ag-iron)"/>
+    <path d="M49 49 L55 45 L60 48 L54 51 Z" fill="#c9d3e0" stroke-width="1.3"/>
+    <path d="M4 57 L5 51 L10 48 L15 51 L16 57 Z" fill="url(#ag-iron)"/>
+    ${twinkle(54, 53, 2.4)}`,
+
+  blueprints: `${shadow(32, 59, 26)}
+    <path d="M8 13 H56 V56 H8 Z" fill="url(#ag-blue)"/>
+    <path d="M8 21 H56 M8 29 H56 M8 37 H56 M8 45 H56 M16 13 V56 M24 13 V56 M32 13 V56 M40 13 V56 M48 13 V56" stroke="#fff" stroke-opacity=".2" stroke-width="1"/>
+    <path d="M13 47 V31 L22 23 L31 31 V47 Z M31 47 V20 H35 V23 H39 V20 H43 V23 H47 V20 H51 V47 Z M37.5 47 V42 C37.5 38.5 44.5 38.5 44.5 42 V47" fill="none" stroke="#fff" stroke-width="1.6"/>
+    <rect x="19" y="35" width="6" height="6" fill="none" stroke="#fff" stroke-width="1.4"/>
+    <path d="M13 51.5 H51 M13 49.5 V53.5 M51 49.5 V53.5" stroke="#fff" stroke-width="1.2"/>
+    <rect x="4" y="8" width="56" height="8" rx="4" fill="url(#ag-blue)"/>
+    ${shine('M8 10.5 H56', 1.4)}`,
+
+  forge: `${shadow(32, 59, 26)}
+    <rect x="23" y="45" width="18" height="12" rx="1.5" fill="url(#ag-wood)"/>
+    <path d="M23 50.5 H41" stroke="#7a4a22" stroke-opacity=".55" stroke-width="1.2"/>
+    <path d="M6 29 H46 L60 25 C59 31 54 35 46 36 L41 38 V41 L45 45 H19 L23 41 V38 L16 35.5 C10 34.5 6 32.5 6 29 Z" fill="url(#ag-iron)"/>
+    ${shine('M9 31.5 H44', 1.6)}
+    <g transform="translate(22 17) rotate(-35)">
+      <rect x="4" y="-2.2" width="28" height="4.4" rx="1.6" fill="url(#ag-wood)"/>
+      <rect x="-5" y="-10" width="10" height="20" rx="2" fill="url(#ag-steel)"/>
+    </g>
+    ${twinkle(11, 23, 3.2)}${twinkle(35, 24, 2.6)}${twinkle(7, 15, 2.2)}`,
 
   // Badges
   crown: `${shadow(32, 57, 22)}
