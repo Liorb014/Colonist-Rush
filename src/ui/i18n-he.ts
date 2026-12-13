@@ -503,7 +503,7 @@ export const HE: Record<string, string> = {
   "{time} per turn": "{time} לתור",
   "…by resource": "…לפי משאב",
   "Rush: build, buy, trade and play cards any time.": "ראש: בונים, קונים, סוחרים ומשחקים קלפים בכל זמן.",
-  "Sailcloth": "בד מפרשים",
+  "Cloth": "בד",
   "Steel": "פלדה",
   "Charts": "מפות",
   "Harbor Hall": "היכל הנמל",

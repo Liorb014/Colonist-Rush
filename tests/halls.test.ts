@@ -140,7 +140,7 @@ describe('goods', () => {
     for (const r of RESOURCES) expect(game.tradeRatio(0, r)).toBeLessThanOrEqual(3);
     game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'charts' });
     expect(me.goods).toEqual({ cloth: 0, steel: 1, charts: 1 });
-    expect(() => game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'clay' })).toThrow('You need 2 Sailcloth');
+    expect(() => game.apply(0, { type: 'bankTrade', give: 'cloth', get: 'clay' })).toThrow('You need 2 Cloth');
   });
 
   it('refuses goods in games without the mode', () => {
@@ -160,7 +160,7 @@ describe('halls', () => {
     expect(me.halls.harbor).toBe(3);
     expect(me.goods.cloth).toBe(3);
     expect(game.crowns.harbor).toBe(null);
-    expect(() => game.apply(0, { type: 'raiseHall', hall: 'harbor' })).toThrow('You need 4 Sailcloth');
+    expect(() => game.apply(0, { type: 'raiseHall', hall: 'harbor' })).toThrow('You need 4 Cloth');
     me.goods.cloth = 4;
     game.apply(0, { type: 'raiseHall', hall: 'harbor' });
     expect(me.halls.harbor).toBe(HALL.crownAt);

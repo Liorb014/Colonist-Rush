@@ -143,7 +143,7 @@ function led(n: number, over: boolean, title: string): string {
   return `<span class="led${over ? ' over' : ''}" role="img" aria-label="${n}" title="${title}">${svgs}</span>`;
 }
 
-/** Which resource tile makes which good, such as "🐑 Sheep → Sailcloth". */
+/** Which resource tile makes which good, such as "🐑 Sheep → Cloth". */
 const goodsSources = () =>
   (Object.entries(GOOD_FROM) as Array<[Resource, Good]>)
     .map(([r, g]) => `<span class="nowrap">${icon(r)} ${resName(r)} <span class="flip-rtl">→</span> ${art(g)} ${goodName(g)}</span>`)

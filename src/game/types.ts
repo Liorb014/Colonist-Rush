@@ -429,7 +429,7 @@ export type GoodsMap = Record<Good, number>;
 export const emptyGoods = (): GoodsMap => ({ cloth: 0, steel: 0, charts: 0 });
 
 export const GOOD_INFO: Record<Good, { label: string; icon: string; color: string }> = {
-  cloth: { label: 'Sailcloth', icon: '🧵', color: '#d8c39a' },
+  cloth: { label: 'Cloth', icon: '🧵', color: '#d8c39a' },
   steel: { label: 'Steel', icon: '⚙️', color: '#8d9bb0' },
   charts: { label: 'Charts', icon: '📜', color: '#c79a5b' },
 };

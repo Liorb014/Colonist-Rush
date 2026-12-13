@@ -127,7 +127,7 @@ On every map except Heartland:
 An optional, longer mode with more to build and a threat from the sea. It plays to 13 VP unless you pick another goal. There are no development cards in this mode (so no Knights and no Warden): the halls' cards take their place.
 
 - **Setup:** everyone places a settlement and a road, then a **city** and a road in reverse order. The city pays out at once.
-- **The fleet:** an event die rolls with the two dice, one of which is red. Three of its six faces show the raider ship and move the fleet one step closer; after 7 steps the raiders attack. The other three each show a hall's good on the hall's color: 🧵 Sailcloth (yellow, Harbor Hall), ⚙️ Steel (blue, Watch Hall) or 📜 Charts (green, Lore Hall), and the red die then says who draws a hall card (see below). Every roll is written in the log, hall faces too, even when nobody draws. The fleet sails a column of sea tiles down the open sea beside the map (right in Hebrew, left in English), tile by tile, setting out from open sea before the first tile: at 1/7 it is on the first tile, at 7/7 on the island; where the map leaves no sea there, the column floats down the side of the map, or across its top on small screens. Under the track a box shows which tile the fleet is on (for example 3/7) above the raiders' strength against your defense.
+- **The fleet:** an event die rolls with the two dice, one of which is red. Three of its six faces show the raider ship and move the fleet one step closer; after 7 steps the raiders attack. The other three each show a hall's good on the hall's color: 🧵 Cloth (yellow, Harbor Hall), ⚙️ Steel (blue, Watch Hall) or 📜 Charts (green, Lore Hall), and the red die then says who draws a hall card (see below). Every roll is written in the log, hall faces too, even when nobody draws. The fleet sails a column of sea tiles down the open sea beside the map (right in Hebrew, left in English), tile by tile, setting out from open sea before the first tile: at 1/7 it is on the first tile, at 7/7 on the island; where the map leaves no sea there, the column floats down the side of the map, or across its top on small screens. Under the track a box shows which tile the fleet is on (for example 3/7) above the raiders' strength against your defense.
 - **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a card from the hall they have raised highest (if their hand has room).
 - **Defeat:** the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.
@@ -144,13 +144,13 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 
 #### Goods and halls
 
-- **Goods:** a city next to a 🐑 Sheep, ⛏️ Iron or 🌲 Tree tile takes 1 resource and 1 good instead of 2 resources: 🧵 Sailcloth, ⚙️ Steel or 📜 Charts. Goods are cards in hand like resources: they count toward the discard limit, you can pick them when you discard, and a thief can take one. They trade at the bank 4:1 like resources, in either direction. Other players see only how many cards you hold, not how many are goods.
+- **Goods:** a city next to a 🐑 Sheep, ⛏️ Iron or 🌲 Tree tile takes 1 resource and 1 good instead of 2 resources: 🧵 Cloth, ⚙️ Steel or 📜 Charts. Goods are cards in hand like resources: they count toward the discard limit, you can pick them when you discard, and a thief can take one. They trade at the bank 4:1 like resources, in either direction. Other players see only how many cards you hold, not how many are goods.
 - **Halls:** everyone has three, each with five levels, starting at level 0. Raising a hall to level *n* costs *n* of its good (1, then 2, 3, 4 and 5) and needs at least one city. Level 3 unlocks the hall's ability. The first player to bring a hall to level 4 takes its crown, worth 2 VP; the first to reach level 5 takes the crown from a holder who is still below 5.
 - **The halls window** shows each hall as a C-shaped board of five boxes, one per level, with the goods that level costs drawn on it. The box for a hall's next level glows when you can pay for it: click it to raise the hall. A raised box turns over for good, with a ✓ beside its dice, the red die numbers that bring that level a hall card; it never turns back. Boxes you can't buy yet stay shut and say what they need.
 
 | Hall | Good | Ability from level 3 |
 | --- | --- | --- |
-| ⚖️ Harbor Hall | 🧵 Sailcloth | Bank trades cost 3:1 for resources and 2:1 for goods |
+| ⚖️ Harbor Hall | 🧵 Cloth | Bank trades cost 3:1 for resources and 2:1 for goods |
 | 🗼 Watch Hall | ⚙️ Steel | Your guards can reach rank 3 |
 | 📚 Lore Hall | 📜 Charts | A roll that brings you nothing (not a 7) lets you pick 1 resource |
 
