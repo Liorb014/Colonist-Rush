@@ -744,7 +744,7 @@ label.toggle small {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A bot's level (three small buttons for the host, a tag for the others), and the host's pencil and ✕. */
+/* The host's pencil and ✕ on a bot, at the end of the row. (The bot's level sits right after its bot tag.) */
 .seats .seat-tools {
   display: flex;
   align-items: center;
@@ -774,7 +774,7 @@ label.toggle small {
   display: none;
 }
 @container (max-width: 430px) {
-  .seats .seat-tools > .seg.bot-level,
+  .seats .seat-row > .seg.bot-level,
   .seats .bot-tag .tag-word {
     display: none;
   }

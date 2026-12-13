@@ -587,8 +587,9 @@ class LobbyView {
               <div class="field level-field"><span>${t('Bot level')}</span>${botLevelHtml(botLevel, i)}</div>
             </div>`
           : '';
-        const tools = level || edit || remove ? `<span class="seat-tools">${level}${edit}${remove}</span>` : '';
-        return `<li style="--pc:${s.color}"><div class="seat-row"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name" title="${esc(s.name)}">${esc(s.name)}</span> ${tags}${tools}</div>${editor}</li>`;
+        // The level sits right after the bot tag; the host's pencil and ✕ go to the end of the row.
+        const tools = edit || remove ? `<span class="seat-tools">${edit}${remove}</span>` : '';
+        return `<li style="--pc:${s.color}"><div class="seat-row"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name" title="${esc(s.name)}">${esc(s.name)}</span> ${tags}${level}${tools}</div>${editor}</li>`;
       })
       .join('');
     const empty = Array.from({ length: MAX_SEATS - room.seats.length }, () => `<li class="empty-seat">${t('Open seat')}</li>`).join('');
