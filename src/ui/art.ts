@@ -9,7 +9,7 @@ import type { BuildKind, CardType, Good, Hall, HallCard, MapId, Resource } from 
 const ICONS = [
   'chase', 'trade', 'halls', 'dice', 'anchor', 'hand', 'crown', 'honor', 'lock', 'spark',
   'rush', 'bot', 'pencil', 'island', 'isles', 'fog', 'raiders', 'maelstrom', 'gear', 'gold', 'flag',
-  'storm', 'statue', 'timer', 'bank', 'gift', 'dagger', 'skull', 'crate', 'stats', 'cardplay',
+  'storm', 'timer', 'bank', 'gift', 'dagger', 'skull', 'crate', 'stats', 'cardplay',
   'hallcard', 'up', 'thief', 'chat', 'book', 'key', 'sea', 'desert', 'hex', 'number',
   'eraser', 'palette', 'sound', 'music', 'copy', 'share', 'undo', 'redo',
 ] as const;
@@ -559,16 +559,6 @@ const DRAWINGS: Record<ArtId, string> = {
   storm: `${shadow(32, 58, 24)}
     ${SEA_ROBBER}
     ${WAVES}`,
-
-  statue: `${shadow(32, 59, 18)}
-    <path d="M15 57 V48.5 H49 V57 Z" fill="url(#ag-stone)"/>
-    <ellipse cx="32" cy="48.5" rx="17" ry="3.8" fill="#efe9de"/>
-    <path d="M21 48 C18 35 21 24 32 20 C43 24 46 35 43 48 Z" fill="url(#ag-slate)"/>
-    <path d="M28 46.5 C27 39 28 31 30.5 25 M36 46.5 C37 39 36 31 33.5 25" fill="none" stroke-opacity=".45" stroke-width="1.2"/>
-    <path d="M21.5 26 C20 15 25.5 7.5 32 5 C38.5 7.5 44 15 42.5 26 C38 23 26 23 21.5 26 Z" fill="url(#ag-slate)"/>
-    <ellipse cx="32" cy="18.5" rx="6.2" ry="6.6" fill="#1d2230"/>
-    <circle cx="29.6" cy="18.5" r="1.6" fill="#8ff3ff" stroke="none"/><circle cx="34.4" cy="18.5" r="1.6" fill="#8ff3ff" stroke="none"/>
-    ${shine('M24.5 22 C24 15 26.5 11 30 9', 1.6)}`,
 
   gold: `${shadow(32, 58, 26)}
     <path d="M6 55 L8.5 45.5 L17 40 L26 43.5 L28.5 55 Z" fill="url(#ag-gold)"/>

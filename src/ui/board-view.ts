@@ -189,25 +189,28 @@ class Painter {
 
   // ------------------------------------------------------------ robbers
 
-  /** The Storm: a hooded stone statue standing on its tile. */
-  statue(h: Hex): string {
-    const base = this.p(h.x + 0.48, h.y + 0.3);
+  /** The Sea Robber: a ship with red sails and a skull, rocking on its own patch of sea at the right of its tile. */
+  robber(h: Hex): string {
+    const base = this.p(h.x + 0.54, h.y + 0.3);
     const x = base.x;
     const y = base.y;
-    const s = 1.1;
-    const P = (dx: number, dy: number) => `${f(x + dx * s)},${f(y + dy * s)}`;
-    return `<g class="statue" aria-label="The Sea Robber">
-      <ellipse cx="${f(x + 0.05)}" cy="${f(y + 0.03)}" rx="0.26" ry="0.08" class="piece-shadow" />
-      <path d="M${P(-0.17, 0)} L${P(-0.17, -0.09)} L${P(0.17, -0.09)} L${P(0.17, 0)} Z" class="statue-plinth" />
-      <ellipse cx="${f(x)}" cy="${f(y - 0.09 * s)}" rx="${f(0.17 * s)}" ry="${f(0.05 * s)}" class="statue-plinth-top" />
-      <path d="M${P(-0.13, -0.1)} C${P(-0.16, -0.32)} ${P(-0.12, -0.5)} ${P(0, -0.56)} C${P(0.12, -0.5)} ${P(0.16, -0.32)} ${P(0.13, -0.1)} Z" class="statue-body" />
-      <path d="M${P(-0.04, -0.12)} C${P(-0.06, -0.3)} ${P(-0.03, -0.42)} ${P(0, -0.5)}" class="statue-fold" />
-      <path d="M${P(0.05, -0.12)} C${P(0.06, -0.28)} ${P(0.04, -0.4)} ${P(0.02, -0.48)}" class="statue-fold" />
-      <circle cx="${f(x)}" cy="${f(y - 0.62 * s)}" r="${f(0.09 * s)}" class="statue-head" />
-      <path d="M${P(-0.11, -0.56)} Q${P(-0.11, -0.76)} ${P(0, -0.78)} Q${P(0.11, -0.76)} ${P(0.11, -0.56)} Q${P(0, -0.66)} ${P(-0.11, -0.56)} Z" class="statue-hood" />
-      <circle cx="${f(x - 0.03 * s)}" cy="${f(y - 0.62 * s)}" r="0.014" class="statue-eye" />
-      <circle cx="${f(x + 0.03 * s)}" cy="${f(y - 0.62 * s)}" r="0.014" class="statue-eye" />
-      <use href="#art-storm" x="${f(x - 0.21)}" y="${f(y - 0.98 * s - 0.21)}" width="0.42" height="0.42" class="statue-cloud" />
+    const P = (dx: number, dy: number) => `${f(x + dx)},${f(y + dy)}`;
+    return `<g class="robber" aria-label="The Sea Robber">
+      <ellipse cx="${f(x)}" cy="${f(y + 0.02)}" rx="0.34" ry="0.11" class="robber-water" />
+      <path d="M${P(-0.29, 0.04)} Q${P(-0.23, 0.01)} ${P(-0.17, 0.04)} M${P(0.17, 0.05)} Q${P(0.23, 0.02)} ${P(0.29, 0.05)}" class="robber-ripple" />
+      <g class="robber-ship">
+        <path d="M${P(-0.27, -0.09)} L${P(0.29, -0.09)} L${P(0.21, 0.04)} L${P(-0.2, 0.04)} Z" class="robber-hull" />
+        <path d="M${P(-0.27, -0.09)} L${P(-0.3, -0.17)} L${P(-0.18, -0.17)} L${P(-0.17, -0.09)} Z" class="robber-hull" />
+        <line x1="${f(x - 0.22)}" y1="${f(y - 0.045)}" x2="${f(x + 0.24)}" y2="${f(y - 0.045)}" class="robber-trim" />
+        <line x1="${f(x + 0.02)}" y1="${f(y - 0.09)}" x2="${f(x + 0.02)}" y2="${f(y - 0.7)}" class="robber-mast" />
+        <path d="M${P(0.02, -0.7)} L${P(-0.1, -0.675)} L${P(0.02, -0.65)} Z" class="robber-flag" />
+        <path d="M${P(0.04, -0.64)} C${P(0.15, -0.56)} ${P(0.22, -0.4)} ${P(0.25, -0.14)} L${P(0.04, -0.14)} Z" class="robber-sail" />
+        <path d="M${P(0, -0.52)} C${P(-0.07, -0.43)} ${P(-0.13, -0.3)} ${P(-0.16, -0.14)} L${P(0, -0.14)} Z" class="robber-sail" />
+        <circle cx="${f(x + 0.12)}" cy="${f(y - 0.33)}" r="0.045" class="robber-skull" />
+        <rect x="${f(x + 0.092)}" y="${f(y - 0.305)}" width="0.056" height="0.034" rx="0.01" class="robber-skull" />
+        <circle cx="${f(x + 0.105)}" cy="${f(y - 0.335)}" r="0.011" class="robber-eye" />
+        <circle cx="${f(x + 0.135)}" cy="${f(y - 0.335)}" r="0.011" class="robber-eye" />
+      </g>
     </g>`;
   }
 
@@ -493,6 +496,7 @@ const DEFS = `<defs>
   <radialGradient id="g-token" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#fffdf5" /><stop offset="1" stop-color="#e4d2a8" /></radialGradient>
   <linearGradient id="g-stone" x1="0" x2="1"><stop offset="0" stop-color="#a9b1c2" /><stop offset="0.55" stop-color="#6c7487" /><stop offset="1" stop-color="#363c4b" /></linearGradient>
   <linearGradient id="g-sail" x1="0" x2="1"><stop offset="0" stop-color="#2c2c34" /><stop offset="1" stop-color="#0d0d12" /></linearGradient>
+  <linearGradient id="g-robsail" x1="0" x2="1"><stop offset="0" stop-color="#ff6f5e" /><stop offset="1" stop-color="#a81e14" /></linearGradient>
 </defs>`;
 
 /** The board as an SVG string. `viewBox` overrides the full-board view (for zooming and panning). */
@@ -544,7 +548,7 @@ export function renderBoard(game: Game, hl: Highlight, look: BoardLook = LOOK_3D
   game.roads.forEach((owner, id) => owner !== null && out.push(pt.road(id, owner)));
   out.push('</g>');
 
-  // Ships, buildings, guards and the Storm's statue, nearest last.
+  // Ships, buildings, guards and the Sea Robber, nearest last.
   const things: Array<{ y: number; svg: string }> = [];
   game.ships.forEach((owner, id) => {
     if (owner === null) return;
@@ -565,7 +569,7 @@ export function renderBoard(game: Game, hl: Highlight, look: BoardLook = LOOK_3D
     things.push({ y: vertices[v].y, svg: pt.guard(m, game.players[g.owner].color, g.rank, g.active) });
   });
   const st = hexes[game.storm];
-  things.push({ y: st.y + 0.3, svg: pt.statue(st) });
+  things.push({ y: st.y + 0.3, svg: pt.robber(st) });
   if (game.peddler) {
     const ph = hexes[game.peddler.hex];
     things.push({ y: ph.y + 0.3, svg: pt.peddler(ph, game.players[game.peddler.owner].color) });

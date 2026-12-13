@@ -2,7 +2,7 @@
 
 A hex-island settlement and trading game for the browser. Every match grows a new map, and 2–6 players (friends or AI captains) race to a victory-point target by building settlements and cities, sailing ships to new islands, trading, and steering the Sea Robber onto their rivals.
 
-The board is drawn in 3D (tilted tiles with cliffs, standing pieces, the hooded Sea Robber and a pirate ship) and you can zoom and drag it around. There are sound effects, music and a turn alert, and the whole game is in English and Hebrew.
+The board is drawn in 3D (tilted tiles with cliffs, standing pieces, the Sea Robber's red-sailed ship and the Maelstrom's pirate ship) and you can zoom and drag it around. There are sound effects, music and a turn alert, and the whole game is in English and Hebrew.
 
 ## Play
 

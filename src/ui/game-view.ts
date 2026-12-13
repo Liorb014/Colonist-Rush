@@ -2214,7 +2214,7 @@ export class GameView {
       .join('');
     const sea = g.raider === 'maelstrom';
     return this.wrapModal('steal', 
-      `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('statue')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
+      `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('storm')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
     );
   }
 
