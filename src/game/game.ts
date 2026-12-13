@@ -470,7 +470,8 @@ export class Game {
 
   /** `secret` adds to the line for some players only; the public `text` leaves it out. */
   private addLog(kind: LogKind, k: string, p: LogParams = {}, player?: number, secret?: LogEntry['secret']): void {
-    this.log.push({ id: ++this.logSeq, text: logTextEn(k, p), kind, player, k, p, ...(secret ? { secret } : {}) });
+    const turn = this.phase === 'setup' ? 0 : this.turn;
+    this.log.push({ id: ++this.logSeq, text: logTextEn(k, p), kind, player, k, p, ...(secret ? { secret } : {}), turn, turnOf: this.current });
     if (this.log.length > 300) this.log.shift();
   }
 

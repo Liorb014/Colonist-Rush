@@ -37,7 +37,7 @@ import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './boa
 import { BoardCamera } from './camera';
 import { fitFleet } from './fleet';
 import { buzz, esc, isPhone, morphHtml, setHtml, showToast } from './html';
-import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
+import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, markNames, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
 import { onPrefs, prefs } from './prefs';
 import type { Session } from './session';
 import type { ChatEntry } from '../net/protocol';
@@ -1826,16 +1826,38 @@ export class GameView {
       ${g.rules.raiders ? '' : `<span title="${t('Development cards left')}">${art('card')} ${n(g.deckSize)}</span>`}</div></section>`;
   }
 
+  /**
+   * The game log, grouped by turn: a header on the player's color opens each turn
+   * ("Turn 8 · Mira"), names stand out in their players' colors, a roll shows its
+   * total on a die, and lines that are only background (the event die) are quieter.
+   */
   private renderLog(): string {
     const g = this.g;
+    const players = g.players.map((p) => ({ name: p.name, color: p.color }));
+    let turn: number | undefined;
     const items = g.log
       .slice(-80)
       .map((e) => {
-        const color = e.player !== undefined ? g.players[e.player].color : 'transparent';
-        return `<li class="log-${e.kind}"><span class="dot" style="background:${color}"></span>${logHtml(e, this.meId)}</li>`;
+        let head = '';
+        if (e.turn !== undefined && e.turn !== turn) {
+          turn = e.turn;
+          head = this.logTurnHead(e.turn, e.turnOf, players);
+        }
+        const sum = e.k === 'roll7' ? 7 : e.k === 'roll' ? Number(e.p?.sum ?? 0) : 0;
+        const die = sum ? `<span class="die die-num log-die" aria-hidden="true">${sum}</span>` : '';
+        const quiet = e.k === 'eventHall' ? ' log-quiet' : '';
+        return `${head}<li class="log-${e.kind}${quiet}">${die}${logHtml(e, this.meId, players)}</li>`;
       })
       .join('');
     return `<section class="panel log"><h3>${t('Log')}</h3><ul class="log-list">${items}</ul></section>`;
+  }
+
+  /** The line that opens a turn in the log, on the color of the player whose turn it is. */
+  private logTurnHead(turn: number, of: number | undefined, players: readonly { name: string; color: string }[]): string {
+    if (turn === 0) return `<li class="log-turn">${t('Settling the island')}</li>`;
+    const p = of !== undefined ? players[of] : undefined;
+    const who = p ? ` · ${markNames(esc(p.name), [p])}` : '';
+    return `<li class="log-turn"${p ? ` style="--pc:${p.color}"` : ''}>${t('Turn {n}', { n: turn })}${who}</li>`;
   }
 
   // ------------------------------------------------------------ modals

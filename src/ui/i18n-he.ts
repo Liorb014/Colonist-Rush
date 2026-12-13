@@ -779,7 +779,7 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
   hallScholar: (p) => `${name(p)}: ${hallCard(p)} — קלף פיתוח בחינם.`,
   hallPicks: (p) => `${name(p)}: ${hallCard(p)} — ${many(num(p, 'n'), 'משאב אחד', 'משאבים')} לבחירה.`,
   hallWasted: (p) => `${name(p)}: ${hallCard(p)}, אבל הוא לא עושה כלום עכשיו.`,
-  eventHall: (p) => `קוביית האירוע: ${hallIcon(p)} ${heHall(p)}, והקובייה האדומה ${num(p, 'red')} — רמה ${num(p, 'n')} ומעלה מקבלת קלף היכל.`,
+  eventHall: (p) => `אירוע ${hallIcon(p)} ${heHall(p)}: רמה ${num(p, 'n')} ומעלה מקבלת קלף היכל (קובייה אדומה ${num(p, 'red')}).`,
   peddler: (p) =>
     `${name(p)}: ${hallCard(p)} — הרוכל פותח דוכן ב${heTerrain(p.terrain as Terrain)}${p.from ? ` ועוזב את ${name(p, 'from')}` : ''} (+1 נק׳).`,
   levy: (p) => `${name(p)}: ${hallCard(p)} על ${heRes(p.res as Resource)} — נאספו ${num(p, 'n')}.`,

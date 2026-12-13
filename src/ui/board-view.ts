@@ -43,6 +43,16 @@ export function shade(color: string, amt: number): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
+/** A #rrggbb color with most of its color drained and a little darker, for pieces at rest. Enough stays to tell whose it is. */
+function muted(color: string): string {
+  const c = /^#[0-9a-f]{6}$/i.test(color) ? color : '#888888';
+  const n = parseInt(c.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255];
+  const grey = 0.3 * r + 0.59 * g + 0.11 * b;
+  const ch = (v: number) => Math.round((v + (grey - v) * 0.6) * 0.85);
+  return `#${((ch(r) << 16) | (ch(g) << 8) | ch(b)).toString(16).padStart(6, '0')}`;
+}
+
 /** Draws one board. Keeps the look for the duration of a render. */
 class Painter {
   constructor(
@@ -333,19 +343,30 @@ class Painter {
     return `<g class="palisade">${out.join('')}</g>`;
   }
 
+  /**
+   * A guard on its corner. A ready one stands in full color with its spear raised and a
+   * gold pennant, on a gold ring that sends out ripples; one that is not ready is greyed,
+   * spear down, so the two tell apart at a glance. Gold always means ready.
+   */
   guard(m: Pt, color: string, rank: number, active: boolean): string {
     const x = m.x;
     const y = m.y + 0.06;
     const P = (dx: number, dy: number) => `${f(x + dx)},${f(y + dy)}`;
+    const c = active ? color : muted(color);
     const stars = Array.from({ length: rank }, (_, i) => `<circle cx="${f(x + (i - (rank - 1) / 2) * 0.07)}" cy="${f(y - 0.42)}" r="0.028" class="rank-dot" />`).join('');
+    const ring = (cls: string) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.19" ry="0.075" class="${cls}" />`;
+    const spear = active
+      ? `<line x1="${f(x + 0.1)}" y1="${f(y - 0.02)}" x2="${f(x + 0.1)}" y2="${f(y - 0.52)}" class="guard-spear" />
+      <path d="M${P(0.1, -0.52)} L${P(0.25, -0.475)} L${P(0.1, -0.43)} Z" class="guard-pennant" />`
+      : `<line x1="${f(x + 0.1)}" y1="${f(y - 0.02)}" x2="${f(x + 0.1)}" y2="${f(y - 0.3)}" class="guard-spear" />`;
     return `<g class="guard${active ? ' active' : ''}">
       <ellipse cx="${f(x + 0.03)}" cy="${f(y + 0.02)}" rx="0.15" ry="0.05" class="piece-shadow" />
-      ${active ? `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.17" ry="0.06" class="guard-glow" />` : ''}
-      <ellipse cx="${f(x)}" cy="${f(y)}" rx="0.11" ry="0.04" fill="${shade(color, -0.45)}" />
-      <path d="M${P(-0.09, 0)} L${P(-0.05, -0.22)} L${P(0.05, -0.22)} L${P(0.09, 0)} Z" fill="${color}" stroke="${OUTLINE}" stroke-width="0.015" />
-      <circle cx="${f(x)}" cy="${f(y - 0.28)}" r="0.065" fill="${shade(color, 0.1)}" stroke="${OUTLINE}" stroke-width="0.015" />
-      <path d="M${P(-0.08, -0.16)} L${P(0.06, -0.16)} L${P(0.06, -0.07)} Q${P(-0.01, 0.01)} ${P(-0.08, -0.07)} Z" fill="${shade(color, -0.25)}" stroke="${OUTLINE}" stroke-width="0.015" />
-      <line x1="${f(x + 0.1)}" y1="${f(y - 0.02)}" x2="${f(x + 0.1)}" y2="${f(y - 0.38)}" class="guard-spear" />
+      ${active ? `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.17" ry="0.06" class="guard-glow" />${ring('guard-ring')}${ring('guard-ripple')}` : ''}
+      <ellipse cx="${f(x)}" cy="${f(y)}" rx="0.11" ry="0.04" fill="${shade(c, -0.45)}" />
+      <path d="M${P(-0.09, 0)} L${P(-0.05, -0.22)} L${P(0.05, -0.22)} L${P(0.09, 0)} Z" fill="${c}" stroke="${OUTLINE}" stroke-width="0.015" />
+      <circle cx="${f(x)}" cy="${f(y - 0.28)}" r="0.065" fill="${shade(c, 0.1)}" stroke="${OUTLINE}" stroke-width="0.015" />
+      <path d="M${P(-0.08, -0.16)} L${P(0.06, -0.16)} L${P(0.06, -0.07)} Q${P(-0.01, 0.01)} ${P(-0.08, -0.07)} Z" fill="${shade(c, -0.25)}" stroke="${OUTLINE}" stroke-width="0.015" />
+      ${spear}
       ${stars}
     </g>`;
   }

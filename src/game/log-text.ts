@@ -133,7 +133,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   hallScholar: (p) => `${str(p, 'name')} plays ${hallCard(p)} and draws a development card.`,
   hallPicks: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${plural(num(p, 'n'), 'resource')} of their choice.`,
   hallWasted: (p) => `${str(p, 'name')} plays ${hallCard(p)}, but it does nothing now.`,
-  eventHall: (p) => `The event die shows the ${hall(p)} and the red die ${num(p, 'red')}: level ${num(p, 'n')} and up draw a hall card.`,
+  eventHall: (p) => `${hall(p)} event: level ${num(p, 'n')} and up draw a hall card (red die ${num(p, 'red')}).`,
   peddler: (p) =>
     `${str(p, 'name')} plays ${hallCard(p)}: the peddler sets up on the ${TERRAIN_INFO[p.terrain as Terrain].label}${p.from ? `, leaving ${str(p, 'from')}` : ''} (+1 VP).`,
   levy: (p) => `${str(p, 'name')} plays ${hallCard(p)} on ${RESOURCE_INFO[p.res as Resource].label} and collects ${num(p, 'n')}.`,

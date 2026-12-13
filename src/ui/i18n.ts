@@ -90,12 +90,38 @@ export function logParams(e: LogEntry, viewer: number): LogParams {
   return e.secret?.to.includes(viewer) ? { ...e.p, ...e.secret.p } : (e.p ?? {});
 }
 
-/** A game log line in the player's language, as HTML, as `viewer` may see it. */
-export function logHtml(e: LogEntry, viewer: number): string {
+/**
+ * A game log line in the player's language, as HTML, as `viewer` may see it.
+ * Given the players, their names stand out in bold in their own colors.
+ */
+export function logHtml(e: LogEntry, viewer: number, players: readonly { name: string; color: string }[] = []): string {
   const p = logParams(e, viewer);
-  if (lang() === 'he' && e.k && LOG_HE[e.k]) return withArt(LOG_HE[e.k](p));
-  if (e.secret && e.k && p !== e.p) return withArt(esc(logTextEn(e.k, p)));
-  return withArt(esc(e.text));
+  const html =
+    lang() === 'he' && e.k && LOG_HE[e.k] ? LOG_HE[e.k](p) : e.secret && e.k && p !== e.p ? esc(logTextEn(e.k, p)) : esc(e.text);
+  return withArt(markNames(html, players));
+}
+
+/**
+ * Wraps each player name in a line's HTML in a `.who` mark tinted with that player's color.
+ * Only text between tags is touched, and only whole names: "Al" is not marked inside "Also".
+ * The mark isolates the name, so an English name keeps Hebrew text around it in order.
+ */
+export function markNames(html: string, players: readonly { name: string; color: string }[]): string {
+  const colorOf = new Map(players.filter((p) => p.name.trim()).map((p) => [esc(p.name), p.color]));
+  if (!colorOf.size) return html;
+  const names = [...colorOf.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(names.join('|'), 'gu');
+  const word = /[\p{L}\p{N}]/u;
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(re, (m: string, at: number, s: string) =>
+            word.test(s[at - 1] ?? ' ') || word.test(s[at + m.length] ?? ' ') ? m : `<bdi class="who" style="--pc:${colorOf.get(m)}">${m}</bdi>`,
+          ),
+    )
+    .join('');
 }
 
 /**

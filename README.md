@@ -43,6 +43,8 @@ In a game there is chat, and **Trade** opens the trade window: on the **Players*
 
 **The board:** scroll or pinch to zoom, or use the + / − / ⟲ buttons in the corner. Once zoomed in, drag to move around; the view stops at the edges of the map. On short desktop windows the top bar, the prompt, your cards and the build buttons slim down and the turn buttons stand in a column at the end of the dock, so the board keeps its room. The build buttons show how many of each piece you have left. Rest the mouse on a development card or hall card in your hand (or hold a finger on it) and the card itself opens above it: what kind of card it is, its picture, its name, what it does, and when you may play it if not now.
 
+**The log** groups the game by turn: each turn opens with a header on its player's color ("Turn 8 · Mira"), player names stand out in their own colors, a roll shows its total on a small die, and background lines such as which hall the event die shows are dimmer.
+
 **On a phone:** the game fits the screen: a one-line top bar, the players in a row above the board (each with their cards in hand, development or hall cards, and road length, gold for the Longest Road), and your cards and buttons below it (the build buttons scroll sideways). ☰ opens a panel with the players, the bank, the log and the chat; new chat messages show as a badge on it. On its side the board sits on the left and your cards on the right.
 
 **Robbery:** everyone sees that a card was stolen, but only the thief and the victim see which one. The victim gets a big notice over the board with the card they lost.
@@ -131,7 +133,7 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 - **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie, each top defender draws a card from the hall they have raised highest (if their hand has room).
 - **Defeat:** the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.
-- **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.
+- **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again. On the board a ready guard stands in full color, spear raised with a gold pennant, on a gold ring; one that is not ready is greyed out with silver rank dots.
 - **Chase:** on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.
 - **Walls:** each wall around one of your cities raises your own discard limit by 2 (up to 3 walls, so at most +6); other players' limits don't change. Walls don't hold off the raiders.
 

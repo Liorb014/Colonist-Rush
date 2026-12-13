@@ -1598,7 +1598,8 @@ svg.art {
   .fleet-wake,
   .fleet-ship.near::before,
   .fleet.raiding .fleet-isle,
-  .led.over .seg.on {
+  .led.over .seg.on,
+  .guard-ripple {
     animation: none;
     transition: none;
   }
@@ -2128,8 +2129,46 @@ svg.board {
   stroke-width: 0.018;
   stroke-linecap: round;
 }
+/* Ready guards: a gold ring at their feet that sends out ripples, and a gold pennant. */
+.guard-ring {
+  fill: none;
+  stroke: #ffd34d;
+  stroke-width: 0.03;
+}
+.guard-ripple {
+  fill: none;
+  stroke: #ffe58a;
+  stroke-width: 0.024;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: guard-ripple 1.8s ease-out infinite;
+}
+@keyframes guard-ripple {
+  from {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+.guard-pennant {
+  fill: #ffd34d;
+  stroke: #3b2a05;
+  stroke-width: 0.012;
+  stroke-linejoin: round;
+}
+/* Guards that are not ready: greyed, with silver rank dots, so gold only ever means ready. */
 .guard:not(.active) {
-  opacity: 0.78;
+  opacity: 0.85;
+}
+.guard:not(.active) .guard-spear {
+  stroke: #8d95a5;
+}
+.guard:not(.active) .rank-dot {
+  fill: #d5dbe6;
+  stroke: #4a5060;
 }
 .rank-dot {
   fill: #ffd34d;
@@ -2691,15 +2730,51 @@ svg.board {
   overflow-y: auto;
   flex: 1;
   min-height: 0;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
 }
+/* One flowing sentence per line, icons inline with the words. */
 .log-list li {
-  display: flex;
-  gap: 7px;
-  align-items: baseline;
-  padding: 3px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  line-height: 1.35;
+  padding: 4px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* Each turn opens on its player's color: "Turn 8 · Mira". */
+.log-list .log-turn {
+  margin-top: 10px;
+  padding: 3px 8px;
+  border: 0;
+  border-inline-start: 3px solid var(--pc, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--pc, #2b3f6b) 20%, transparent);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.log-list .log-turn:first-child {
+  margin-top: 0;
+}
+.log-turn .who {
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* Player names, bold in their own colors, lightened to read on the dark panel. */
+.who {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--pc) 62%, #fff);
+}
+/* A roll's total on a small die at the start of its line. */
+.log-die {
+  font-size: 0.82em;
+  margin-inline-end: 6px;
+}
+/* Background lines, such as which hall the event die shows. */
+.log-list .log-quiet {
+  color: var(--muted);
+  font-size: 0.78rem;
 }
 .log-lucky {
   color: #ffb36b;

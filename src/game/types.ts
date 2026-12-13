@@ -771,6 +771,10 @@ export interface LogEntry {
   p?: LogParams;
   /** More of the line that only these players may see, such as which card was stolen. Left out of snapshots for everyone else. */
   secret?: { to: number[]; p: LogParams };
+  /** The turn it happened in (0 while the island is being settled), so viewers can group the log by turn. */
+  turn?: number;
+  /** Whose turn that was. */
+  turnOf?: number;
 }
 
 export type CardParams = { resources?: [Resource, Resource]; resource?: Resource };
