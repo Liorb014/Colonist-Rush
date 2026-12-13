@@ -305,6 +305,15 @@ kbd {
   width: min(640px, 94vw);
   align-items: stretch;
 }
+/* The room's lobby: wide enough for a bot's row (name, level, pencil and ✕) to fit on its line in full. */
+.start-card.wide.lobby-card {
+  width: min(1180px, 96vw);
+}
+@media (min-width: 901px) {
+  .lobby-card .start-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+}
 .start-cols {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
@@ -709,23 +718,33 @@ label.toggle small {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  container-type: inline-size;
 }
 .seats li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
   padding: 7px 10px;
   border-radius: 12px;
   background: rgba(8, 16, 34, 0.45);
   border: 1px solid var(--line-soft);
   border-inline-start: 4px solid var(--pc);
 }
+/* One line per seat, always: when it gets tight, the name gives way (…), nothing moves to a second line. */
+.seats .seat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.seats .seat-row > * {
+  flex-shrink: 0;
+}
 .seats .seat-name {
   font-weight: 700;
+  flex-shrink: 1;
+  min-width: 2.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-/* A bot's level (three small buttons for the host, a tag for the others), and the host's pencil and ✕:
-   together at the end of the row, or together on a line of their own when the row is narrow. */
+/* A bot's level (three small buttons for the host, a tag for the others), and the host's pencil and ✕. */
 .seats .seat-tools {
   display: flex;
   align-items: center;
@@ -738,12 +757,33 @@ label.toggle small {
   color: var(--gold);
 }
 .seats .bot-edit {
-  flex-basis: 100%;
   display: grid;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line-soft);
+}
+.seats .bot-edit .bot-level {
+  align-self: flex-start;
+}
+/* A wide list shows the host's level buttons in the row; a narrow one (phones, small laptops)
+   keeps the row to one line by showing the level as a tag, the bot tag as its icon, and the
+   level buttons in the bot's editor. */
+.seats .narrow-level,
+.seats .bot-edit .level-field {
+  display: none;
+}
+@container (max-width: 430px) {
+  .seats .seat-tools > .seg.bot-level,
+  .seats .bot-tag .tag-word {
+    display: none;
+  }
+  .seats .narrow-level {
+    display: inline-flex;
+  }
+  .seats .bot-edit .level-field {
+    display: flex;
+  }
 }
 .seg.mini {
   gap: 3px;
@@ -766,7 +806,7 @@ label.toggle small {
   color: var(--muted);
   border-style: dashed;
   border-inline-start-width: 1px;
-  justify-content: center;
+  text-align: center;
   font-size: 0.85rem;
 }
 .you-box {

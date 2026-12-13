@@ -564,7 +564,7 @@ class LobbyView {
         const tags = [
           i === room.you ? `<em>${t('(you)')}</em>` : '',
           i === room.host ? `<span class="tag host">${art('crown')} ${t('host')}</span>` : '',
-          s.kind === 'bot' ? `<span class="tag">${art('bot')} ${t('bot')}</span>` : '',
+          s.kind === 'bot' ? `<span class="tag bot-tag" title="${t('bot')}">${art('bot')}<span class="tag-word"> ${t('bot')}</span></span>` : '',
           s.kind === 'human' && !s.connected ? `<span class="tag warn">${t('offline')}</span>` : '',
         ].join(' ');
         const hostsBot = isHost && s.kind === 'bot';
@@ -573,17 +573,22 @@ class LobbyView {
         const edit = hostsBot
           ? `<button class="ghost small edit-bot ${open ? 'sel' : ''}" data-action="edit-bot" data-arg="${i}" title="${t('Edit bot')}" aria-label="${t('Edit bot')}" aria-expanded="${open}">${art('pencil')}</button>`
           : '';
-        const level = s.kind === 'bot' ? botLevelHtml(s.level ?? 'normal', isHost ? i : null) : '';
+        const botLevel = s.level ?? 'normal';
+        // The host's three level buttons; when the list is narrow they move into the bot's editor
+        // and the row shows the level as a tag, as everyone else sees it.
+        const level =
+          s.kind !== 'bot' ? '' : hostsBot ? `${botLevelHtml(botLevel, i)}<span class="narrow-level">${botLevelHtml(botLevel, null)}</span>` : botLevelHtml(botLevel, null);
         // The host's editor for this bot: its name and its color, away from everyone else's.
         const taken = room.seats.filter((_, j) => j !== i).map((o) => o.color);
         const editor = open
           ? `<div class="bot-edit" data-bot-seat="${i}">
               <label class="field"><span>${t('Bot name')}</span><input data-bot-name maxlength="16" value="${esc(s.name)}" /></label>
               <div class="field"><span>${t('Bot color')}</span>${colorPickerHtml(s.color, 'data-bot-color', (c) => c !== s.color && tooClose(c, taken))}</div>
+              <div class="field level-field"><span>${t('Bot level')}</span>${botLevelHtml(botLevel, i)}</div>
             </div>`
           : '';
         const tools = level || edit || remove ? `<span class="seat-tools">${level}${edit}${remove}</span>` : '';
-        return `<li style="--pc:${s.color}"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(s.name)}</span> ${tags}${tools}${editor}</li>`;
+        return `<li style="--pc:${s.color}"><div class="seat-row"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name" title="${esc(s.name)}">${esc(s.name)}</span> ${tags}${tools}</div>${editor}</li>`;
       })
       .join('');
     const empty = Array.from({ length: MAX_SEATS - room.seats.length }, () => `<li class="empty-seat">${t('Open seat')}</li>`).join('');
