@@ -500,12 +500,13 @@ class LobbyView {
     const arg = el.dataset.arg ?? '';
     switch (el.dataset.action) {
       case 'copy': {
-        const input = this.screen.querySelector<HTMLInputElement>(`input[data-link="${arg}"]`);
-        const text = input?.value ?? this.link;
-        navigator.clipboard?.writeText(text).then(
-          () => showToast(this.toastBox, t('Link copied'), 'good'),
-          () => input?.select(),
-        ) ?? input?.select();
+        const link = this.screen.querySelector<HTMLElement>(`[data-link="${arg}"]`);
+        const text = link?.textContent?.trim() || this.link;
+        // Where copying isn't allowed, select the whole link so it can be copied by hand.
+        const select = (): void => {
+          if (link) getSelection()?.selectAllChildren(link);
+        };
+        navigator.clipboard?.writeText(text).then(() => showToast(this.toastBox, t('Link copied'), 'good'), select) ?? select();
         break;
       }
       case 'share':
@@ -595,7 +596,10 @@ class LobbyView {
     const empty = Array.from({ length: MAX_SEATS - room.seats.length }, () => `<li class="empty-seat">${t('Open seat')}</li>`).join('');
     const lan = (room.lanHosts ?? [])
       .map((ip) => `${location.protocol}//${ip}${location.port ? `:${location.port}` : ''}${location.pathname}?room=${room.code}`)
-      .map((url, i) => `<div class="share"><input readonly data-link="lan${i}" value="${esc(url)}" /><button data-action="copy" data-arg="lan${i}">${t('Copy')}</button></div>`)
+      .map(
+        (url, i) =>
+          `<div class="room-share"><div class="room-link"><bdi data-link="lan${i}">${esc(url)}</bdi></div><div class="share-actions"><button data-action="copy" data-arg="lan${i}">${art('copy')} ${t('Copy')}</button></div></div>`,
+      )
       .join('');
 
     // Every update redraws the lobby: keep the scroll position and whatever is being typed.
@@ -624,8 +628,11 @@ class LobbyView {
           }
           <div class="start-cols"><div class="start-col">
           <div class="room-code"><span class="muted">${t('Room')}</span> <b>${esc(room.code)}</b></div>
-          <div class="share"><input readonly data-link="main" value="${esc(this.link)}" /><button data-action="copy" data-arg="main">${art('copy')} ${t('Copy link')}</button>
-            ${'share' in navigator ? `<button data-action="share" title="${t('Share')}">${art('share')}</button>` : ''}</div>
+          <div class="room-share">
+            <div class="room-link"><bdi data-link="main">${esc(this.link)}</bdi></div>
+            <div class="share-actions"><button data-action="copy" data-arg="main">${art('copy')} ${t('Copy link')}</button>
+              ${'share' in navigator ? `<button data-action="share" title="${t('Share')}" aria-label="${t('Share')}">${art('share')}</button>` : ''}</div>
+          </div>
           ${lan ? `<p class="muted">${t('Friends on your Wi-Fi can use:')}</p>${lan}` : ''}
           <h3>${t('Players')} (${room.seats.length}/${MAX_SEATS})</h3>
           <ul class="seats">${seats}${empty}</ul>

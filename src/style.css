@@ -318,12 +318,9 @@ kbd {
     min-width: 18rem;
   }
 }
-/* The color circles and the link boxes fit the players' side (wrapping, stretching), never widen it. */
+/* The color circles fit the players' side (wrapping), never widen it. */
 .lobby-card .swatches {
   contain: inline-size;
-}
-.lobby-card .share input {
-  width: 0;
 }
 .start-cols {
   display: grid;
@@ -711,16 +708,21 @@ label.toggle small {
   direction: ltr;
   display: inline-block;
 }
-.share {
+/* The room's link, in full as plain text (a click selects all of it), and its buttons under it. */
+.room-share {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.room-link {
+  font-size: 0.86rem;
+  color: color-mix(in srgb, var(--muted) 60%, var(--ink));
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.share-actions {
   display: flex;
   gap: 6px;
-  direction: ltr;
-}
-.share input {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.82rem;
-  color: var(--muted);
 }
 .seats {
   list-style: none;
