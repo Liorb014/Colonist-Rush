@@ -949,6 +949,15 @@ export class GameServer {
     const isHost = room.hostSeat() === seat;
     const lobbyOnly = () => check(!room.game, 'The game has already started');
     const hostOnly = () => check(isHost, 'Only the host can do that');
+    /** Whose name or color a message changes: your own, or, for the host, one of the bots. */
+    const ownOrBot = (target: unknown): Seat => {
+      if (target === undefined || target === null) return seat;
+      const s = Number.isInteger(target) ? room.seats[target as number] : undefined;
+      if (s === seat) return seat;
+      check(s && s.kind === 'bot', 'You can only change your own name and color, or a bot’s');
+      hostOnly();
+      return s;
+    };
 
     switch (msg.t) {
       case 'addBot':
@@ -985,12 +994,12 @@ export class GameServer {
         return;
       case 'setColor':
         lobbyOnly();
-        room.setColor(seat, msg.color);
+        room.setColor(ownOrBot(msg.seat), msg.color);
         room.broadcastRoom();
         return;
       case 'setName':
         lobbyOnly();
-        room.setName(seat, msg.name);
+        room.setName(ownOrBot(msg.seat), msg.name);
         room.broadcastRoom();
         return;
       case 'start':

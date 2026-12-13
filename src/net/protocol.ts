@@ -100,8 +100,10 @@ export type ClientMsg =
   | { t: 'setBotLevel'; seat: number; level: BotLevel }
   | { t: 'removeSeat'; seat: number }
   | { t: 'setOptions'; options: RoomOptions }
-  | { t: 'setColor'; color: string }
-  | { t: 'setName'; name: string }
+  /** Your own color, or, for the host, a bot's: the bot's `seat`. */
+  | { t: 'setColor'; color: string; seat?: number }
+  /** Your own name, or, for the host, a bot's: the bot's `seat`. */
+  | { t: 'setName'; name: string; seat?: number }
   | { t: 'start' }
   | { t: 'reset' }
   | { t: 'action'; action: Action }

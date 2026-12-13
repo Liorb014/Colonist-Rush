@@ -27,7 +27,7 @@ The welcome page has two choices, **Create a room** or **Join a room**, plus you
 
 1. Click **Create a room**. You get a 4-letter code and a link to share.
 2. Friends open the link, or type the code and click **Join**.
-3. In the lobby everyone can change their name and pick a color (from the palette or any custom color; colors too close to another player's are taken). The host can fill empty seats with bots (up to 6 players), pick a map from the previews, set the game options below, then **Start game**.
+3. In the lobby everyone can change their name and pick a color (from the palette or any custom color; colors too close to another player's are taken). The host can fill empty seats with bots (up to 6 players) and, with the pencil on a bot, rename it and pick its color; pick a map from the previews, set the game options below, then **Start game**.
 
 **Bots** come in three levels, set per bot in the lobby (the host can change a bot's level until the game starts) or for all of them when playing offline. **Easy** bots play loosely: they settle and send the Storm partly at random, take fewer steps a turn, trade generously and sometimes sit on their hall cards. **Normal** bots play a steady game. **Hard** bots send the Storm at the leader, pour spare goods into their halls, trade carefully and stop trading with anyone close to winning sooner.
 

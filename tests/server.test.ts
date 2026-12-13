@@ -185,6 +185,33 @@ describe('online rooms', () => {
     await Promise.all([ivy.close(), jon.close()]);
   });
 
+  it('lets the host rename and recolor bots, and nobody else', async () => {
+    const { clients } = await makeRoom(['Ivy', 'Jon'], 1);
+    const [ivy, jon] = clients;
+    ivy.send({ t: 'setName', name: 'Captain Sable', seat: 2 });
+    await ivy.waitFor('room', (m) => m.room.seats[2]?.name === 'Captain Sable');
+    ivy.send({ t: 'setColor', color: '#1fb89a', seat: 2 });
+    const view = (await ivy.waitFor('room', (m) => m.room.seats[2]?.color === '#1fb89a')).room as RoomView;
+    expect(view.seats[2]).toMatchObject({ kind: 'bot', name: 'Captain Sable', color: '#1fb89a' });
+
+    // Only the host, and only bots: other players keep their own name and color.
+    // (A client keeps every message, so each check waits for its own error.)
+    const error = (c: Client, re: RegExp) => c.waitFor('error', (m) => re.test(m.message));
+    jon.send({ t: 'setName', name: 'Grim', seat: 2 });
+    await error(jon, /only the host/i);
+    ivy.send({ t: 'setName', name: 'Jonny', seat: 1 });
+    await error(ivy, /your own name/i);
+    // A bot's color must stand apart from everyone else's too.
+    ivy.send({ t: 'setColor', color: view.seats[0].color, seat: 2 });
+    await error(ivy, /too close/i);
+    expect(view.seats[1].name).toBe('Jon');
+
+    ivy.send({ t: 'start' });
+    const { state } = await ivy.waitFor('state');
+    expect(state.players[2]).toMatchObject({ name: 'Captain Sable', color: '#1fb89a', isBot: true });
+    await Promise.all([ivy.close(), jon.close()]);
+  });
+
 
   it('creates, joins and enforces the host', async () => {
     const { clients, code } = await makeRoom(['Ann', 'Ben'], 0);

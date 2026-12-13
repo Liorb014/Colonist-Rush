@@ -712,6 +712,7 @@ label.toggle small {
 }
 .seats li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
@@ -723,16 +724,26 @@ label.toggle small {
 .seats .seat-name {
   font-weight: 700;
 }
-.seats li button {
+/* A bot's level (three small buttons for the host, a tag for the others), and the host's pencil and ✕:
+   together at the end of the row, or together on a line of their own when the row is narrow. */
+.seats .seat-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-inline-start: auto;
 }
-/* A bot's level: three small buttons for the host, a tag for the others. */
-.seats li .bot-level {
-  margin-inline-start: auto;
+/* The host's pencil on a bot opens its name and color under its row. */
+.seats li .edit-bot.sel {
+  background: var(--panel3);
+  color: var(--gold);
 }
-.seats li .bot-level button,
-.seats li .bot-level + button {
-  margin-inline-start: 0;
+.seats .bot-edit {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
 }
 .seg.mini {
   gap: 3px;

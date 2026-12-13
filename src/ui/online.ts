@@ -369,6 +369,8 @@ class LobbyView {
   private readonly toastBox: HTMLDivElement;
   private readonly screen: HTMLDivElement;
   private seatCount = 0;
+  /** The bot whose name and color the host has open for editing, by seat. */
+  private editingBot: number | null = null;
   private lang = prefs().lang;
   private readonly offPrefs: () => void;
 
@@ -409,6 +411,13 @@ class LobbyView {
 
   private onChange = (ev: Event): void => {
     const el = ev.target as HTMLInputElement;
+    // A bot's name or color, which the host is editing.
+    const botSeat = el.closest<HTMLElement>('[data-bot-seat]')?.dataset.botSeat;
+    if (botSeat !== undefined) {
+      if (el.matches('[data-custom-color]')) this.setBotColor(+botSeat, cleanColor(el.value));
+      if (el.matches('[data-bot-name]')) this.renameBot(+botSeat, el.value);
+      return;
+    }
     if (el.matches('[data-custom-color]')) {
       const c = cleanColor(el.value);
       if (c) this.setColor(c);
@@ -420,8 +429,21 @@ class LobbyView {
 
   private onKeyDown = (ev: KeyboardEvent): void => {
     const el = ev.target as HTMLInputElement;
-    if (ev.key === 'Enter' && el.matches?.('[data-name], .timer-input, .amount-input')) el.blur();
+    if (ev.key === 'Enter' && el.matches?.('[data-name], [data-bot-name], .timer-input, .amount-input')) el.blur();
   };
+
+  /** The host renames a bot. */
+  private renameBot(seat: number, value: string): void {
+    const name = value.trim().slice(0, 16);
+    if (!name || name === this.room?.seats[seat]?.name) return;
+    this.net.send({ t: 'setName', name, seat });
+  }
+
+  /** The host gives a bot another color. */
+  private setBotColor(seat: number, color: string | null): void {
+    if (!color || !Number.isInteger(seat) || color === this.room?.seats[seat]?.color) return;
+    this.net.send({ t: 'setColor', color, seat });
+  }
 
   private rename(value: string): void {
     const name = value.trim().slice(0, 16);
@@ -469,6 +491,8 @@ class LobbyView {
       if (next?.map === 'custom' && !next.customMap) return this.editMap(true);
       return this.sendOptions(next);
     }
+    const botColor = target.closest<HTMLElement>('[data-bot-color]');
+    if (botColor) return this.setBotColor(Number(botColor.closest<HTMLElement>('[data-bot-seat]')?.dataset.botSeat), botColor.dataset.botColor!);
     const color = target.closest<HTMLElement>('[data-color]');
     if (color) return this.setColor(color.dataset.color!);
     const el = target.closest<HTMLElement>('[data-action]');
@@ -504,7 +528,12 @@ class LobbyView {
         break;
       }
       case 'remove':
+        this.editingBot = null;
         this.net.send({ t: 'removeSeat', seat: +arg });
+        break;
+      case 'edit-bot':
+        this.editingBot = this.editingBot === +arg ? null : +arg;
+        this.render(this.room);
         break;
       case 'start':
         this.net.send({ t: 'start' });
@@ -521,11 +550,15 @@ class LobbyView {
   render(room: RoomView): void {
     // Someone new sat down.
     if (this.room && room.seats.length > this.seatCount) sound.play('offer');
+    // Someone left and the seats moved up: the open bot editor may now point at another seat.
+    if (room.seats.length < this.seatCount) this.editingBot = null;
     this.seatCount = room.seats.length;
     this.room = room;
     const isHost = room.host === room.you;
     const me = room.seats[room.you];
     const others = room.seats.filter((_, i) => i !== room.you).map((s) => s.color);
+    // Only the host edits bots, and only a seat that still holds a bot.
+    if (!isHost || (this.editingBot !== null && room.seats[this.editingBot]?.kind !== 'bot')) this.editingBot = null;
     const seats = room.seats
       .map((s, i) => {
         const tags = [
@@ -534,9 +567,23 @@ class LobbyView {
           s.kind === 'bot' ? `<span class="tag">${art('bot')} ${t('bot')}</span>` : '',
           s.kind === 'human' && !s.connected ? `<span class="tag warn">${t('offline')}</span>` : '',
         ].join(' ');
-        const remove = isHost && s.kind === 'bot' ? `<button class="ghost small" data-action="remove" data-arg="${i}" title="${t('Remove bot')}">✕</button>` : '';
+        const hostsBot = isHost && s.kind === 'bot';
+        const open = hostsBot && this.editingBot === i;
+        const remove = hostsBot ? `<button class="ghost small" data-action="remove" data-arg="${i}" title="${t('Remove bot')}">✕</button>` : '';
+        const edit = hostsBot
+          ? `<button class="ghost small edit-bot ${open ? 'sel' : ''}" data-action="edit-bot" data-arg="${i}" title="${t('Edit bot')}" aria-label="${t('Edit bot')}" aria-expanded="${open}">${art('pencil')}</button>`
+          : '';
         const level = s.kind === 'bot' ? botLevelHtml(s.level ?? 'normal', isHost ? i : null) : '';
-        return `<li style="--pc:${s.color}"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(s.name)}</span> ${tags}${level}${remove}</li>`;
+        // The host's editor for this bot: its name and its color, away from everyone else's.
+        const taken = room.seats.filter((_, j) => j !== i).map((o) => o.color);
+        const editor = open
+          ? `<div class="bot-edit" data-bot-seat="${i}">
+              <label class="field"><span>${t('Bot name')}</span><input data-bot-name maxlength="16" value="${esc(s.name)}" /></label>
+              <div class="field"><span>${t('Bot color')}</span>${colorPickerHtml(s.color, 'data-bot-color', (c) => c !== s.color && tooClose(c, taken))}</div>
+            </div>`
+          : '';
+        const tools = level || edit || remove ? `<span class="seat-tools">${level}${edit}${remove}</span>` : '';
+        return `<li style="--pc:${s.color}"><span class="avatar">${esc(s.name.slice(0, 1).toUpperCase())}</span><span class="seat-name">${esc(s.name)}</span> ${tags}${tools}${editor}</li>`;
       })
       .join('');
     const empty = Array.from({ length: MAX_SEATS - room.seats.length }, () => `<li class="empty-seat">${t('Open seat')}</li>`).join('');
@@ -548,7 +595,14 @@ class LobbyView {
     // Every update redraws the lobby: keep the scroll position and whatever is being typed.
     const scroll = this.screen.querySelector('.start')?.scrollTop ?? 0;
     const focused = document.activeElement as HTMLInputElement | null;
-    const typing = focused && this.screen.contains(focused) && (focused.matches('[data-name]') || focused.matches('.timer-input')) ? { sel: focused.matches('[data-name]') ? '[data-name]' : '.timer-input', value: focused.value } : null;
+    const typedIn = (el: HTMLInputElement): string | null => {
+      if (el.matches('[data-name]')) return '[data-name]';
+      if (el.matches('.timer-input')) return '.timer-input';
+      const bot = el.matches('[data-bot-name]') ? el.closest<HTMLElement>('[data-bot-seat]')?.dataset.botSeat : undefined;
+      return bot !== undefined ? `[data-bot-seat="${bot}"] [data-bot-name]` : null;
+    };
+    const sel = focused && this.screen.contains(focused) ? typedIn(focused) : null;
+    const typing = focused && sel ? { sel, value: focused.value } : null;
     this.screen.innerHTML = `
       <div class="start">
         <div class="start-card wide lobby-card">
