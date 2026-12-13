@@ -8,6 +8,7 @@ import { cleanColor, colorDistance, freePaletteColor, tooClose } from '../src/ne
 import {
   BANK_RANGE,
   DECK_MAX,
+  DEFAULT_PIECES,
   DEFAULT_RULES,
   MAP_IDS,
   RAID,
@@ -243,7 +244,7 @@ describe('Guards & Raiders', () => {
 
   it('recruits, promotes and readies guards on corners your roads reach', () => {
     const game = raidGame();
-    expect(game.players[0].guardsLeft).toBe(RAID.guards);
+    expect(game.players[0].guardsLeft).toBe(6);
     const spot = game.validGuardSpots(0)[0];
     expect(spot).toBeDefined();
     expect(() => game.apply(0, { type: 'recruitGuard', vertex: spot })).toThrow(GameError); // costs fiber and iron
@@ -260,6 +261,56 @@ describe('Guards & Raiders', () => {
     game.apply(0, { type: 'activateGuard', vertex: spot });
     expect(game.guards[spot]!.active).toBe(true);
     expect(game.defenseOf(0)).toBe(2);
+  });
+
+  /** Corners with nothing on them (guards are counted wherever they stand). */
+  const emptyCorners = (game: Game) => game.board.vertices.filter((v) => !game.buildings[v.id] && !game.guards[v.id]).map((v) => v.id);
+  const station = (game: Game, pid: number, rank: number) => {
+    game.guards[emptyCorners(game)[0]] = { owner: pid, rank, active: false };
+    game.players[pid].guardsLeft--;
+  };
+
+  it('holds every player to the guards of each rank the room allows', () => {
+    const game = raidGame();
+    expect(game.rules.pieces).toMatchObject({ guards1: 2, guards2: 2, guards3: 2 });
+    const spot = game.validGuardSpots(0)[0];
+    station(game, 0, 1);
+    station(game, 0, 1);
+    // Rank 1 is full: no third recruit until one of them moves up.
+    expect(game.guardRoom(0, 1)).toBe(0);
+    expect(game.validGuardSpots(0)).toEqual([]);
+    give(game, 0, { fiber: 4, iron: 4, grain: 4 });
+    expect(() => game.apply(0, { type: 'recruitGuard', vertex: spot })).toThrow('No rank 1 guards left');
+    const first = game.guards.findIndex((g) => g?.owner === 0);
+    game.apply(0, { type: 'promoteGuard', vertex: first });
+    expect(game.guards[first]!.rank).toBe(2);
+    expect(game.validGuardSpots(0).length).toBeGreaterThan(0);
+    // Rank 2 full too: the other rank-1 guard has nowhere to go up to.
+    station(game, 0, 2);
+    expect(game.guardRoom(0, 2)).toBe(0);
+    expect(game.validPromoteSpots(0)).toEqual([]);
+    const second = game.guards.findIndex((g) => g?.owner === 0 && g.rank === 1);
+    expect(() => game.apply(0, { type: 'promoteGuard', vertex: second })).toThrow('No guards of the next rank left');
+    // Another player's guards don't count against them.
+    expect(game.guardRoom(1, 1)).toBe(2);
+  });
+
+  it('lets the host change the guards of each rank, within limits', () => {
+    expect(cleanRules({ pieces: { guards1: 4, guards2: 0, guards3: 1 } }).pieces).toMatchObject({ guards1: 4, guards2: 0, guards3: 1 });
+    expect(cleanRules({ pieces: { guards1: 0, guards2: 7, guards3: -1 } }).pieces).toMatchObject({ guards1: 2, guards2: 2, guards3: 2 });
+    const game = pastSetup({ seed: 4, raiders: true, players: people(3), pieces: { ...DEFAULT_PIECES, guards1: 3, guards2: 0 } });
+    expect(game.players[1].guardsLeft).toBe(5);
+    station(game, 0, 1);
+    // No rank 2 at all: nobody goes up.
+    expect(game.validPromoteSpots(0)).toEqual([]);
+    // A Turncoat's rank-2 guard joins at the highest rank with room: rank 1, and then not at all.
+    expect(game.turncoatRank(0, 2)).toBe(1);
+    station(game, 0, 1);
+    station(game, 0, 1);
+    expect(game.turncoatRank(0, 2)).toBe(0);
+    const foe = emptyCorners(game)[0];
+    game.guards[foe] = { owner: 1, rank: 2, active: true };
+    expect(game.turncoatSpots(0, foe)).toEqual([]);
   });
 
   it('stays out of games without it', () => {

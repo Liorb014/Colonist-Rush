@@ -12,6 +12,7 @@ import {
   GOODS,
   GOOD_FROM,
   GOOD_INFO,
+  GUARD_KINDS,
   HALL,
   HALLS,
   HALL_CARDS,
@@ -26,6 +27,7 @@ import {
   emptyHalls,
   emptyRes,
   emptyStats,
+  guardLimit,
   hallDrawTop,
   isBotLevel,
   isResource,
@@ -413,7 +415,7 @@ export class Game {
       shipsLeft: this.board.seafaring ? pieces.ships : 0,
       outpostsLeft: pieces.outposts,
       strongholdsLeft: pieces.strongholds,
-      guardsLeft: raiders ? RAID.guards : 0,
+      guardsLeft: raiders ? GUARD_KINDS.reduce((n, k) => n + pieces[k], 0) : 0,
       palisadesLeft: raiders ? RAID.palisades : 0,
       defender: 0,
       longestRoad: 0,
@@ -935,8 +937,15 @@ export class Game {
 
   /** Free land corners at the end of this player's roads or ships, where a new guard of theirs may go. */
   validGuardSpots(pid: number): number[] {
-    if (!this.rules.raiders || this.players[pid].guardsLeft <= 0) return [];
+    if (!this.rules.raiders || this.players[pid].guardsLeft <= 0 || this.guardRoom(pid, 1) <= 0) return [];
     return this.guardCorners(pid);
+  }
+
+  /** How many more guards of this rank the player may have (the room's Pieces per player). */
+  guardRoom(pid: number, rank: number): number {
+    let have = 0;
+    for (const g of this.guards) if (g && g.owner === pid && g.rank === rank) have++;
+    return guardLimit(this.rules.pieces, rank) - have;
   }
 
   /** Free land corners at the end of this player's roads or ships. */
@@ -951,9 +960,10 @@ export class Game {
     return this.players[pid].halls.watch >= HALL.ability ? 3 : 2;
   }
 
+  /** This player's guards that can go up a rank: below the top they can reach, with room in the rank above. */
   validPromoteSpots(pid: number): number[] {
     const max = this.maxGuardRank(pid);
-    return this.guards.flatMap((g, v) => (g && g.owner === pid && g.rank < max ? [v] : []));
+    return this.guards.flatMap((g, v) => (g && g.owner === pid && g.rank < max && this.guardRoom(pid, g.rank + 1) > 0 ? [v] : []));
   }
 
   validActivateSpots(pid: number): number[] {
@@ -1056,12 +1066,18 @@ export class Game {
 
   /** Corners where a Turncoat's new guard may go once the guard on `foe` has left. */
   turncoatSpots(pid: number, foe: number): number[] {
-    if (this.players[pid].guardsLeft <= 0) return [];
     const g = this.guards[foe];
+    if (!this.rules.raiders || !g || this.players[pid].guardsLeft <= 0 || !this.turncoatRank(pid, g.rank)) return [];
     this.guards[foe] = null;
-    const spots = this.validGuardSpots(pid);
+    const spots = this.guardCorners(pid);
     this.guards[foe] = g;
     return spots;
+  }
+
+  /** The rank a guard turning to this player's side joins at: its own, or the highest below it the player has room for (0 when none). */
+  turncoatRank(pid: number, rank: number): number {
+    for (let r = Math.min(rank, this.maxGuardRank(pid)); r >= 1; r--) if (this.guardRoom(pid, r) > 0) return r;
+    return 0;
   }
 
   /** The players a Broker or an Informer card can be played on. */
@@ -1352,7 +1368,7 @@ export class Game {
     const lucky = sum !== 7 && this.luckyDoubles && d[0] === d[1];
     if (sum === 7) this.addLog('storm', 'roll7', { name: p.name }, p.id);
     else this.addLog('roll', 'roll', { name: p.name, sum, doubles: lucky ? 1 : 0 }, p.id);
-    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, cup: thrown.cup, frames: thrown.frames, ms: thrown.ms };
+    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, cup: thrown.cup, frames: thrown.frames, ms: thrown.ms, hits: thrown.hits };
     if (this.rules.raiders) this.rollEventDie(d);
     if ((this.phase as Phase) === 'over') {
       this.emit();
@@ -1638,16 +1654,16 @@ export class Game {
 
   /** Moves the Storm to a land tile, or (on sea maps) the Maelstrom to an open-sea tile. */
   moveStorm(hex: number): void {
-    check(this.phase === 'storm', 'You cannot move the Storm now');
+    check(this.phase === 'storm', 'You cannot move the Sea Robber now');
     const h = this.board.hexes[hex];
     if (h.kind === 'sea') {
-      check(!this.chasing, 'Your guard chases the Storm: pick a land tile');
+      check(!this.chasing, 'Your guard chases the Sea Robber: pick a land tile');
       check(this.maelstromSpots().includes(hex), this.board.seafaring ? 'Pick another sea tile for the Maelstrom' : 'There is no Maelstrom on this map');
       this.maelstrom = hex;
       this.raider = 'maelstrom';
       this.addLog('storm', 'maelstrom', { name: this.currentPlayer.name }, this.current);
     } else {
-      check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Storm spares players with 2 VP or less' : 'The Storm must move to a new land tile');
+      check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Sea Robber spares players with 2 VP or less' : 'The Sea Robber must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
       this.addLog('storm', 'stormTo', { name: this.currentPlayer.name, num: h.number === null ? 0 : tokenLabel(h.number), dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.current);
@@ -1853,6 +1869,7 @@ export class Game {
     check(this.rules.raiders, 'Guards are not in this game');
     check(this.mayBuild(pid), 'You cannot build now');
     check(this.players[pid].guardsLeft > 0, 'No guards left');
+    check(this.guardRoom(pid, 1) > 0, 'No rank 1 guards left');
     check(this.validGuardSpots(pid).includes(v), 'Guards need a free corner your road or ship reaches');
     this.pay(pid, 'guard');
     const p = this.players[pid];
@@ -1867,7 +1884,11 @@ export class Game {
   promoteGuard(v: number, pid = this.current): void {
     check(this.rules.raiders, 'Guards are not in this game');
     check(this.mayBuild(pid), 'You cannot build now');
-    check(this.validPromoteSpots(pid).includes(v), this.guards[v]?.owner === pid && this.guards[v]!.rank === 2 ? 'Rank 3 guards need Watch Hall level 3' : 'Pick one of your guards below the top rank');
+    const mine = this.guards[v]?.owner === pid ? this.guards[v] : null;
+    check(
+      this.validPromoteSpots(pid).includes(v),
+      mine && mine.rank < this.maxGuardRank(pid) ? 'No guards of the next rank left' : mine?.rank === 2 ? 'Rank 3 guards need Watch Hall level 3' : 'Pick one of your guards below the top rank',
+    );
     this.pay(pid, 'promote');
     const g = this.guards[v]!;
     g.rank++;
@@ -1888,7 +1909,7 @@ export class Game {
   /** An active guard next to the Storm drives it off: the player moves it (and robs as usual); the guard stands down. */
   chaseStorm(v: number): void {
     check(this.rules.raiders, 'Guards are not in this game');
-    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready guards next to the Storm');
+    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready guards next to the Sea Robber');
     this.guards[v]!.active = false;
     this.chasing = true;
     this.phase = 'storm';
@@ -2077,7 +2098,7 @@ export class Game {
         foe.guardsLeft++;
         const joins = params.vertex2 !== undefined;
         if (joins) {
-          this.guards[params.vertex2!] = { owner: pid, rank: Math.min(g.rank, this.maxGuardRank(pid)), active: g.active };
+          this.guards[params.vertex2!] = { owner: pid, rank: this.turncoatRank(pid, g.rank), active: g.active };
           p.guardsLeft--;
           this.stats[pid].built.guard++;
         }
@@ -2225,11 +2246,16 @@ export class Game {
         break;
       }
       case 'forge': {
-        // Ready guards first (they count against a raid now), then the highest ranks.
-        const picks = this.validPromoteSpots(pid)
-          .sort((x, y) => Number(this.guards[y]!.active) - Number(this.guards[x]!.active) || this.guards[y]!.rank - this.guards[x]!.rank)
-          .slice(0, 2);
-        for (const v of picks) this.guards[v]!.rank++;
+        // Ready guards first (they count against a raid now), then the highest ranks; one at a time, as each fills a rank.
+        const picks: number[] = [];
+        for (let i = 0; i < 2; i++) {
+          const v = this.validPromoteSpots(pid)
+            .filter((x) => !picks.includes(x))
+            .sort((x, y) => Number(this.guards[y]!.active) - Number(this.guards[x]!.active) || this.guards[y]!.rank - this.guards[x]!.rank)[0];
+          if (v === undefined) break;
+          this.guards[v]!.rank++;
+          picks.push(v);
+        }
         this.addLog('card', 'hallForge', { name: p.name, card, n: picks.length }, pid);
         break;
       }

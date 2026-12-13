@@ -10,7 +10,6 @@ import {
   HALLS,
   HALL_CARDS,
   HALL_CARD_INFO,
-  RAID,
   RESOURCES,
   emptyGoods,
   emptyRes,
@@ -654,7 +653,7 @@ describe('the rest of the hall cards', () => {
     game.apply(0, { type: 'playHallCard', card: 'turncoat', vertex: foe, params: { vertex2: mine[0] } });
     expect(game.guards[foe]).toBeNull();
     expect(game.guards[mine[0]]).toEqual({ owner: 0, rank: 2, active: true });
-    expect(game.players[1].guardsLeft).toBe(RAID.guards);
+    expect(game.players[1].guardsLeft).toBe(6);
 
     const near = game.validGuardSpots(0)[0];
     game.guards[near] = { owner: 2, rank: 1, active: false };
@@ -664,7 +663,7 @@ describe('the rest of the hall cards', () => {
     expect(game.guards[near]).toBeNull();
     const fled = game.guards.findIndex((g) => g?.owner === 2);
     if (fled >= 0) expect(game.guards[fled]).toEqual({ owner: 2, rank: 1, active: false });
-    else expect(game.players[2].guardsLeft).toBe(RAID.guards);
+    else expect(game.players[2].guardsLeft).toBe(6);
   });
 
   it('Envoy removes an open road, and lets you build your own again', () => {

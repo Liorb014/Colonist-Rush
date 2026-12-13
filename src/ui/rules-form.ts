@@ -10,8 +10,10 @@ import {
   DISCARD_RANGE,
   MAP_IDS,
   MAP_SIZES,
+  GUARD_KINDS,
   PIECE_KINDS,
   PIECE_RANGE,
+  isGuardKind,
   RAIDERS_VP,
   VP_RANGE,
   type CardType,
@@ -86,8 +88,11 @@ function amountsHtml(o: RoomOptions, players: number): string {
   return o.raiders ? bank : bank + deck;
 }
 
-const PIECE_ART: Record<keyof PieceLimits, ArtId> = { outposts: 'outpost', strongholds: 'stronghold', roads: 'road', ships: 'ship' };
-const pieceName = (k: keyof PieceLimits) => ({ outposts: t('Settlements'), strongholds: t('Cities'), roads: t('Roads'), ships: t('Ships') })[k];
+const PIECE_ART: Record<keyof PieceLimits, ArtId> = { outposts: 'outpost', strongholds: 'stronghold', roads: 'road', ships: 'ship', guards1: 'guard', guards2: 'guard', guards3: 'guard' };
+const pieceName = (k: keyof PieceLimits) =>
+  ({ outposts: t('Settlements'), strongholds: t('Cities'), roads: t('Roads'), ships: t('Ships'), guards1: t('Guards ★'), guards2: t('Guards ★★'), guards3: t('Guards ★★★') })[k];
+/** A piece's mark in the rules summary: guards carry their rank's stars. */
+const pieceMark = (k: keyof PieceLimits) => (isGuardKind(k) ? `${art('guard')}<small class="rank-stars">${'★'.repeat(GUARD_KINDS.indexOf(k) + 1)}</small>` : art(PIECE_ART[k]));
 
 /** Whether the map has sea lanes, where ships sail. */
 const hasSea = (o: RoomOptions) =>
@@ -96,10 +101,13 @@ const hasSea = (o: RoomOptions) =>
 /** The most points a player's buildings bring: every city at once, and every settlement besides. */
 const buildingVp = (p: PieceLimits) => 2 * p.strongholds + p.outposts;
 
-/** How many settlements, cities, roads and ships each player builds with (ships only where the map has sea lanes). */
+/** The pieces a room plays with: ships only where the map has sea lanes, guards only with Guards & Raiders. */
+const roomPieces = (o: RoomOptions) => PIECE_KINDS.filter((k) => (k !== 'ships' || hasSea(o)) && (!isGuardKind(k) || o.raiders));
+
+/** How many settlements, cities, roads, ships and guards of each rank each player builds with. */
 function piecesHtml(o: RoomOptions): string {
   const p = o.pieces;
-  const kinds = PIECE_KINDS.filter((k) => k !== 'ships' || hasSea(o));
+  const kinds = roomPieces(o);
   const items = kinds
     .map((k) => `<div class="deck-item"><span>${art(PIECE_ART[k])} ${pieceName(k)}</span>${stepper('pieces', p[k], PIECE_RANGE[k].min, PIECE_RANGE[k].max, pieceName(k), k)}</div>`)
     .join('');
@@ -135,9 +143,9 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.bankCards ? t('Bank: {n} of each', { n: o.bankCards }) : '',
       o.hideBank ? t('Bank counts hidden') : '',
       o.devDeck && !o.raiders ? t('{n} development cards', { n: deckTotal(o.devDeck) }) : '',
-      PIECE_KINDS.some((k) => o.pieces[k] !== DEFAULT_PIECES[k])
-        ? PIECE_KINDS.filter((k) => k !== 'ships' || hasSea(o))
-            .map((k) => `${art(PIECE_ART[k])} ${o.pieces[k]}`)
+      roomPieces(o).some((k) => o.pieces[k] !== DEFAULT_PIECES[k])
+        ? roomPieces(o)
+            .map((k) => `${pieceMark(k)} ${o.pieces[k]}`)
             .join(' ')
         : '',
       v.timer && o.turnTimer ? `${art('timer')} ${t('{time} per turn', { time: timerLabel(o.turnTimer) })}` : '',
@@ -220,7 +228,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       <div class="field"><span>${t('Dice')}</span>${seg('dice', [
         ['random', t('Random'), t('Every roll is independent')],
         ['balanced', t('Balanced'), t('Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds')],
-        ['physics', t('3D rolling'), t('Real dice in a cup: hold Roll and move to shake, let go to throw. How they bounce and land decides the roll')],
+        ['physics', t('3D rolling'), t('Real dice on the board: grab them, shake them and throw them with the mouse or a finger. How they bounce and land decides the roll')],
       ], o.dice)}</div>
       ${timer}
       ${amountsHtml(o, v.players)}

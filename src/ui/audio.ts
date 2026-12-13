@@ -143,6 +143,16 @@ class SoundEngine {
 
   // ---------------------------------------------------------------- sfx
 
+  /** A die knocking on the board or on the other die: `hard` from a tap (0) to a crack (1). */
+  knock(hard: number): void {
+    if (!this.ctx || levels().sfx <= 0) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const t = this.ctx.currentTime + 0.005;
+    const g = Math.max(0.15, Math.min(1, hard));
+    this.burst(t, 0.04, { freq: 1600 + Math.random() * 1800, q: 3, gain: 0.3 * g });
+    this.tone(180 + Math.random() * 140, t, 0.06, { type: 'triangle', gain: 0.16 * g });
+  }
+
   play(name: Sfx): void {
     if (!this.ctx || levels().sfx <= 0) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();

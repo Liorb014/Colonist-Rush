@@ -1,8 +1,8 @@
 # Colonist Rush
 
-A hex-island settlement and trading game for the browser. Every match grows a new map, and 2–6 players (friends or AI captains) race to a victory-point target by building settlements and cities, sailing ships to new islands, trading, and steering the Storm onto their rivals.
+A hex-island settlement and trading game for the browser. Every match grows a new map, and 2–6 players (friends or AI captains) race to a victory-point target by building settlements and cities, sailing ships to new islands, trading, and steering the Sea Robber onto their rivals.
 
-The board is drawn in 3D (tilted tiles with cliffs, standing pieces, a stone Storm statue and a pirate ship) and you can zoom and drag it around. There are sound effects, music and a turn alert, and the whole game is in English and Hebrew.
+The board is drawn in 3D (tilted tiles with cliffs, standing pieces, the hooded Sea Robber and a pirate ship) and you can zoom and drag it around. There are sound effects, music and a turn alert, and the whole game is in English and Hebrew.
 
 ## Play
 
@@ -29,7 +29,7 @@ The welcome page has two choices, **Create a room** or **Join a room**, plus you
 2. Friends open the link, or type the code and click **Join**.
 3. In the lobby everyone can change their name and pick a color (from the palette or any custom color; colors too close to another player's are taken). The host can fill empty seats with bots (up to 6 players) and, with the pencil on a bot, rename it and pick its color; pick a map from the previews, set the game options below, then **Start game**.
 
-**Bots** come in three levels, set per bot in the lobby (the host can change a bot's level until the game starts) or for all of them when playing offline. **Easy** bots play loosely: they settle and send the Storm partly at random, take fewer steps a turn, trade generously and sometimes sit on their hall cards. **Normal** bots play a steady game. **Hard** bots send the Storm at the leader, pour spare goods into their halls, trade carefully and stop trading with anyone close to winning sooner.
+**Bots** come in three levels, set per bot in the lobby (the host can change a bot's level until the game starts) or for all of them when playing offline. **Easy** bots play loosely: they settle and send the Sea Robber partly at random, take fewer steps a turn, trade generously and sometimes sit on their hall cards. **Normal** bots play a steady game. **Hard** bots send the Sea Robber at the leader, pour spare goods into their halls, trade carefully and stop trading with anyone close to winning sooner.
 
 If the game server can't be reached, the page offers **Play offline against bots** instead.
 
@@ -70,13 +70,13 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards (a card can be played the moment you buy it) and trade with the bank, their harbors or each other at any time, without waiting for their turn. Two Resources and Monopoly can be played even on other players' turns. The first to reach the target wins on the spot. |
 | 🛡️ Guards & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards (in place of development cards) and crowns; guards defend against a raider fleet, and walls let you hold more cards. Switching it on moves a 10 VP goal to 13. See the rules below. |
 | Victory points | 8 to 25. Longer games get a bigger bank and a bigger development deck; the pieces stay as set below. |
-| Pieces per player | 5 settlements, 4 cities, 15 roads and 15 ships unless the host sets other numbers (settlements 2–15, cities 1–12, roads 2–40, ships 0–40; ships only on maps with sea). The form shows the most points buildings can bring (2 per city plus 1 per settlement) and suggests more pieces when the target is well past that. |
+| Pieces per player | 5 settlements, 4 cities, 15 roads and 15 ships, and with Guards & Raiders 2 guards of each rank, unless the host sets other numbers (settlements 2–15, cities 1–12, roads 2–40, ships 0–40, guards 1–6 of rank 1 and 0–6 of ranks 2 and 3; ships only on maps with sea). The form shows the most points buildings can bring (2 per city plus 1 per settlement) and suggests more pieces when the target is well past that. |
 | Discard limit | 7 to 20: when a 7 is rolled, you lose half your hand only if you hold more cards than this. |
 | Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
 | Hide bank counts | Off by default. Nobody sees how many cards the bank holds, or how many development cards are left, until the game ends. The bank still runs out as usual. |
 | Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). Not offered with Guards & Raiders, which has no development cards. |
-| Dice | **Random**; **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds; or **3D rolling**: real dice shaken in a cup and thrown on the board, under physics. Hold Roll and move to shake the cup, let go to throw: how you shake it, how the dice knock against the cup, each other and the board's edges, and the face that ends up on top decide the roll. The server runs the throw, so nobody can fake one, and every player watches it play back (a tap skips it). A quick click, Space, a bot or the turn timer shakes the cup at random. |
-| Nice Robber | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
+| Dice | **Random**; **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds; or **3D rolling**: real dice thrown on the board, under physics. At the start of each turn the dice wait on the board; the player whose turn it is grabs them with the mouse or a finger, shakes them and lets go to throw: how they move the hand, how the dice knock against each other and the board's edges, and the face that ends up on top decide the roll. The server runs the throw, so nobody can fake one, and every player watches it play back, with the knocks and the total over the dice (a tap skips it); then the dice go until the next turn. Roll, Space, a bot or the turn timer throws them at random. |
+| Nice Robber | The Sea Robber can't be sent next to players with 2 VP or less, and they can't be robbed. |
 | Lucky doubles | Doubles make every producing tile pay out twice. |
 | 2 & 12 together | The 2 and the 12 share one tile, which pays out on either roll; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11. |
 | Time per turn | Off, or any number of seconds from 10 to 600 (type it, or pick a preset), in games against bots and online. When time runs out the game makes the plainest moves for you and ends your turn. Discards get their own shorter clock. Bots are never timed. |
@@ -102,7 +102,7 @@ Maps are kept in your browser; as host, your map goes to everyone in the room. T
 - **Setup:** everyone places a settlement and a road, then again in reverse order. Your second settlement pays out immediately.
 - **Rolling:** every tile showing the dice total pays its resource to each settlement (1) and city (2) touching it.
 - **Lucky doubles:** doubles make every producing tile pay out twice (can be turned off).
-- **A 7 brings the Storm:** anyone over the discard limit (7 by default) discards half; the roller moves the Storm to a land tile (it stops producing) and robs a neighbor.
+- **A 7 brings the Sea Robber:** anyone over the discard limit (7 by default) discards half; the roller moves the Sea Robber to a land tile (it stops producing) and robs a neighbor.
 - **🪙 Gold Vein:** pays out like any other tile, but you choose which resource each card is. Gold never gets a 6 or an 8.
 - **Building:** settlements need a free corner on your road or ship, two steps from any building. Each player builds with a limited set of pieces (5 settlements, 4 cities, 15 roads and 15 ships unless the host sets other numbers); a settlement that becomes a city goes back to your supply.
 - **Trading:** 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer deals to other players.
@@ -112,7 +112,7 @@ On every map except Heartland:
 
 - **Ships** sail on open water from your coastal buildings or your other ships. Roads and ships count together for Longest Road, but a chain switches between them only at your own building.
 - **Landfall:** your first settlement on each island you didn't start on is worth +1 VP.
-- **🌀 The Maelstrom:** on a 7 the roller may stir up the Maelstrom on a sea tile instead of moving the Storm. No ship can sail its waters, and the roller robs a player with a ship beside it.
+- **🌀 The Maelstrom:** on a 7 the roller may stir up the Maelstrom on a sea tile instead of moving the Sea Robber. No ship can sail its waters, and the roller robs a player with a ship beside it.
 - **Gold:** the outer islands of Outer Isles and the small islands of Shattered Isles hold Gold Veins.
 - **Cloud** (Cloudbank and custom maps): build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick). Some clouds hide gold. What's under the cloud stays on the server until then, so nobody can peek.
 
@@ -133,15 +133,15 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 - **Strength and defense:** the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie nobody gets the point: each top defender picks 1 resource of their choice instead.
 - **Defeat:** the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.
-- **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again. On the board a ready guard stands in full color, spear raised with a gold pennant, on a gold ring; one that is not ready is greyed out with silver rank dots.
-- **Chase:** on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.
+- **Guards:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. Each player may have only so many guards of each rank at a time: 2 of rank 1, 2 of rank 2 and 2 of rank 3 unless the host sets other numbers under Pieces per player. A full rank stops recruiting (rank 1) or promoting into it; a Turncoat's guard joins at the highest rank you have room for, or not at all. After an attack every guard must be readied again. On the board a ready guard stands in full color, spear raised with a gold pennant, on a gold ring; one that is not ready is greyed out with silver rank dots.
+- **Chase:** on your turn a ready guard next to the Sea Robber can drive it to another tile, robbing as usual.
 - **Walls:** each wall around one of your cities raises your own discard limit by 2 (up to 3 walls, so at most +6); other players' limits don't change. Walls don't hold off the raiders.
 
 | Build | Cost | Gives |
 | --- | --- | --- |
 | Guard | 🐑 ⛏️ | A rank 1 guard on a corner your road reaches |
 | Promote | 🐑 ⛏️ | Raises a guard one rank |
-| Ready | 🌾 | A ready guard defends and can chase the Storm |
+| Ready | 🌾 | A ready guard defends and can chase the Sea Robber |
 | Wall | 🧱🧱 | +2 to your discard limit |
 
 #### Goods and halls
@@ -167,7 +167,7 @@ You hold at most 4 hall cards; with 4 in hand you draw nothing. Victory point ca
 | Hall | Cards (how many) |
 | --- | --- |
 | ⚖️ Harbor Hall | 🛒 Peddler (6): put the peddler on a land tile beside your buildings; you trade its resource 2:1 while it stays, and it is worth 1 VP while you hold it (the next Peddler played takes it over). 🧾 Levy (4): name a resource; every opponent gives you 2 of it. 📦 Busy Wharf (2): every opponent holding goods gives you 1 good for 1 of your resources. 🤝 Broker (2): take 2 cards at random from an opponent with more points than you. ⛵ Convoy (2): name a resource or a good; the bank takes it 2:1 for the rest of your turn. 🏺 Bazaar (2): name a good; every opponent gives you 1. 🐫 Caravan (1): take 1 of each good. 💰 Tribute (1): every opponent holding more cards than you gives you 1 at random. 🏷️ Harbor Dues (1): pick 1 resource per harbor you have settled (1 to 3). 🏅 Golden Charter (1): 1 VP. |
-| 🗼 Watch Hall | 🌪️ Stormcaller (2): move the Storm, then take 1 card at random from everyone beside it. 🎭 Turncoat (2): an opponent's guard leaves them and one of the same rank joins you for free. 🕊️ Envoy (2): remove a road with an open end; your own you build again for free. 🗡️ Ambush (2): drive off an opponent's guard on a corner your roads or ships touch. 🔥 Unrest (2): every opponent with at least as many points as you discards half of their cards. 🕵️ Informer (3): take a hall card at random from an opponent. 📯 Rally (2): ready all your guards for free. 🍷 Feast (2): every opponent with more points than you gives you 2 cards. 🪖 Muster (1): recruit a guard for free. 🎖️ Drill (1): promote a guard for free. 🏮 Signal Fire (1): the raider fleet falls back 2 steps. 🚩 Hero's Banner (1): 1 VP. |
+| 🗼 Watch Hall | 🏴‍☠️ Plunder (2): move the Sea Robber, then take 1 card at random from everyone beside it. 🎭 Turncoat (2): an opponent's guard leaves them and one of the same rank joins you for free. 🕊️ Envoy (2): remove a road with an open end; your own you build again for free. 🗡️ Ambush (2): drive off an opponent's guard on a corner your roads or ships touch. 🔥 Unrest (2): every opponent with at least as many points as you discards half of their cards. 🕵️ Informer (3): take a hall card at random from an opponent. 📯 Rally (2): ready all your guards for free. 🍷 Feast (2): every opponent with more points than you gives you 2 cards. 🪖 Muster (1): recruit a guard for free. 🎖️ Drill (1): promote a guard for free. 🏮 Signal Fire (1): the raider fleet falls back 2 steps. 🚩 Hero's Banner (1): 1 VP. |
 | 📚 Lore Hall | 🔮 Omen (2): before you roll, choose what the two dice show. 🏗️ Scaffold (2): raise a hall a level for 1 good less. 🔧 Tinkerer (2): swap the numbers of 2 tiles (not a 2, 12, 6 or 8). 💧 Canals (2): 2 wheat for each wheat field beside your buildings. 🪨 Deep Shafts (2): 2 iron for each iron ridge beside your buildings. 📘 Blueprints (2): turn a settlement into a city for 2 iron and 1 wheat. 🔨 Forge (2): promote 2 guards for free. 📐 Surveyors (2): build 2 roads (or ships, on sea maps) for free. ⚒️ Masonry (1): a free wall around one of your cities. ⚗️ Assay (1): pick 1 resource per city you own. 🌻 Harvest (1): every tile around one of your cities pays you 1 of its resource. 🔭 Observatory (1): 1 VP. |
 
 Cards played on the board (Peddler, Turncoat, Envoy, Ambush, Blueprints, Tinkerer and the like) light up the spots they can go; cards that need a choice (a player, a resource, a good, a hall or the dice) open a window for it. A card that does nothing at the moment (Muster with no free corner, say) can still be played to make room in your hand: the game asks first.
@@ -182,7 +182,7 @@ src/
     board.ts   board builder: tiles, number tokens, harbors, corners and edges
     maps.ts    the five built-in maps in three sizes, and custom maps
     clock.ts   turn timer, shared by local and online games
-    game.ts    game state and every rule (setup, rolls, Storm, building, ships, cloud, cards, trades, bonuses, Guards & Raiders, stats, win)
+    game.ts    game state and every rule (setup, rolls, Sea Robber, building, ships, cloud, cards, trades, bonuses, Guards & Raiders, stats, win)
     log-text.ts  game log lines in English
     ai.ts      bot players
     rng.ts     seeded random numbers, so any game can be replayed from its seed
@@ -191,7 +191,7 @@ src/
     protocol.ts    messages between browser and server
     client.ts      WebSocket client that reconnects on its own
   ui/
-    board-view.ts  3D SVG board: tiles, tokens, harbors, pieces, Storm statue, Maelstrom
+    board-view.ts  3D SVG board: tiles, tokens, harbors, pieces, Sea Robber, Maelstrom
     camera.ts      zoom and pan for the board
     map-preview.ts small map pictures for the lobby and the map picker
     game-view.ts   HUD, dock, modals, chat, trade window, end-of-game tables

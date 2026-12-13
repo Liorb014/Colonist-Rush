@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { botStep, forceMove } from '../src/game/ai';
 import { Game, bankSize, resCount } from '../src/game/game';
 import { MAP_INFO, effectiveSize } from '../src/game/maps';
-import { MAP_IDS, MAP_SIZES, RESOURCES, cleanRules, type GameOptions, type MapId, type PlayerSetup } from '../src/game/types';
+import { DEFAULT_PIECES, MAP_IDS, MAP_SIZES, RESOURCES, cleanRules, type GameOptions, type MapId, type PlayerSetup } from '../src/game/types';
 import { cleanRoomOptions } from '../src/net/protocol';
 
 const bots = (n: number): PlayerSetup[] =>
@@ -39,7 +39,7 @@ describe('rules', () => {
       raiders: false,
       bankCards: 0,
       hideBank: false,
-      pieces: { outposts: 5, strongholds: 4, roads: 15, ships: 15 },
+      pieces: DEFAULT_PIECES,
       devDeck: null,
       customMap: null,
     });
@@ -75,11 +75,11 @@ describe('rules', () => {
   });
 
   it('lets the host set the pieces, within limits', () => {
-    const game = new Game({ players: bots(3), pieces: { outposts: 7, strongholds: 6, roads: 20, ships: 9 }, map: 'outer-isles', seed: 3 });
+    const game = new Game({ players: bots(3), pieces: { ...DEFAULT_PIECES, outposts: 7, strongholds: 6, roads: 20, ships: 9 }, map: 'outer-isles', seed: 3 });
     expect(game.players[2]).toMatchObject({ outpostsLeft: 7, strongholdsLeft: 6, roadsLeft: 20, shipsLeft: 9 });
-    expect(cleanRules({ pieces: { outposts: 1, strongholds: 0, roads: 41, ships: -1 } }).pieces).toEqual({ outposts: 5, strongholds: 4, roads: 15, ships: 15 });
-    expect(cleanRules({ pieces: { roads: 30 } }).pieces).toEqual({ outposts: 5, strongholds: 4, roads: 30, ships: 15 });
-    expect(cleanRules({}, { ...cleanRules({}), pieces: { outposts: 9, strongholds: 2, roads: 12, ships: 3 } }).pieces.outposts).toBe(9);
+    expect(cleanRules({ pieces: { outposts: 1, strongholds: 0, roads: 41, ships: -1 } }).pieces).toEqual(DEFAULT_PIECES);
+    expect(cleanRules({ pieces: { roads: 30 } }).pieces).toEqual({ ...DEFAULT_PIECES, roads: 30 });
+    expect(cleanRules({}, { ...cleanRules({}), pieces: { ...DEFAULT_PIECES, outposts: 9, strongholds: 2, roads: 12, ships: 3 } }).pieces.outposts).toBe(9);
   });
 
   it('sizes the bank by the players and the target', () => {
@@ -350,7 +350,7 @@ describe('full games on every map', () => {
       dice: n % 2 ? 'balanced' : 'random',
       gentleStorm: n % 2 === 0,
       // 5 settlements and 4 cities make at most 13 points: longer games need more pieces.
-      ...(8 + n > 12 ? { pieces: { outposts: 7, strongholds: 6, roads: 23, ships: 23 } } : {}),
+      ...(8 + n > 12 ? { pieces: { ...DEFAULT_PIECES, outposts: 7, strongholds: 6, roads: 23, ships: 23 } } : {}),
     };
     const game = new Game(opts);
     const total = totalResources(game);

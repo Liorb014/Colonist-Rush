@@ -75,11 +75,13 @@ describe('3D rolling', () => {
     }
   });
 
-  it('only takes a real shake, kept within reach', () => {
+  it('takes any hand path, kept within reach', () => {
     expect(cleanShake(undefined)).toBeNull();
     expect(cleanShake('shake')).toBeNull();
-    expect(cleanShake([1, 2, 3, 4])).toBeNull();
-    expect(cleanShake(new Array(40).fill(3))).toBeNull();
+    expect(cleanShake([1, 2])).toBeNull();
+    // Picked up and let go without moving: the dice just drop.
+    expect(cleanShake([1, 2, 3, 4])).toEqual([1, 2, 3, 4]);
+    expect(cleanShake(new Array(40).fill(3))).toHaveLength(40);
     expect(cleanShake([...shake.slice(0, 10), 'x', 1])).toBeNull();
     expect(cleanShake([...shake.slice(0, 10), Infinity, 1])).toBeNull();
     expect(cleanShake(new Array(5000).fill(1))).toBeNull();
@@ -88,6 +90,21 @@ describe('3D rolling', () => {
     expect(s).toHaveLength(MAX_SHAKE * 2);
     expect(Math.max(...s)).toBe(CUP_RANGE_X * SHAKE_UNIT);
     expect(s.every(Number.isInteger)).toBe(true);
+    expect(cleanShake(wild.map((v) => -v))!.every(Number.isInteger)).toBe(true);
+  });
+
+  it('records the knocks after the throw, for their sound', () => {
+    const r = throwDice(makeRng(12), shake);
+    expect(r.hits.length).toBeGreaterThan(0);
+    expect(r.hits.length % 2).toBe(0);
+    const frames = r.frames.length / 14;
+    for (let i = 0; i < r.hits.length; i += 2) {
+      expect(r.hits[i]).toBeGreaterThanOrEqual(0);
+      expect(r.hits[i]).toBeLessThan(frames);
+      if (i) expect(r.hits[i]).toBeGreaterThan(r.hits[i - 2]);
+      expect(r.hits[i + 1]).toBeGreaterThanOrEqual(2);
+      expect(r.hits[i + 1]).toBeLessThanOrEqual(40);
+    }
   });
 
   it('moves the cup no faster than a hand', () => {

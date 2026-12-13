@@ -1,29 +1,33 @@
 import {
   CanvasTexture,
-  CylinderGeometry,
   DirectionalLight,
-  Group,
   HemisphereLight,
   Mesh,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
+  Raycaster,
   Scene,
   ShadowMaterial,
   SRGBColorSpace,
-  TorusGeometry,
+  Vector2,
+  Vector3,
   WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CUP_RANGE_X, CUP_RANGE_Z, CUP_Y, FACE_ORDER, MAX_SHAKE, SHAKE_UNIT, THROW_FPS, TRAY_D, TRAY_W, cleanShake, cupTrack } from '../game/dice3d';
+import { CUP_RANGE_X, CUP_RANGE_Z, CUP_Y, FACE_ORDER, MAX_SHAKE, PICKUP_MS, SHAKE_UNIT, THROW_FPS, TRAY_D, TRAY_W, cleanShake, cupTrack } from '../game/dice3d';
 import type { DiceThrow } from '../game/types';
+import { sound } from './audio';
 
 /**
- * 3D rolling on the board: the cup in the player's hand while they shake it,
- * and the recorded throw (see game/dice3d.ts) played back for everyone. The
- * dice only show here what the rules engine worked out; nothing is decided here.
+ * 3D rolling on the board. At the start of a turn the dice wait on the board;
+ * the player whose turn it is picks them up (press on them), shakes them in
+ * the hand (move) and throws them (let go): the hand's path goes to the rules
+ * engine, which throws the dice under physics and records the throw (see
+ * game/dice3d.ts). Every board plays that recording back; nothing is decided
+ * here. Once the dice have shown the roll they go away until the next turn.
  */
 
 const PIPS: Record<number, Array<[number, number]>> = {
@@ -62,59 +66,79 @@ function faceTexture(n: number, red: boolean): CanvasTexture {
   return tex;
 }
 
-const dieMaterials = (red: boolean) => FACE_ORDER.map((n) => new MeshStandardMaterial({ map: faceTexture(n, red), roughness: 0.35, metalness: 0 }));
+/** Glossy dice, with a golden glow for the moment they show the roll. */
+const dieMaterials = (red: boolean) =>
+  FACE_ORDER.map((n) => new MeshPhysicalMaterial({ map: faceTexture(n, red), roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.15, emissive: 0xffd36b, emissiveIntensity: 0 }));
 
 const clampInt = (v: number, max: number) => Math.max(-max, Math.min(max, Math.round(v)));
+const ease = (k: number) => 1 - (1 - k) * (1 - k);
 
-/** The cup takes this long to come up off the dice, and the dice stay this long once they rest. */
-const LIFT_MS = 450;
-const REST_MS = 1800;
+/** The camera leans this far (radians) from straight down, so the dice show their sides. */
+const TILT = 0.3;
+/** The dice drop onto the board this long when a turn starts. */
+const DROP_MS = 380;
+/** The dice blend this long from the hand into the recorded throw. */
+const BLEND_MS = 120;
+/** Once they rest the dice show the roll this long, then fade out this long. */
+const REST_MS = 1900;
 const FADE_MS = 500;
-/** A cup held after the shake that no throw comes for goes away after this. */
-const HOLD_MS = 6000;
+/** Dice let go with no throw coming back go back to the board after this. */
+const THROWN_MS = 5000;
 
-type Phase = 'idle' | 'shake' | 'hold' | 'replay' | 'throw' | 'rest';
+type State = 'idle' | 'waiting' | 'held' | 'thrown' | 'replay' | 'throw' | 'rest';
 
 export interface PlayOptions {
-  /** The player shook this cup here themselves, so it is already in place. */
+  /** The player threw these dice here themselves, so they are already in the air. */
   live: boolean;
   /** The second die is red (Guards & Raiders). */
   red: boolean;
-  /** The dice leave the cup. */
-  onRelease: () => void;
+  /** What the dice add up to, for the badge once they rest. */
+  sum: number;
   /** The dice have come to rest (or the player skipped ahead). */
   onSettled: () => void;
 }
 
 export class DiceStage {
+  /** The player let go of the dice: the hand's path, to send with the roll. */
+  onThrow: (shake: number[] | null) => void = () => {};
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(30, 1, 1, 200);
+  private readonly camera = new PerspectiveCamera(32, 1, 1, 400);
+  private readonly ray = new Raycaster();
   private readonly dice: Mesh[] = [];
   private readonly white = dieMaterials(false);
   private readonly red = dieMaterials(true);
-  private readonly cup = new Group();
-  private readonly cupMats: MeshStandardMaterial[];
+  private readonly badge: HTMLDivElement;
   private readonly sizeWatch: ResizeObserver;
   private portrait = false;
-  private dist = 30;
-  private phase: Phase = 'idle';
-  private phaseStart = 0;
-  // The shake: where the pointer went down and is now, and the cup's samples so far.
-  private press = { x: 0, y: 0 };
+  private state: State = 'idle';
+  private stateStart = 0;
+  private lastTick = 0;
+  // What the board wants: dice waiting for this turn's roll, mine to throw, the second one red.
+  private wantWaiting = false;
+  private mine = false;
+  private redDie = false;
+  // The hand.
+  private pointerId = -1;
   private pointer = { x: 0, y: 0 };
   private samples: number[] = [];
   private sampleTimer: number | null = null;
-  private holdTimer: number | null = null;
-  private tilt = { x: 0, z: 0 };
+  private thrownTimer: number | null = null;
+  private clickTimer: number | null = null;
+  private swallowClick = false;
+  private lastRattle = 0;
+  private readonly spin = [new Vector3(1, 0.3, 0.2).normalize(), new Vector3(-0.2, 0.5, 1).normalize()];
+  // Where the dice were when they were picked up or thrown, to move on smoothly from there.
+  private from: Array<{ p: Vector3; q: Quaternion }> = [];
   // The throw being played.
   private th: DiceThrow | null = null;
   private opts: PlayOptions | null = null;
-  private toss = { x: 1, z: 0 };
+  private hitAt = 0;
   private settled = false;
   private readonly qa = new Quaternion();
   private readonly qb = new Quaternion();
+  private readonly dq = new Quaternion();
 
   constructor(private readonly host: HTMLElement) {
     this.renderer = new WebGLRenderer({ alpha: true, antialias: true });
@@ -123,22 +147,28 @@ export class DiceStage {
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'dice-stage';
-    host.insertBefore(this.canvas, host.querySelector('.cam-controls'));
-    this.canvas.addEventListener('pointerdown', this.onSkip);
+    const before = host.querySelector('.cam-controls');
+    host.insertBefore(this.canvas, before);
+    this.badge = document.createElement('div');
+    this.badge.className = 'dice-result';
+    host.insertBefore(this.badge, before);
+    host.addEventListener('pointerdown', this.onDown, { capture: true });
+    host.addEventListener('pointermove', this.onHover);
+    host.addEventListener('click', this.onClick, { capture: true });
 
-    this.scene.add(new HemisphereLight(0xffffff, 0xb9a27a, 1.5));
-    const sun = new DirectionalLight(0xffffff, 2.2);
-    sun.position.set(-8, 26, -10);
+    this.scene.add(new HemisphereLight(0xffffff, 0x8a7a5a, 1.2));
+    const sun = new DirectionalLight(0xffffff, 2.8);
+    sun.position.set(-7, 22, -9);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 70 });
+    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 60 });
     this.scene.add(sun);
-    const ground = new Mesh(new PlaneGeometry(TRAY_W + 6, TRAY_D + 6), new ShadowMaterial({ opacity: 0.32 }));
+    const ground = new Mesh(new PlaneGeometry(TRAY_W + 8, TRAY_D + 8), new ShadowMaterial({ opacity: 0.36 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    const box = new RoundedBoxGeometry(1, 1, 1, 4, 0.12);
+    const box = new RoundedBoxGeometry(1, 1, 1, 4, 0.13);
     for (let i = 0; i < 2; i++) {
       const die = new Mesh(box, this.white);
       die.castShadow = true;
@@ -147,111 +177,195 @@ export class DiceStage {
       this.scene.add(die);
     }
 
-    // A leather dice cup with a brass rim, closed by the hand on top.
-    this.cupMats = [
-      new MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.75, transparent: true }),
-      new MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.85, transparent: true }),
-      new MeshStandardMaterial({ color: 0xd8b26a, roughness: 0.35, metalness: 0.5, transparent: true }),
-    ];
-    // Drawn a little smaller and lower than the cup the dice are shaken in (they are out of sight inside), so it doesn't hide half the board.
-    const body = new Mesh(new CylinderGeometry(1.55, 1.4, 3, 40), [this.cupMats[0], this.cupMats[1], this.cupMats[1]]);
-    body.position.y = -0.5;
-    body.castShadow = true;
-    const rim = new Mesh(new TorusGeometry(1.55, 0.11, 10, 40), this.cupMats[2]);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 1;
-    const lid = new Mesh(new TorusGeometry(1.05, 0.06, 8, 40), this.cupMats[2]);
-    lid.rotation.x = Math.PI / 2;
-    lid.position.y = 1.02;
-    this.cup.add(body, rim, lid);
-    this.cup.visible = false;
-    this.scene.add(this.cup);
-
     this.sizeWatch = new ResizeObserver(() => this.fit());
     this.sizeWatch.observe(host);
     this.fit();
   }
 
   destroy(): void {
-    this.stopSampling();
-    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.endGrab();
+    for (const t of [this.thrownTimer, this.clickTimer]) if (t !== null) clearTimeout(t);
     this.renderer.setAnimationLoop(null);
     this.sizeWatch.disconnect();
-    this.canvas.removeEventListener('pointerdown', this.onSkip);
+    this.host.removeEventListener('pointerdown', this.onDown, { capture: true });
+    this.host.removeEventListener('pointermove', this.onHover);
+    this.host.removeEventListener('click', this.onClick, { capture: true });
+    this.host.style.cursor = '';
     this.canvas.remove();
+    this.badge.remove();
     this.renderer.dispose();
   }
 
   /** True while a throw is being played (the board waits for it). */
   get busy(): boolean {
-    return this.phase === 'replay' || this.phase === 'throw';
+    return this.state === 'replay' || this.state === 'throw';
   }
 
-  // ---------------------------------------------------------------- the shake
+  /** The dice wait on the board for this turn's roll (`mine`: for me to throw), or not. */
+  setWaiting(on: boolean, mine: boolean, red: boolean): void {
+    const was = this.wantWaiting;
+    this.wantWaiting = on;
+    this.mine = mine;
+    this.redDie = red;
+    if (on && this.state === 'idle') this.enterWaiting();
+    else if (!on && this.state === 'waiting') this.toIdle();
+    if (!mine && this.state === 'waiting') this.host.style.cursor = '';
+    if (on && !was && this.state === 'rest') {
+      // The next turn has begun: the last roll makes way (after showing for at least a moment).
+      const t = performance.now() - this.stateStart;
+      if (t < REST_MS) this.stateStart = performance.now() - REST_MS + Math.max(0, 700 - t);
+    }
+  }
 
-  /** The player takes the cup: until `endShake` it follows the pointer, from the middle of the board. */
-  beginShake(x: number, y: number): void {
-    this.reset();
-    this.press = { x, y };
-    this.pointer = { x, y };
+  /** The roll the dice were thrown for did not happen: they go back on the board. */
+  cancelThrow(): void {
+    if (this.state === 'thrown' || this.state === 'held') {
+      this.endGrab();
+      this.putBack();
+    }
+  }
+
+  // ---------------------------------------------------------------- the hand
+
+  private onDown = (ev: PointerEvent): void => {
+    // A tap on the board while the dice roll skips to where they stop.
+    if (this.busy && ev.target === this.canvas) {
+      this.swallow(ev);
+      this.skip();
+      return;
+    }
+    if (this.state !== 'waiting' || !this.mine || ev.button !== 0 || this.pointerId !== -1) return;
+    if (!this.onDice(ev.clientX, ev.clientY)) return;
+    this.swallow(ev);
+    this.pointerId = ev.pointerId;
+    this.pointer = { x: ev.clientX, y: ev.clientY };
     this.samples = [];
     this.sample();
     this.sampleTimer = window.setInterval(() => this.sample(), 1000 / THROW_FPS);
-    this.cupOpacity(1);
-    this.cup.visible = true;
-    this.setPhase('shake');
-  }
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onCancel);
+    this.keepFrom();
+    this.setState('held');
+    sound.play('dice');
+  };
 
-  moveShake(x: number, y: number): void {
-    this.pointer = { x, y };
-  }
+  private onMove = (ev: PointerEvent): void => {
+    if (ev.pointerId === this.pointerId) this.pointer = { x: ev.clientX, y: ev.clientY };
+  };
 
-  /** The player lets go: the shake to send, or null when it was no real shake (the game then shakes for them). */
-  endShake(): number[] | null {
-    if (this.phase !== 'shake') return null;
-    this.stopSampling();
+  private onUp = (ev: PointerEvent): void => {
+    if (ev.pointerId !== this.pointerId) return;
+    this.pointer = { x: ev.clientX, y: ev.clientY };
     this.sample();
+    this.endGrab();
     const shake = cleanShake(this.samples);
-    if (!shake) {
-      this.reset();
-      return null;
+    this.setState('thrown');
+    this.thrownTimer = window.setTimeout(() => {
+      this.thrownTimer = null;
+      if (this.state === 'thrown') this.putBack();
+    }, THROWN_MS);
+    this.onThrow(shake);
+  };
+
+  private onCancel = (ev: PointerEvent): void => {
+    if (ev.pointerId !== this.pointerId) return;
+    this.endGrab();
+    this.putBack();
+  };
+
+  /** Showing which dice can be picked up. */
+  private onHover = (ev: PointerEvent): void => {
+    if (this.state !== 'waiting' || !this.mine || this.pointerId !== -1) return;
+    this.host.style.cursor = this.onDice(ev.clientX, ev.clientY) ? 'grab' : '';
+  };
+
+  /** The click that ends a grab or a skip is not a click on the board. */
+  private onClick = (ev: MouseEvent): void => {
+    if (!this.swallowClick) return;
+    this.swallowClick = false;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  };
+
+  private swallow(ev: PointerEvent): void {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    this.swallowClick = true;
+    if (this.clickTimer !== null) clearTimeout(this.clickTimer);
+    // If no click comes (the pointer ended somewhere else), the next real one must not be lost.
+    this.clickTimer = window.setTimeout(() => {
+      this.clickTimer = null;
+      if (this.pointerId === -1) this.swallowClick = false;
+    }, 8000);
+  }
+
+  private endGrab(): void {
+    if (this.sampleTimer !== null) clearInterval(this.sampleTimer);
+    this.sampleTimer = null;
+    window.removeEventListener('pointermove', this.onMove);
+    window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onCancel);
+    if (this.pointerId !== -1 && this.clickTimer !== null) {
+      clearTimeout(this.clickTimer);
+      this.clickTimer = window.setTimeout(() => {
+        this.clickTimer = null;
+        this.swallowClick = false;
+      }, 400);
     }
-    this.setPhase('hold');
-    this.holdTimer = window.setTimeout(() => {
-      this.holdTimer = null;
-      if (this.phase === 'hold') this.reset();
-    }, HOLD_MS);
-    return shake;
+    this.pointerId = -1;
+    this.host.style.cursor = '';
   }
 
-  cancelShake(): void {
-    if (this.phase === 'shake' || this.phase === 'hold') this.reset();
+  /** Is this point of the screen on (or right beside) one of the dice? */
+  private onDice(cx: number, cy: number): boolean {
+    const p = this.toTray(cx, cy, 0.5);
+    return !!p && this.dice.some((d) => d.visible && Math.hypot(d.position.x - p.x, d.position.z - p.z) < 1.4);
   }
 
-  /** Where the pointer puts the cup, in whole tenths: moved as far on the board as the pointer moved on the screen. */
-  private target(): [number, number] {
-    const dx = this.pointer.x - this.press.x;
-    const dy = this.pointer.y - this.press.y;
-    const k = (2 * (this.dist - CUP_Y) * Math.tan((this.camera.fov * Math.PI) / 360)) / Math.max(1, this.canvas.clientHeight);
-    // Upright screens show the board turned a quarter: down the screen is along x.
-    const x = this.portrait ? dy * k : dx * k;
-    const z = this.portrait ? -dx * k : dy * k;
-    return [clampInt(x * SHAKE_UNIT, CUP_RANGE_X * SHAKE_UNIT), clampInt(z * SHAKE_UNIT, CUP_RANGE_Z * SHAKE_UNIT)];
+  /** Where the hand is: right under the pointer, in whole tenths, within reach of the board. */
+  private handTarget(): [number, number] {
+    const p = this.toTray(this.pointer.x, this.pointer.y, CUP_Y) ?? { x: 0, z: 0 };
+    return [clampInt(p.x * SHAKE_UNIT, CUP_RANGE_X * SHAKE_UNIT), clampInt(p.z * SHAKE_UNIT, CUP_RANGE_Z * SHAKE_UNIT)];
   }
 
   private sample(): void {
-    this.samples.push(...this.target());
+    this.samples.push(...this.handTarget());
     if (this.samples.length > MAX_SHAKE * 2) this.samples.splice(0, this.samples.length - MAX_SHAKE * 2);
   }
 
-  private stopSampling(): void {
-    if (this.sampleTimer !== null) clearInterval(this.sampleTimer);
-    this.sampleTimer = null;
+  /** The dice in the hand at (x, z), moving at (vx, vz): rattling and turning, faster the harder they are shaken. */
+  private placeHeld(x: number, z: number, vx: number, vz: number, dt: number, now: number, lift = 1): void {
+    const speed = Math.sqrt(vx * vx + vz * vz);
+    const shake = Math.min(1, speed / 12);
+    this.dice.forEach((d, i) => {
+      const side = i ? 1 : -1;
+      const jig = 0.06 + 0.16 * shake;
+      const tx = x + side * 0.62 + Math.sin(now * 0.037 + i * 2.1) * jig;
+      const ty = CUP_Y + Math.sin(now * 0.021 + i * 1.7) * (0.12 + 0.2 * shake);
+      const tz = z + side * 0.22 + Math.cos(now * 0.029 + i * 1.3) * jig;
+      if (lift < 1) {
+        const k = ease(lift);
+        const f = this.from[i];
+        d.position.set(f.p.x + (tx - f.p.x) * k, f.p.y + (ty - f.p.y) * k, f.p.z + (tz - f.p.z) * k);
+      } else d.position.set(tx, ty, tz);
+      const axis = this.spin[i];
+      axis.x += (Math.random() - 0.5) * 0.3;
+      axis.y += (Math.random() - 0.5) * 0.3;
+      axis.z += (Math.random() - 0.5) * 0.3;
+      axis.normalize();
+      this.dq.setFromAxisAngle(axis, (4 + speed * 0.6) * dt);
+      d.quaternion.premultiply(this.dq);
+    });
+    if (speed > 9 && now - this.lastRattle > 650) {
+      this.lastRattle = now;
+      sound.play('dice');
+    }
   }
 
-  /** The cup in the hand, where the game will have it: the same path the throw follows. */
-  private drawHeldCup(): void {
-    const s = this.phase === 'shake' ? [...this.samples, ...this.target()] : this.samples;
+  /** The dice in the hand from its samples: the same path the game throws them from. */
+  private drawHand(dt: number, now: number): void {
+    const s = this.state === 'held' ? [...this.samples, ...this.handTarget()] : this.samples;
     if (s.length < 2) return;
     const track = cupTrack(s);
     const n = track.length / 2;
@@ -259,99 +373,126 @@ export class DiceStage {
     const z = track[2 * n - 1];
     const vx = n > 1 ? (x - track[2 * n - 4]) * 120 : 0;
     const vz = n > 1 ? (z - track[2 * n - 3]) * 120 : 0;
-    this.placeCup(x, z, vx, vz);
-  }
-
-  /** The cup leans into the way it moves. */
-  private placeCup(x: number, z: number, vx: number, vz: number): void {
-    const lean = (v: number) => Math.max(-0.35, Math.min(0.35, v * 0.012));
-    this.tilt.x += (lean(vz) - this.tilt.x) * 0.3;
-    this.tilt.z += (lean(-vx) - this.tilt.z) * 0.3;
-    this.cup.position.set(x, CUP_Y, z);
-    this.cup.rotation.set(this.tilt.x, 0, this.tilt.z);
+    const lift = this.state === 'held' ? Math.min(1, (now - this.stateStart) / 140) : 1;
+    this.placeHeld(x, z, vx, vz, dt, now, lift);
   }
 
   // ---------------------------------------------------------------- the throw
 
-  /** Plays a throw: the end of its shake (unless the player is holding the cup already), then the dice. */
+  /** Plays a throw: the dice picked up and shaken (unless the player has just thrown them), then the throw itself. */
   play(th: DiceThrow, opts: PlayOptions): void {
-    this.stopSampling();
-    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
-    this.holdTimer = null;
+    if (this.thrownTimer !== null) clearTimeout(this.thrownTimer);
+    this.thrownTimer = null;
+    const live = opts.live && this.state === 'thrown';
+    // The clock ran out while the player held the dice: the game threw them.
+    if (this.state === 'held') this.endGrab();
     this.th = th;
     this.opts = opts;
     this.settled = false;
+    this.hitAt = 0;
     this.dice[0].material = this.white;
     this.dice[1].material = opts.red ? this.red : this.white;
+    this.glow(0);
     this.diceOpacity(1);
-    const live = opts.live && this.phase === 'hold';
-    const c = th.cup;
-    const n = c.length / 2;
-    this.toss = n > 1 ? norm(c[2 * n - 2] - c[2 * n - 4], c[2 * n - 1] - c[2 * n - 3]) : { x: 1, z: 0 };
-    if (live || n === 0) {
-      this.startThrow();
-      return;
+    this.badge.className = 'dice-result';
+    if (!this.dice[0].visible) this.placeAtRest();
+    for (const d of this.dice) d.visible = true;
+    this.keepFrom();
+    if (live) this.startThrow();
+    else {
+      this.setState('replay');
+      sound.play('dice');
     }
-    this.tilt = { x: 0, z: 0 };
-    this.cup.visible = true;
-    this.cupOpacity(0);
-    this.setPhase('replay');
   }
 
   private startThrow(): void {
-    this.setPhase('throw');
-    for (const d of this.dice) d.visible = true;
-    this.showFrame(0, 0);
-    this.opts?.onRelease();
+    this.keepFrom();
+    this.setState('throw');
   }
 
   private settle(): void {
     if (this.settled) return;
     this.settled = true;
-    this.cup.visible = false;
-    this.setPhase('rest');
+    this.setState('rest');
+    this.showBadge();
     this.opts?.onSettled();
   }
 
-  /** A tap on the board while the dice roll skips to where they stop. */
-  private onSkip = (ev: PointerEvent): void => {
-    if (!this.busy || !this.th) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (this.phase === 'replay') this.startThrow();
-    this.showFrame(this.th.frames.length / 14 - 1, 0);
+  private skip(): void {
+    if (!this.th) return;
+    if (this.state === 'replay') this.startThrow();
+    this.showFrame(this.th.frames.length / 14 - 1, 0, 1);
     this.settle();
-  };
+  }
 
-  /** Both dice at frame `i`, `a` of the way to the next one. */
-  private showFrame(i: number, a: number): void {
+  /** Both dice at frame `i`, `a` of the way to the next one, `k` of the way there from where they were. */
+  private showFrame(i: number, a: number, k: number): void {
     const f = this.th!.frames;
     const n = f.length / 14;
     const j = Math.min(i + 1, n - 1);
     this.dice.forEach((die, d) => {
       const p = i * 14 + d * 7;
       const q = j * 14 + d * 7;
-      const lerp = (k: number) => (f[p + k] + (f[q + k] - f[p + k]) * a) / 100;
-      die.position.set(lerp(0), lerp(1), lerp(2));
+      const at = (m: number) => (f[p + m] + (f[q + m] - f[p + m]) * a) / 100;
+      die.position.set(at(0), at(1), at(2));
       this.qa.set(f[p + 3], f[p + 4], f[p + 5], f[p + 6]).normalize();
       this.qb.set(f[q + 3], f[q + 4], f[q + 5], f[q + 6]).normalize();
       die.quaternion.slerpQuaternions(this.qa, this.qb, a);
+      if (k < 1) {
+        const from = this.from[d];
+        die.position.lerpVectors(from.p, die.position, ease(k));
+        die.quaternion.slerpQuaternions(from.q, die.quaternion.clone(), ease(k));
+      }
     });
+  }
+
+  /** The roll, big, above the dice. */
+  private showBadge(): void {
+    const mid = new Vector3().addVectors(this.dice[0].position, this.dice[1].position).multiplyScalar(0.5);
+    mid.y += 1.3;
+    mid.project(this.camera);
+    this.badge.style.left = `${((mid.x + 1) / 2) * this.host.clientWidth}px`;
+    this.badge.style.top = `${((1 - mid.y) / 2) * this.host.clientHeight}px`;
+    this.badge.style.opacity = '';
+    this.badge.textContent = String(this.opts?.sum ?? '');
+    this.badge.className = `dice-result show${this.opts?.sum === 7 ? ' seven' : ''}`;
   }
 
   // ---------------------------------------------------------------- drawing
 
   private frame = (now: number): void => {
-    const t = now - this.phaseStart;
-    switch (this.phase) {
-      case 'shake':
-      case 'hold':
-        this.drawHeldCup();
+    const t = now - this.stateStart;
+    const dt = Math.min(0.05, (now - (this.lastTick || now)) / 1000);
+    this.lastTick = now;
+    switch (this.state) {
+      case 'waiting': {
+        // The dice drop onto the board, bounce once and lie still (then the drawing stops).
+        const k = Math.min(1, t / DROP_MS);
+        const bounce = k < 0.7 ? 1 - (k / 0.7) ** 2 : 0.18 * Math.sin(((k - 0.7) / 0.3) * Math.PI);
+        for (const d of this.dice) d.position.y = 0.5 + 3 * bounce;
+        if (k >= 1) {
+          this.renderer.render(this.scene, this.camera);
+          this.renderer.setAnimationLoop(null);
+          return;
+        }
+        break;
+      }
+      case 'held':
+      case 'thrown':
+        this.drawHand(dt, now);
         break;
       case 'replay': {
         const c = this.th!.cup;
         const n = c.length / 2;
-        const f = (t * THROW_FPS) / 1000;
+        if (n === 0) {
+          this.startThrow();
+          break;
+        }
+        if (t < PICKUP_MS) {
+          this.placeHeld(c[0] / 100, c[1] / 100, 0, 0, dt, now, t / PICKUP_MS);
+          break;
+        }
+        const f = ((t - PICKUP_MS) * THROW_FPS) / 1000;
         if (f >= n - 1) {
           this.startThrow();
           break;
@@ -360,61 +501,113 @@ export class DiceStage {
         const a = f - i;
         const x = (c[2 * i] + (c[2 * i + 2] - c[2 * i]) * a) / 100;
         const z = (c[2 * i + 1] + (c[2 * i + 3] - c[2 * i + 1]) * a) / 100;
-        this.placeCup(x, z, (c[2 * i + 2] - c[2 * i]) * 0.3, (c[2 * i + 3] - c[2 * i + 1]) * 0.3);
-        this.cupOpacity(Math.min(1, t / 150));
+        this.placeHeld(x, z, ((c[2 * i + 2] - c[2 * i]) * THROW_FPS) / 100, ((c[2 * i + 3] - c[2 * i + 1]) * THROW_FPS) / 100, dt, now);
         break;
       }
       case 'throw': {
-        // The cup comes up and away, tipping the way it was going.
-        const lift = Math.min(1, t / LIFT_MS);
-        this.cup.visible = lift < 1;
-        this.cup.position.y = CUP_Y + 6 * lift * lift;
-        this.cup.rotation.set(this.toss.z * lift, 0, -this.toss.x * lift);
-        this.cupOpacity(1 - lift);
-        const n = this.th!.frames.length / 14;
+        const th = this.th!;
+        const n = th.frames.length / 14;
         const f = (t * THROW_FPS) / 1000;
+        // The knocks as the dice hit the board and each other.
+        while (this.hitAt < th.hits.length && th.hits[this.hitAt] <= f) {
+          sound.knock(th.hits[this.hitAt + 1] / 30);
+          this.hitAt += 2;
+        }
         if (f >= n - 1) {
-          this.showFrame(n - 1, 0);
+          this.showFrame(n - 1, 0, 1);
           this.settle();
-        } else this.showFrame(Math.floor(f), f - Math.floor(f));
+        } else this.showFrame(Math.floor(f), f - Math.floor(f), t / BLEND_MS);
         break;
       }
-      case 'rest':
+      case 'rest': {
+        // A golden flash as the roll shows, then the dice wait a moment and fade away.
+        this.glow(t < 120 ? (t / 120) * 0.55 : Math.max(0, 0.55 * (1 - (t - 120) / 700)));
         if (t > REST_MS + FADE_MS) {
-          this.reset();
+          this.finish();
           return;
         }
-        if (t > REST_MS) this.diceOpacity(1 - (t - REST_MS) / FADE_MS);
+        if (t > REST_MS) {
+          const o = 1 - (t - REST_MS) / FADE_MS;
+          this.diceOpacity(o);
+          this.badge.style.opacity = String(o);
+        }
         break;
+      }
       case 'idle':
         return;
     }
     this.renderer.render(this.scene, this.camera);
   };
 
-  private setPhase(p: Phase): void {
-    this.phase = p;
-    this.phaseStart = performance.now();
-    this.canvas.classList.toggle('on', p !== 'idle');
-    this.canvas.classList.toggle('skip', this.busy);
-    this.renderer.setAnimationLoop(p === 'idle' ? null : this.frame);
+  /** Done showing the roll: the dice go until the next turn's (or straight back, if it has come). */
+  private finish(): void {
+    this.badge.className = 'dice-result';
+    this.badge.style.opacity = '';
+    this.th = null;
+    this.putBack();
   }
 
-  /** Nothing on the board. */
-  private reset(): void {
-    this.stopSampling();
-    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
-    this.holdTimer = null;
-    this.cup.visible = false;
+  /** The dice go where the board wants them: waiting for this turn's roll, or away. */
+  private putBack(): void {
+    if (this.wantWaiting) this.enterWaiting();
+    else this.toIdle();
+  }
+
+  private setState(s: State): void {
+    this.state = s;
+    this.stateStart = performance.now();
+    this.lastTick = 0;
+    this.canvas.classList.toggle('on', s !== 'idle');
+    this.canvas.classList.toggle('skip', this.busy);
+    this.host.style.cursor = s === 'held' ? 'grabbing' : '';
+    this.renderer.setAnimationLoop(s === 'idle' ? null : this.frame);
+  }
+
+  private enterWaiting(): void {
+    this.placeAtRest();
+    this.dice[0].material = this.white;
+    this.dice[1].material = this.redDie ? this.red : this.white;
+    this.diceOpacity(1);
+    this.glow(0);
+    for (const d of this.dice) d.visible = true;
+    this.setState('waiting');
+  }
+
+  private toIdle(): void {
     for (const d of this.dice) d.visible = false;
     this.diceOpacity(1);
-    this.tilt = { x: 0, z: 0 };
-    this.setPhase('idle');
+    this.glow(0);
+    this.host.style.cursor = '';
+    this.setState('idle');
   }
 
-  private cupOpacity(o: number): void {
-    for (const m of this.cupMats) m.opacity = o;
-    this.cup.children[0].castShadow = o > 0.6;
+  /** The dice side by side at the near edge of the board, each lying on a face, turned any way. */
+  private placeAtRest(): void {
+    const ups = [
+      [0, 0, 0],
+      [Math.PI / 2, 0, 0],
+      [-Math.PI / 2, 0, 0],
+      [Math.PI, 0, 0],
+      [0, 0, Math.PI / 2],
+      [0, 0, -Math.PI / 2],
+    ];
+    this.dice.forEach((d, i) => {
+      const side = i ? 1 : -1;
+      if (this.portrait) d.position.set(TRAY_W / 2 - 1.8, 0.5, side * 0.8);
+      else d.position.set(side * 0.8, 0.5, TRAY_D / 2 - 1.8);
+      const [rx, ry, rz] = ups[Math.floor(Math.random() * 6)];
+      d.rotation.set(rx, ry, rz);
+      this.qa.setFromAxisAngle(new Vector3(0, 1, 0), Math.random() * Math.PI * 2);
+      d.quaternion.premultiply(this.qa);
+    });
+  }
+
+  private keepFrom(): void {
+    this.from = this.dice.map((d) => ({ p: d.position.clone(), q: d.quaternion.clone() }));
+  }
+
+  private glow(g: number): void {
+    for (const m of [...this.white, ...this.red]) m.emissiveIntensity = g;
   }
 
   private diceOpacity(o: number): void {
@@ -424,27 +617,53 @@ export class DiceStage {
     }
   }
 
-  /** The whole board in view: long side across a wide screen, along an upright one. */
+  /** The board point under a point of the screen, at height `y`. */
+  private toTray(cx: number, cy: number, y: number): { x: number; z: number } | null {
+    const r = this.host.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    this.ray.setFromCamera(new Vector2(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1)), this.camera);
+    const { origin, direction } = this.ray.ray;
+    if (Math.abs(direction.y) < 1e-6) return null;
+    const t = (y - origin.y) / direction.y;
+    return t > 0 ? { x: origin.x + t * direction.x, z: origin.z + t * direction.z } : null;
+  }
+
+  /** The whole board in view, seen a little from the near side: long side across a wide screen, along an upright one. */
   private fit(): void {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
     this.portrait = h > w * 1.05;
-    const across = (this.portrait ? TRAY_D : TRAY_W) + 1;
-    const down = (this.portrait ? TRAY_W : TRAY_D) + 1;
-    const tan = Math.tan((this.camera.fov * Math.PI) / 360);
     this.camera.aspect = w / h;
-    this.dist = Math.max(down / 2 / tan, across / 2 / (tan * this.camera.aspect));
-    this.camera.position.set(0, this.dist, 0);
+    const back = this.portrait ? new Vector3(Math.sin(TILT), Math.cos(TILT), 0) : new Vector3(0, Math.cos(TILT), Math.sin(TILT));
     if (this.portrait) this.camera.up.set(-1, 0, 0);
     else this.camera.up.set(0, 0, -1);
+    const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => new Vector3((sx * (TRAY_W + 0.6)) / 2, 0, (sz * (TRAY_D + 0.6)) / 2)));
+    let lo = 4;
+    let hi = 400;
+    for (let i = 0; i < 40; i++) {
+      const d = (lo + hi) / 2;
+      this.aim(back, d);
+      const fits = corners.every((c) => {
+        const p = c.clone().project(this.camera);
+        return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
+      });
+      if (fits) hi = d;
+      else lo = d;
+    }
+    this.aim(back, hi);
+    if (this.state === 'waiting' && this.dice[0].visible) {
+      const keep = this.dice.map((d) => d.position.y);
+      this.placeAtRest();
+      this.dice.forEach((d, i) => (d.position.y = keep[i]));
+    }
+    if (this.state !== 'idle') this.renderer.render(this.scene, this.camera);
+  }
+
+  private aim(back: Vector3, d: number): void {
+    this.camera.position.copy(back).multiplyScalar(d);
     this.camera.lookAt(0, 0, 0);
     this.camera.updateProjectionMatrix();
-    if (this.phase !== 'idle') this.renderer.render(this.scene, this.camera);
+    this.camera.updateMatrixWorld();
   }
-}
-
-function norm(x: number, z: number): { x: number; z: number } {
-  const l = Math.sqrt(x * x + z * z);
-  return l > 0 ? { x: x / l, z: z / l } : { x: 1, z: 0 };
 }

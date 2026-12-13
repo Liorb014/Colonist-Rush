@@ -196,7 +196,7 @@ class Painter {
     const y = base.y;
     const s = 1.1;
     const P = (dx: number, dy: number) => `${f(x + dx * s)},${f(y + dy * s)}`;
-    return `<g class="statue" aria-label="The Storm">
+    return `<g class="statue" aria-label="The Sea Robber">
       <ellipse cx="${f(x + 0.05)}" cy="${f(y + 0.03)}" rx="0.26" ry="0.08" class="piece-shadow" />
       <path d="M${P(-0.17, 0)} L${P(-0.17, -0.09)} L${P(0.17, -0.09)} L${P(0.17, 0)} Z" class="statue-plinth" />
       <ellipse cx="${f(x)}" cy="${f(y - 0.09 * s)}" rx="${f(0.17 * s)}" ry="${f(0.05 * s)}" class="statue-plinth-top" />

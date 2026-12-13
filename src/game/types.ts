@@ -126,6 +126,8 @@ export interface DiceThrow {
   frames: number[];
   /** How long the dice take to come to rest, in ms. */
   ms: number;
+  /** The knocks after the throw, for their sound: frame and how hard, in pairs. */
+  hits: number[];
 }
 
 // ------------------------------------------------------------ custom maps
@@ -242,23 +244,34 @@ export const DECK_MAX = 40;
 /** How many of each development card the deck holds. */
 export type DevDeck = Record<CardType, number>;
 
-/** The pieces each player builds with. */
+/** The pieces each player builds with. Guards (Guards & Raiders) count by rank: so many of rank 1, of rank 2 and of rank 3. */
 export interface PieceLimits {
   outposts: number;
   strongholds: number;
   roads: number;
   ships: number;
+  guards1: number;
+  guards2: number;
+  guards3: number;
 }
-export const PIECE_KINDS = ['outposts', 'strongholds', 'roads', 'ships'] as const satisfies readonly (keyof PieceLimits)[];
-/** The usual set: 5 settlements, 4 cities, 15 roads and 15 ships. */
-export const DEFAULT_PIECES: PieceLimits = { outposts: 5, strongholds: 4, roads: 15, ships: 15 };
+export const PIECE_KINDS = ['outposts', 'strongholds', 'roads', 'ships', 'guards1', 'guards2', 'guards3'] as const satisfies readonly (keyof PieceLimits)[];
+/** The guards of each rank, rank 1 first. */
+export const GUARD_KINDS = ['guards1', 'guards2', 'guards3'] as const satisfies readonly (keyof PieceLimits)[];
+export const isGuardKind = (k: string): k is (typeof GUARD_KINDS)[number] => (GUARD_KINDS as readonly string[]).includes(k);
+/** The usual set: 5 settlements, 4 cities, 15 roads and 15 ships, and with Guards & Raiders 2 guards of each rank. */
+export const DEFAULT_PIECES: PieceLimits = { outposts: 5, strongholds: 4, roads: 15, ships: 15, guards1: 2, guards2: 2, guards3: 2 };
 /** How many of each piece a host may hand out. Setup takes 2 settlements (or a settlement and a city) and 2 roads. */
 export const PIECE_RANGE: Record<keyof PieceLimits, { min: number; max: number }> = {
   outposts: { min: 2, max: 15 },
   strongholds: { min: 1, max: 12 },
   roads: { min: 2, max: 40 },
   ships: { min: 0, max: 40 },
+  guards1: { min: 1, max: 6 },
+  guards2: { min: 0, max: 6 },
+  guards3: { min: 0, max: 6 },
 };
+/** How many guards of a rank (1 to 3) each player may have at a time (a game saved before there were limits gets the usual ones). */
+export const guardLimit = (pieces: PieceLimits, rank: number): number => pieces[GUARD_KINDS[rank - 1]] ?? DEFAULT_PIECES[GUARD_KINDS[rank - 1]];
 
 /** How well a bot plays. */
 export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const;
@@ -379,7 +392,7 @@ export const CARD_INFO: Record<CardType, { label: string; icon: string; text: st
   scout: {
     label: 'Knight',
     icon: '🧭',
-    text: 'Move the Storm (or, on sea maps, the Maelstrom) and steal 1 resource. Most Knights played (3+) earns the Warden title (+2 VP).',
+    text: 'Move the Sea Robber (or, on sea maps, the Maelstrom) and steal 1 resource. Most Knights played (3+) earns the Warden title (+2 VP).',
   },
   windfall: { label: 'Two Resources', icon: '🎁', text: 'Take any 2 resources from the bank.' },
   trailblazer: { label: 'Two Roads', icon: '🛤️', text: 'Build 2 roads (or ships, on sea maps) for free.' },
@@ -426,7 +439,6 @@ export const RAID = {
   track: 7,
   /** Event-die faces (of 6) that move the fleet one step closer. */
   shipFaces: 3,
-  guards: 6,
   palisades: 3,
   /** Extra cards a palisade lets its owner hold before a 7 costs them half. */
   palisadeLimit: 2,
@@ -603,7 +615,7 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
   dues: { hall: 'harbor', label: 'Harbor Dues', icon: '🏷️', text: 'Pick 1 resource for each harbor you have settled (at least 1, at most 3).', count: 1 },
   charter: { hall: 'harbor', label: 'Golden Charter', icon: '🏅', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
   // Watch Hall: power over others.
-  stormcaller: { hall: 'watch', label: 'Stormcaller', icon: '🌪️', text: 'Move the Storm, then take 1 card at random from everyone beside it.', count: 2 },
+  stormcaller: { hall: 'watch', label: 'Plunder', icon: '🏴‍☠️', text: 'Move the Sea Robber, then take 1 card at random from everyone beside it.', count: 2 },
   turncoat: {
     hall: 'watch',
     label: 'Turncoat',

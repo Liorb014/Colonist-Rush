@@ -185,6 +185,18 @@ const SWORD = `<path d="M-3 2 V38 L0 45 L3 38 V2 Z" fill="url(#ag-steel)"/>
   <rect x="-10" y="-2.5" width="20" height="5" rx="2.5" fill="url(#ag-gold)"/>
   <rect x="-2.5" y="-11" width="5" height="9" rx="1" fill="url(#ag-dark)"/>
   <circle cx="0" cy="-13" r="3.2" fill="url(#ag-gold)"/>`;
+/** The Sea Robber's ship: dark hull, blood-red sails with a skull, a black pennant (the raiders' ship has one square black sail). */
+const SEA_ROBBER = `<path d="M30 43 V6" stroke-width="2.6"/>
+    <path d="M30 6 L19 8.5 L30 11.5 Z" fill="url(#ag-ink)" stroke-width="1.3"/>
+    <path d="M32 9 C43 14.5 50.5 26 52.5 39 H32 Z" fill="url(#ag-red)"/>
+    <path d="M28 15 C21.5 22 16.5 30.5 14 39 H28 Z" fill="url(#ag-red)"/>
+    <path d="M35.5 14.5 C41.5 20 45.5 27.5 47 35" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.3"/>
+    <circle cx="41.5" cy="27" r="4.6" fill="#f3efe4" stroke-width="1.3"/>
+    <rect x="38.9" y="30" width="5.2" height="3.6" rx="1" fill="#f3efe4" stroke-width="1.1"/>
+    <circle cx="39.9" cy="27" r="1.2" fill="${INK}" stroke="none"/><circle cx="43.1" cy="27" r="1.2" fill="${INK}" stroke="none"/>
+    <path d="M5 40 H59 C58 47 52 53 44 54 H20 C12 53 6 47 5 40 Z" fill="url(#ag-dark)"/>
+    <path d="M8 45 H56" stroke="${GOLD}" stroke-width="1.8"/>`;
+const WAVES = `<path d="M4 54 C9 51 13 51 18 54 C23 57 27 57 32 54 C37 51 41 51 46 54 C51 57 55 57 60 54 V58.5 C55 61 9 61 4 58.5 Z" fill="url(#ag-sea)"/>`;
 
 /** An arrow curling back to the left: undo (mirrored, redo). */
 const UNDO_ARROW = `<path d="M48 51 C53 34 44 22 25 22" fill="none" stroke-width="11"/>
@@ -387,12 +399,10 @@ const DRAWINGS: Record<ArtId, string> = {
     ${[12, 22, 32, 42, 52].map((x) => `<circle cx="${x}" cy="26.7" r="1.1" fill="${GOLD}" stroke="none"/><circle cx="${x}" cy="45.7" r="1.1" fill="${GOLD}" stroke="none"/>`).join('')}`,
 
   // Actions
-  chase: `${shadow(34, 58, 18)}
-    <path d="M14 27 C9 27 7 21 11.5 18.5 C11 12 19 9 23 13 C25 7 35 6 38 12 C43 10 49 14 47 20 C51 21 51 27 46.5 28 Z" fill="url(#ag-storm)"/>
-    <path d="M20 27.5 L15 38.5 H21 L17 49.5 L28 34.5 H22 L26 27.5 Z" fill="url(#ag-yellow)" stroke-width="1.5"/>
-    ${shine('M13.5 22 C14 18.5 17 16.5 20.5 17', 1.6)}
-    <g transform="translate(50 46) rotate(143) scale(.8)">${SWORD}</g>
-    <path d="M31 16 L36 11 M33.5 22 L40 21 M28 12 L28.5 5" stroke="#fff3a6" stroke-width="2.2"/>`,
+  chase: `${shadow(30, 51, 19)}
+    <g transform="translate(-1 3) scale(.8)">${SEA_ROBBER}${WAVES}</g>
+    <g transform="translate(55 44) rotate(143) scale(.8)">${SWORD}</g>
+    <path d="M27 14 L31 8.5 M24 19 L17.5 17 M31.5 19.5 L37 17" stroke="#fff3a6" stroke-width="2.2"/>`,
 
   trade: `${shadow(32, 59, 24)}
     <path d="M8 15 H38 V7 L57 21 L38 35 V27 H8 Z" fill="url(#ag-gold)"/>
@@ -546,11 +556,9 @@ const DRAWINGS: Record<ArtId, string> = {
     <circle cx="32" cy="32" r="8" fill="url(#ag-slate)"/>
     ${shine('M15.5 27 C17.5 20.5 22 16.5 27 15', 2)}`,
 
-  storm: `${shadow(32, 60, 15)}
-    <path d="M30 31 L22.5 45 H30 L25 59 L41 40 H33 L38 31 Z" fill="url(#ag-yellow)" stroke-width="1.6"/>
-    <path d="M14 34 C6 34 5 23 13 21.5 C12 12 23 7 30 12.5 C33 3 48 3 50 14 C58 13.5 61 23 55 27 C59 32 54 35.5 50 34 Z" fill="url(#ag-storm)"/>
-    <path d="M13 40 L10 47 M18.5 41 L15.5 48 M46 40 L43 47 M51.5 41 L48.5 48" stroke="#7fc4f5" stroke-width="2.2"/>
-    ${shine('M14 28 C14 24 17 21 21 21', 1.6)}`,
+  storm: `${shadow(32, 58, 24)}
+    ${SEA_ROBBER}
+    ${WAVES}`,
 
   statue: `${shadow(32, 59, 18)}
     <path d="M15 57 V48.5 H49 V57 Z" fill="url(#ag-stone)"/>
@@ -1052,17 +1060,14 @@ const DRAWINGS: Record<ArtId, string> = {
     <path d="${star(32, 26, 7.5)}" fill="url(#ag-gold)" stroke-width="1.3"/>
     <circle cx="32" cy="5" r="3.4" fill="url(#ag-gold)"/>`,
 
-  stormcaller: `${shadow(34, 59, 22)}
-    <path d="M27 21 H55 C52 28 47.5 31 45.5 36 C43.5 41 42 45 42.5 52 L39.5 52.5 C38 46 37.5 41 36.5 36 C34 30.5 29.5 27.5 27 21 Z" fill="url(#ag-storm)"/>
-    <path d="M30.5 27 H51.5 M35 33.5 H47.5 M37.5 40 H44 M39 46 H43" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/>
-    <path d="M21 21 C16 21 14 17 16 14 C17 10 22 9.5 24 11.5 C26 6 33 4 38 7.5 C42 4 50 5 52 10.5 C57 10.5 60 14.5 58 18.5 C57 21 54.5 22 52 22 Z" fill="url(#ag-storm)"/>
-    <path d="M24 16 C27 13.5 31 14 32.5 16.5 M41 15.5 C43.5 13 47 13.5 48.5 16" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.4"/>
-    <path d="M52 26 L48 34 H52.5 L49 42 L57 31.5 H52.8 L55.5 26 Z" fill="url(#ag-yellow)" stroke-width="1.4"/>
-    <path d="M10 58 L19 23" stroke-width="5"/>
-    <path d="M10 58 L19 23" stroke="#dba46a" stroke-width="2.4"/>
-    <circle cx="19.5" cy="20" r="5" fill="url(#ag-glass)"/>
-    <circle cx="18" cy="18.5" r="1.6" fill="#fff" stroke="none"/>
-    ${twinkle(9, 13, 3)}${twinkle(27, 31, 2.4)}`,
+  stormcaller: `${shadow(32, 59, 25)}
+    <g transform="translate(-3 -1) scale(.82)">${SEA_ROBBER}${WAVES}</g>
+    <path d="M45 38.5 C39 42 38 52.5 41.5 56.5 C45.5 59.5 54.5 59.5 58.5 56.5 C62 52.5 61 42 55 38.5 Z" fill="url(#ag-cloth)"/>
+    <path d="M44.5 38.5 C47 36 53 36 55.5 38.5" fill="none" stroke-width="1.6"/>
+    <path d="M45.5 39.6 H54.5" stroke="#c0281d" stroke-width="2.2"/>
+    <circle cx="47.5" cy="33.5" r="3.6" fill="url(#ag-gold)" stroke-width="1.3"/>
+    <circle cx="54.5" cy="31.5" r="3.2" fill="url(#ag-gold)" stroke-width="1.3"/>
+    ${twinkle(59, 26, 2.4)}`,
 
   turncoat: `${shadow(32, 59, 23)}
     <path d="M19 11 H45 L56 54 C49 57 41 57 35 55 C29 57 17 57 8 54 Z" fill="url(#ag-red)"/>
