@@ -310,9 +310,20 @@ kbd {
   width: min(1180px, 96vw);
 }
 @media (min-width: 901px) {
+  /* The players' side is as wide as its rows need, so a row has no empty gap; the options take the rest. */
   .lobby-card .start-cols {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-columns: fit-content(46%) minmax(0, 1fr);
   }
+  .lobby-card .start-col:first-child {
+    min-width: 18rem;
+  }
+}
+/* The color circles and the link boxes fit the players' side (wrapping, stretching), never widen it. */
+.lobby-card .swatches {
+  contain: inline-size;
+}
+.lobby-card .share input {
+  width: 0;
 }
 .start-cols {
   display: grid;
@@ -718,7 +729,6 @@ label.toggle small {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  container-type: inline-size;
 }
 .seats li {
   padding: 7px 10px;
@@ -766,14 +776,15 @@ label.toggle small {
 .seats .bot-edit .bot-level {
   align-self: flex-start;
 }
-/* A wide list shows the host's level buttons in the row; a narrow one (phones, small laptops)
-   keeps the row to one line by showing the level as a tag, the bot tag as its icon, and the
-   level buttons in the bot's editor. */
+/* The host's level buttons sit in the row, except where the players' side is too narrow for them
+   (phones, and small laptops where it shares the screen with the options): there the row stays on
+   one line by showing the level as a tag and the bot tag as its icon, and the level buttons move
+   into the bot's editor. */
 .seats .narrow-level,
 .seats .bot-edit .level-field {
   display: none;
 }
-@container (max-width: 430px) {
+@media (max-width: 519px), (min-width: 901px) and (max-width: 1119px) {
   .seats .seat-row > .seg.bot-level,
   .seats .bot-tag .tag-word {
     display: none;
