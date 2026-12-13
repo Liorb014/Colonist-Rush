@@ -317,6 +317,12 @@ kbd {
   .lobby-card .start-col:first-child {
     min-width: 18rem;
   }
+  /* The link and its buttons keep the width they have with no bots: long bot rows widen the column, not them. */
+  .lobby-card .room-share {
+    width: fit-content;
+    min-width: 18rem;
+    max-width: 100%;
+  }
 }
 /* The color circles fit the players' side (wrapping), never widen it. */
 .lobby-card .swatches {
