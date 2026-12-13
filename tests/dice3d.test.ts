@@ -2,24 +2,26 @@ import { BoxGeometry, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { botStep } from '../src/game/ai';
 import { CUP_IN, CUP_RANGE_X, CUP_Y, DiceWorld, FACE_ORDER, HELD_FRAMES, MAX_SHAKE, SHAKE_UNIT, cleanHand, cleanShake, cupTrack, throwDice, topFace, type ThrowResult } from '../src/game/dice3d';
+import { HALLS, RAID } from '../src/game/types';
 import { Game } from '../src/game/game';
 import { makeRng } from '../src/game/rng';
 import { cleanRules, type PlayerSetup } from '../src/game/types';
 
 const bots = (n: number): PlayerSetup[] => Array.from({ length: n }, (_, i) => ({ name: `Bot ${i + 1}`, color: '#fff', isBot: true }));
 
-/** What the last recorded frame shows on top of each die. */
-const shown = (r: ThrowResult): number[] => {
-  const f = r.frames;
-  const last = f.length - 14;
-  return [last, last + 7].map((k) => topFace({ x: f[k + 3] / 1000, y: f[k + 4] / 1000, z: f[k + 5] / 1000, w: f[k + 6] / 1000 }).face);
+/** What the last frame of a recording of `n` dice shows on top of each. */
+const topsOf = (f: number[], n = 2): number[] => {
+  const last = f.length - 7 * n;
+  return Array.from({ length: n }, (_, i) => last + 7 * i).map((k) => topFace({ x: f[k + 3] / 1000, y: f[k + 4] / 1000, z: f[k + 5] / 1000, w: f[k + 6] / 1000 }).face);
 };
+const shown = (r: ThrowResult, n = 2): number[] => topsOf(r.frames, n);
 
 /** The dice as a board shakes them in the hand: picked up at (1, 0.5), shaken left and right, and let go. */
-function shaken() {
-  const w = new DiceWorld();
+function shaken(n = 2) {
+  const w = new DiceWorld(n);
   w.grab(1, 0.5);
-  w.dice.forEach((d, i) => d.position.set(1 + (i ? 0.75 : -0.75), CUP_Y - CUP_IN + 0.52, 0.5));
+  const spots = n === 2 ? [[-0.75, 0], [0.75, 0]] : [[-0.75, -0.5], [0.75, -0.5], [0, 0.75]];
+  w.dice.forEach((d, i) => d.position.set(1 + spots[i][0], CUP_Y - CUP_IN + 0.52, 0.5 + spots[i][1]));
   const frames: number[] = [];
   for (let s = 1; s <= 200; s++) {
     w.shake(1 + 1.5 * Math.sin(s / 6), 0.5);
@@ -194,6 +196,43 @@ describe('3D rolling', () => {
     let fastest = 0;
     for (let i = 2; i < track.length; i += 2) fastest = Math.max(fastest, Math.hypot(track[i] - track[i - 2], track[i + 1] - track[i - 1]));
     expect(fastest).toBeLessThanOrEqual(30 / 120 + 1e-9);
+  });
+
+  it('throws the event die with the dice for Guards & Raiders, each of its faces as often', () => {
+    const rng = makeRng(5);
+    const hand = cleanHand(shaken(3).hand, 3)!;
+    expect(hand.frames).toHaveLength(HELD_FRAMES * 21);
+    // A hand of three dice is no hand of two, and the other way round.
+    expect(cleanHand(shaken(3).hand)).toBeNull();
+    expect(cleanHand(shakenHand(), 3)).toBeNull();
+    const counts = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 180; i++) {
+      const r = throwDice(rng, i % 3 ? null : shake, i % 3 === 1 ? hand : null, 3);
+      expect(r.dice).toHaveLength(3);
+      expect(shown(r, 3)).toEqual(r.dice);
+      expect(r.frames.length % 21).toBe(0);
+      expect(r.held.length % 21).toBe(0);
+      counts[r.dice[2] - 1]++;
+    }
+    for (const c of counts) expect(c).toBeGreaterThan(15);
+  });
+
+  it('reads the event in a Guards & Raiders game from the event die thrown', () => {
+    const game = new Game({ players: bots(3), dice: 'physics', raiders: true, seed: 8 });
+    const phase = (): string => game.phase;
+    while (phase() === 'setup') botStep(game);
+    for (let i = 0; i < 12 && phase() !== 'over'; i++) {
+      while (phase() !== 'roll' && phase() !== 'over') botStep(game);
+      if (phase() === 'over') break;
+      if (i % 2) game.apply(game.current, { type: 'roll', hand: shaken(3).hand });
+      else game.roll();
+      const th = game.lastThrow!;
+      expect(th.n).toBe(3);
+      const [a, b, event] = topsOf(th.frames, 3);
+      expect([a, b]).toEqual(game.dice);
+      expect(game.eventShip).toBe(event <= RAID.shipFaces);
+      expect(game.eventHall).toBe(event <= RAID.shipFaces ? null : HALLS[event - RAID.shipFaces - 1]);
+    }
   });
 
   it('decides the roll in a game, from the player’s shake or one of its own', () => {

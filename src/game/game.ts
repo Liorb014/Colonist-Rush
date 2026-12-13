@@ -2,7 +2,7 @@ import { assembleBoard, paysOn, tokenLabel, type FogTile } from './board';
 import { describeRes, logTextEn } from './log-text';
 import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
 import { makeRng, randInt, rngPosition, shuffle, type Rng } from './rng';
-import { cleanHand, cleanShake, throwDice } from './dice3d';
+import { cleanHand, cleanShake, diceThrown, EVENT_DIE, throwDice } from './dice3d';
 import {
   CARD_INFO,
   CARD_TYPES,
@@ -677,7 +677,7 @@ export class Game {
       case 'placeSetupRoad':
         return this.placeSetupRoad(indexArg(a.edge, edges.length, 'edge'));
       case 'roll':
-        this.roll(undefined, cleanShake(a.shake), cleanHand(a.hand));
+        this.roll(undefined, cleanShake(a.shake), cleanHand(a.hand, diceThrown(this.rules.raiders)));
         return;
       case 'discard':
         return this.discard(pid, resMapArg(a.resources), goodsMapArg(a.goods));
@@ -1359,8 +1359,9 @@ export class Game {
   /** 3D rolling: `hand` is the dice as the player's board shook them, `shake` the path of a hand to shake them along (see dice3d.ts); without either the dice are shaken for them. */
   roll(forced?: [number, number], shake?: number[] | null, hand?: HandThrow | null): [number, number] {
     check(this.phase === 'roll', 'You cannot roll now');
-    const thrown = !forced && this.rules.dice === 'physics' ? throwDice(this.rng, shake ?? null, hand ?? null) : null;
-    const d = forced ?? thrown?.dice ?? this.rollDice();
+    const n = diceThrown(this.rules.raiders);
+    const thrown = !forced && this.rules.dice === 'physics' ? throwDice(this.rng, shake ?? null, hand ?? null, n) : null;
+    const d: [number, number] = forced ?? (thrown ? [thrown.dice[0], thrown.dice[1]] : this.rollDice());
     const sum = d[0] + d[1];
     this.dice = d;
     this.lastRoller = this.current;
@@ -1374,8 +1375,8 @@ export class Game {
     const lucky = sum !== 7 && this.luckyDoubles && d[0] === d[1];
     if (sum === 7) this.addLog('storm', 'roll7', { name: p.name }, p.id);
     else this.addLog('roll', 'roll', { name: p.name, sum, doubles: lucky ? 1 : 0 }, p.id);
-    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, held: thrown.held, frames: thrown.frames, ms: thrown.ms, hits: thrown.hits };
-    if (this.rules.raiders) this.rollEventDie(d);
+    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, held: thrown.held, frames: thrown.frames, ms: thrown.ms, hits: thrown.hits, n };
+    if (this.rules.raiders) this.rollEventDie(d, thrown?.dice[EVENT_DIE]);
     if ((this.phase as Phase) === 'over') {
       this.emit();
       return d;
@@ -1458,9 +1459,10 @@ export class Game {
    * Guards & Raiders: the event die rolls with the dice. Ship faces bring the
    * fleet closer; each other face is a hall, whose cards go to everyone whose
    * level in it reaches the red die (the second one): level n draws on 1 to n + 1.
+   * With 3D rolling it is thrown with them and `top` is the face it shows (1 to 6).
    */
-  private rollEventDie(d: [number, number]): void {
-    const face = randInt(this.rng, 6);
+  private rollEventDie(d: [number, number], top?: number): void {
+    const face = top !== undefined ? top - 1 : randInt(this.rng, 6);
     const ship = face < RAID.shipFaces;
     this.eventShip = ship;
     this.eventHall = ship ? null : HALLS[(face - RAID.shipFaces) % HALLS.length];
@@ -1660,16 +1662,16 @@ export class Game {
 
   /** Moves the Storm to a land tile, or (on sea maps) the Maelstrom to an open-sea tile. */
   moveStorm(hex: number): void {
-    check(this.phase === 'storm', 'You cannot move the Sea Robber now');
+    check(this.phase === 'storm', 'You cannot move the Robber now');
     const h = this.board.hexes[hex];
     if (h.kind === 'sea') {
-      check(!this.chasing, 'Your guard chases the Sea Robber: pick a land tile');
-      check(this.maelstromSpots().includes(hex), this.board.seafaring ? 'Pick another sea tile for the Maelstrom' : 'There is no Maelstrom on this map');
+      check(!this.chasing, 'Your guard chases the Robber: pick a land tile');
+      check(this.maelstromSpots().includes(hex), this.board.seafaring ? 'Pick another sea tile for the Sea Robber' : 'There is no Sea Robber on this map');
       this.maelstrom = hex;
       this.raider = 'maelstrom';
       this.addLog('storm', 'maelstrom', { name: this.currentPlayer.name }, this.current);
     } else {
-      check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Sea Robber spares players with 2 VP or less' : 'The Sea Robber must move to a new land tile');
+      check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Robber spares players with 2 VP or less' : 'The Robber must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
       this.addLog('storm', 'stormTo', { name: this.currentPlayer.name, num: h.number === null ? 0 : tokenLabel(h.number), dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.current);
@@ -1783,7 +1785,7 @@ export class Game {
     check(this.board.seafaring, 'There are no ships on this map');
     const p = this.players[pid];
     check(p.shipsLeft > 0, 'No ships left');
-    check(this.canPlaceShip(p.id, e), this.maelstrom !== null && this.board.edges[e].hexes.includes(this.maelstrom) ? 'The Maelstrom blocks those waters' : 'A ship must sail from your buildings or ships, on open water');
+    check(this.canPlaceShip(p.id, e), this.maelstrom !== null && this.board.edges[e].hexes.includes(this.maelstrom) ? 'The Sea Robber blocks those waters' : 'A ship must sail from your buildings or ships, on open water');
     if (!free) this.pay(p.id, 'ship');
     this.ships[e] = p.id;
     p.shipsLeft--;
@@ -1915,7 +1917,7 @@ export class Game {
   /** An active guard next to the Storm drives it off: the player moves it (and robs as usual); the guard stands down. */
   chaseStorm(v: number): void {
     check(this.rules.raiders, 'Guards are not in this game');
-    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready guards next to the Sea Robber');
+    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready guards next to the Robber');
     this.guards[v]!.active = false;
     this.chasing = true;
     this.phase = 'storm';

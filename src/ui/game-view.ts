@@ -177,7 +177,7 @@ const MODE_TEXT: Record<Exclude<Mode, null>, string> = {
   promote: 'promote a guard',
   activate: 'ready a guard',
   palisade: 'build a wall',
-  chase: 'chase the Sea Robber away',
+  chase: 'chase the Robber away',
   muster: 'recruit a free guard',
   drill: 'promote a guard for free',
   harvest: 'harvest around that city',
@@ -558,7 +558,7 @@ export class GameView {
       this.shook = false;
       this.dice3d.play(th, {
         live,
-        red: g.rules.raiders,
+        raiders: g.rules.raiders,
         sum: g.dice ? g.dice[0] + g.dice[1] : 0,
         onSettled: () => {
           this.throwPlaying = false;
@@ -1310,7 +1310,7 @@ export class GameView {
       const doing: Record<string, string> = {
         setup: '{name} is choosing a spot…',
         roll: '{name} is about to roll…',
-        storm: g.board.seafaring ? '{name} is steering the Sea Robber or the Maelstrom…' : '{name} is steering the Sea Robber…',
+        storm: g.board.seafaring ? '{name} is moving the Robber or the Sea Robber…' : '{name} is moving the Robber…',
         steal: '{name} is picking a victim…',
         main: '{name} is taking their turn…',
         trailblazer: '{name} is placing free roads…',
@@ -1331,13 +1331,13 @@ export class GameView {
         // 3D rolling: only the player's own hand throws.
         return this.byHand ? t('Your turn: grab the dice on the board, shake them and let go to throw') : `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
       case 'storm': {
-        if (g.chasing) return t('Your guard chases the Sea Robber: pick a new land tile for it.');
-        if (g.sweep) return `${art('stormcaller')} <b>${hallCardName('stormcaller')}</b>: ${t('move the Sea Robber, then take 1 card at random from everyone beside it.')}`;
+        if (g.chasing) return t('Your guard chases the Robber: pick a new land tile for it.');
+        if (g.sweep) return `${art('stormcaller')} <b>${hallCardName('stormcaller')}</b>: ${t('move the Robber, then take 1 card at random from everyone beside it.')}`;
         const sea = g.maelstromSpots().length > 0;
         // One span keeps the sentence and its drawing together in the prompt's flex row.
         const base = sea
-          ? `<span>${tHtml('Steer the Sea Robber: click a land tile to block it, or a sea tile to stir up the {icon} Maelstrom.', { icon: art('maelstrom') })}</span>`
-          : t('Steer the Sea Robber: click a land tile to block it.');
+          ? `<span>${tHtml('Move the Robber: click a land tile to block it, or a sea tile to send the {icon} Sea Robber there.', { icon: art('maelstrom') })}</span>`
+          : t('Move the Robber: click a land tile to block it.');
         const gentle = g.rules.gentleStorm ? ` <small>${t('Nice Robber: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>` : '';
         return base + gentle;
       }
@@ -1366,7 +1366,7 @@ export class GameView {
   private render(): void {
     if (this.throwPlaying) return;
     const g = this.g;
-    // 3D rolling: the dice wait on the board for each turn's roll, for the player whose turn it is to pick up.
+    // 3D rolling: the dice wait on the board for the roll of the player whose turn it is, on their board only.
     this.dice3d?.setWaiting(g.phase === 'roll', this.myTurn, g.rules.raiders);
     const look = prefs().view3d ? LOOK_3D : LOOK_FLAT;
     this.camera.setBox(boardBox(g, look));
@@ -1993,7 +1993,7 @@ export class GameView {
         const [a, b] = this.omenDice;
         const row = (i: number, cls: string, sel: number) =>
           `<div class="omen-row">${[1, 2, 3, 4, 5, 6].map((n) => `<button class="omen-die ${sel === n ? 'sel' : ''}" data-action="omen-die" data-arg="${i}:${n}" aria-pressed="${sel === n}">${die(n, cls)}</button>`).join('')}</div>`;
-        const total = a && b ? `<p class="picks">${t('Total: {n}', { n: a + b })}${a + b === 7 ? ` <small>${t('(a 7 moves the Sea Robber)')}</small>` : ''}</p>` : '<p class="picks">&nbsp;</p>';
+        const total = a && b ? `<p class="picks">${t('Total: {n}', { n: a + b })}${a + b === 7 ? ` <small>${t('(a 7 moves the Robber)')}</small>` : ''}</p>` : '<p class="picks">&nbsp;</p>';
         body = `${row(0, '', a)}${row(1, 'red', b)}${total}`;
         break;
       }
@@ -2216,7 +2216,7 @@ export class GameView {
       .join('');
     const sea = g.raider === 'maelstrom';
     return this.wrapModal('steal', 
-      `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('storm')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Maelstrom:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
+      `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('storm')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Sea Robber:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
     );
   }
 
@@ -2411,12 +2411,12 @@ export class GameView {
         ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching settlement (1) and city (2).'))}
         ${r.luckyDoubles ? li(t('Lucky doubles:'), t('roll doubles and every producing tile pays out twice.')) : ''}
         ${r.twoTwelve ? li(t('2 & 12 together:'), t('one tile carries both the 2 and the 12 and pays out when either is rolled; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11.')) : ''}
-        ${li(t('A 7 brings the Sea Robber:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Sea Robber to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
-        ${sea ? li(`${art('maelstrom')} ${t('The Maelstrom:')}`, t('on a sea map the roller may instead send the pirate ship to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
+        ${li(t('A 7 brings the Robber:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Robber to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
+        ${sea ? li(`${art('maelstrom')} ${t('The Sea Robber:')}`, t('on a sea map the roller may instead send the Sea Robber to a sea tile: no ship can sail its waters, and the roller robs a player with a ship beside it.')) : ''}
         ${r.gentleStorm ? li(t('Nice Robber:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
         ${gold ? li(`${art('gold')} ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
-        ${r.dice === 'physics' ? li(t('3D rolling:'), t('the dice wait on the board at the start of each turn. Grab them with the mouse or a finger and shake them: they knock about in your hand. Let go and they fly onto the board; how they bounce and land decides the roll. Nobody throws for you, except the turn timer when time runs out.')) : ''}
+        ${r.dice === 'physics' ? li(t('3D rolling:'), t('when it is your turn to roll, the dice wait on the board for you. Grab them with the mouse or a finger and shake them: they knock about in your hand. Let go and they fly onto the board; how they bounce and land decides the roll (with Guards & Raiders the event die is thrown with them). Once they have shown the roll they go. Nobody throws for you, except the turn timer when time runs out.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
         ${li(t('Bonuses:'), r.raiders ? t('Longest Road (5+ in a chain) is worth 2 VP.') : t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}
@@ -2434,7 +2434,7 @@ export class GameView {
           ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.'))}
           ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.'))}
           ${li(t('Guard limits:'), t('each player may have up to {a} guards of rank 1, {b} of rank 2 and {c} of rank 3 at a time.', { a: guardLimit(r.pieces, 1), b: guardLimit(r.pieces, 2), c: guardLimit(r.pieces, 3) }))}
-          ${li(t('Chase:'), t('on your turn a ready guard next to the Sea Robber can drive it to another tile, robbing as usual.'))}
+          ${li(t('Chase:'), t('on your turn a ready guard next to the Robber can drive it to another tile, robbing as usual.'))}
           ${li(t('Walls:'), t('each one around a city of yours raises your own discard limit by {n} (up to {max} walls). They do not hold off the raiders.', { n: RAID.palisadeLimit, max: RAID.palisades }))}
           </ul>
           <h3>${art('crown')} ${t('Goods & Halls')}</h3><ul class="rules-list">
@@ -2458,7 +2458,7 @@ export class GameView {
         ${row('outpost', t('Settlement'), t('1 VP'))}
         ${row('stronghold', t('City'), t('Upgrades a settlement: 2 VP, double yield'))}
         ${r.raiders ? '' : row('card', t('Development card'), t('Draw from the development deck'))}
-        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Sea Robber')) + row('palisade', t('Wall'), t('Around a city: +{n} to your discard limit', { n: RAID.palisadeLimit })) : ''}
+        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Robber')) + row('palisade', t('Wall'), t('Around a city: +{n} to your discard limit', { n: RAID.palisadeLimit })) : ''}
       </table>
       ${r.raiders ? '' : `<h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>`}
       <div class="modal-actions"><button class="primary" data-action="close">${t('Got it')}</button></div>`,

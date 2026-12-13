@@ -141,6 +141,8 @@ export interface DiceThrow {
   ms: number;
   /** The knocks after the throw, for their sound: frame and how hard, in pairs. */
   hits: number[];
+  /** How many dice: 3 with Guards & Raiders' event die (the third), else 2. */
+  n?: number;
 }
 
 // ------------------------------------------------------------ custom maps
@@ -405,7 +407,7 @@ export const CARD_INFO: Record<CardType, { label: string; icon: string; text: st
   scout: {
     label: 'Knight',
     icon: '🧭',
-    text: 'Move the Sea Robber (or, on sea maps, the Maelstrom) and steal 1 resource. Most Knights played (3+) earns the Warden title (+2 VP).',
+    text: 'Move the Robber (or, on sea maps, the Sea Robber) and steal 1 resource. Most Knights played (3+) earns the Warden title (+2 VP).',
   },
   windfall: { label: 'Two Resources', icon: '🎁', text: 'Take any 2 resources from the bank.' },
   trailblazer: { label: 'Two Roads', icon: '🛤️', text: 'Build 2 roads (or ships, on sea maps) for free.' },
@@ -628,7 +630,7 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
   dues: { hall: 'harbor', label: 'Harbor Dues', icon: '🏷️', text: 'Pick 1 resource for each harbor you have settled (at least 1, at most 3).', count: 1 },
   charter: { hall: 'harbor', label: 'Golden Charter', icon: '🏅', text: 'Worth 1 victory point, shown at once.', count: 1, vp: true },
   // Watch Hall: power over others.
-  stormcaller: { hall: 'watch', label: 'Plunder', icon: '🏴‍☠️', text: 'Move the Sea Robber, then take 1 card at random from everyone beside it.', count: 2 },
+  stormcaller: { hall: 'watch', label: 'Plunder', icon: '💰', text: 'Move the Robber, then take 1 card at random from everyone beside it.', count: 2 },
   turncoat: {
     hall: 'watch',
     label: 'Turncoat',

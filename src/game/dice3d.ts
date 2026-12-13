@@ -7,8 +7,9 @@ import type { HandThrow } from './types';
  * hand and throws them, under real physics (cannon-es). The dice knock about in
  * the hand as it moves; when it opens they fly on the way it was going, onto
  * the board, and roll, knocking against each other and the board's edges. The
- * face that ends up on top of each die is the roll. (In the physics the hand
- * is a closed box, called the cup here.)
+ * face that ends up on top of each die is the roll. With Guards & Raiders a
+ * third die, the event die, is thrown with them (see EVENT_DIE). (In the
+ * physics the hand is a closed box, called the cup here.)
  *
  * The board of the player who throws runs the hand itself, so that the dice
  * move under their fingers at once, and sends how they lay and moved as the
@@ -41,6 +42,10 @@ const CUP_WALL = 0.25;
 export const FACE_ORDER = [2, 5, 1, 6, 3, 4] as const;
 /** Frames of the dice in the hand that a throw keeps for the other boards: the last 1.2 seconds. */
 export const HELD_FRAMES = 36;
+/** Guards & Raiders: the event die is the third die thrown. Its faces 1 to 3 show the raider ship, 4 to 6 the halls in order (see rollEventDie). */
+export const EVENT_DIE = 2;
+/** How many dice a throw has. */
+export const diceThrown = (raiders: boolean): number => (raiders ? 3 : 2);
 
 /** One physics step, in seconds. */
 export const STEP = 1 / 120;
@@ -55,8 +60,8 @@ const BOB_RATE = 2.4;
 const HAND_LOW = CUP_Y - CUP_IN - BOB + 0.5;
 /** Steps the cup is held still at first while the dice drop into it. */
 const PRE_ROLL = 18;
-/** Steps the dice get to come to rest after leaving the cup. */
-const MAX_THROW_STEPS = 120 * 9;
+/** Steps the dice get to come to rest after leaving the cup: dice still jittering against an edge or each other by then are as good as resting. */
+const MAX_THROW_STEPS = 120 * 5;
 /** The dice always leave the hand at least this fast, up a little, rolling forward this much for their speed. */
 const MIN_TOSS = 22;
 const LIFT = 5;
@@ -66,7 +71,8 @@ const FLAT = 0.94;
 
 /** A throw: what the dice show and how they got there. */
 export interface ThrowResult {
-  dice: [number, number];
+  /** What each die shows: the two dice, then the event die if there is one. */
+  dice: number[];
   /** The dice in the hand before it lets go, as in `frames`: the last of these is where the throw starts. */
   held: number[];
   /** From the moment the dice leave the hand, THROW_FPS a second: each die's x, y, z in hundredths, then its rotation (quaternion x, y, z, w) in thousandths. */
@@ -106,26 +112,29 @@ const numbers = (a: unknown, min: number, max: number): a is number[] =>
  * The dice in a player's hand as their board sends them, as they may be used:
  * whole numbers within the board, only the last HELD_FRAMES frames, and the
  * dice let go of above the board, not lying on it. Null when it is no hand at
- * all (missing, broken, or the two dice in one place); the dice are then shaken
- * for the player.
+ * all (missing, broken, the wrong number of dice, or two dice in one place);
+ * the dice are then shaken for the player.
  */
-export function cleanHand(raw: unknown): HandThrow | null {
+export function cleanHand(raw: unknown, n = 2): HandThrow | null {
   if (!raw || typeof raw !== 'object') return null;
   const { frames, motion, hand } = raw as Record<string, unknown>;
-  if (!numbers(frames, 14, 400 * 14) || frames.length % 14 || !numbers(motion, 12, 12) || !numbers(hand, 2, 2)) return null;
-  const f = frames.slice(-HELD_FRAMES * 14).map(Math.round);
+  const per = 7 * n;
+  if (!numbers(frames, per, 400 * per) || frames.length % per || !numbers(motion, 6 * n, 6 * n) || !numbers(hand, 2, 2)) return null;
+  const f = frames.slice(-HELD_FRAMES * per).map(Math.round);
   for (let k = 0; k < f.length; k += 7) {
     f[k] = clampInt(f[k], (TRAY_W / 2 - 0.5) * 100);
     f[k + 1] = Math.max(50, Math.min(1300, f[k + 1]));
     f[k + 2] = clampInt(f[k + 2], (TRAY_D / 2 - 0.5) * 100);
     for (let j = 3; j < 7; j++) f[k + j] = clampInt(f[k + j], 1000);
   }
-  const last = f.length - 14;
-  for (const k of [last, last + 7]) {
+  const last = f.length - per;
+  for (let k = last; k < f.length; k += 7) {
     f[k + 1] = Math.max(f[k + 1], Math.round(HAND_LOW * 100));
     if (!f[k + 3] && !f[k + 4] && !f[k + 5] && !f[k + 6]) f[k + 6] = 1000;
   }
-  if (Math.hypot(f[last] - f[last + 7], f[last + 1] - f[last + 8], f[last + 2] - f[last + 9]) < 90) return null;
+  for (let a = last; a < f.length; a += 7) {
+    for (let b = a + 7; b < f.length; b += 7) if (Math.hypot(f[a] - f[b], f[a + 1] - f[b + 1], f[a + 2] - f[b + 2]) < 90) return null;
+  }
   return {
     frames: f,
     motion: motion.map((v, i) => clampInt(v, i % 6 < 3 ? 4000 : 6000)),
@@ -227,7 +236,7 @@ function plane(world: World, material: Material, x: number, y: number, z: number
   world.addBody(b);
 }
 
-/** The two dice, the board and, until it lets go of them, the hand: one physics world, here and on the board of the player who throws. */
+/** The dice (two, or three with the event die), the board and, until it lets go of them, the hand: one physics world, here and on the board of the player who throws. */
 export class DiceWorld {
   readonly world = new World({ gravity: new Vec3(0, -GRAVITY, 0) });
   readonly dice: Body[];
@@ -241,7 +250,7 @@ export class DiceWorld {
   private pace = 0;
   private bob = 0;
 
-  constructor() {
+  constructor(n = 2) {
     const world = this.world;
     const dieMat = new Material('die');
     const floorMat = new Material('floor');
@@ -255,7 +264,7 @@ export class DiceWorld {
     plane(world, this.wallMat, 0, 0, -TRAY_D / 2, 0, 0);
     plane(world, this.wallMat, 0, 0, TRAY_D / 2, 0, Math.PI);
     plane(world, this.wallMat, 0, 14, 0, Math.PI / 2, 0);
-    this.dice = [0, 1].map(() => {
+    this.dice = Array.from({ length: n }, () => {
       const die = new Body({ mass: 1, shape: new Box(new Vec3(0.5, 0.5, 0.5)), material: dieMat, linearDamping: 0.1, angularDamping: 0.1 });
       die.addEventListener('collide', (e: { contact: ContactEquation }) => this.onKnock?.(Math.abs(e.contact.getImpactVelocityAlongNormal())));
       world.addBody(die);
@@ -309,7 +318,7 @@ export class DiceWorld {
   /** The dice just as a hand let go of them (see cleanHand): the engine throws them from here, and so does the board that shook them. */
   letGo(hand: HandThrow): void {
     const f = hand.frames;
-    const last = f.length - 14;
+    const last = f.length - 7 * this.dice.length;
     this.dice.forEach((die, i) => {
       const k = last + i * 7;
       const m = hand.motion.slice(i * 6, i * 6 + 6).map((v) => v / 100);
@@ -334,8 +343,8 @@ export class DiceWorld {
       dx = vx / speed;
       dz = vz / speed;
     } else {
-      const mx = (this.dice[0].position.x + this.dice[1].position.x) / 2;
-      const mz = (this.dice[0].position.z + this.dice[1].position.z) / 2;
+      const mx = this.dice.reduce((s, d) => s + d.position.x, 0) / this.dice.length;
+      const mz = this.dice.reduce((s, d) => s + d.position.z, 0) / this.dice.length;
       const m = Math.sqrt(mx * mx + mz * mz);
       if (m > 0.5) {
         dx = -mx / m;
@@ -357,7 +366,7 @@ export class DiceWorld {
     this.world.step(STEP);
   }
 
-  /** Adds both dice to a recording: x, y, z in hundredths, then the rotation in thousandths. */
+  /** Adds the dice to a recording: x, y, z in hundredths, then the rotation in thousandths. */
   record(out: number[]): void {
     for (const die of this.dice) {
       const p = die.position;
@@ -386,10 +395,10 @@ export const CUBE_TURNS: ReadonlyArray<readonly [number, number, number, number]
   [H, H, 0, 0], [H, -H, 0, 0], [H, 0, H, 0], [H, 0, -H, 0], [0, H, H, 0], [0, H, -H, 0],
 ];
 
-/** Die `d` turned by `g` (in its own frame) in every frame of a recording. */
-function turnFrames(f: number[], d: number, g: readonly number[]): void {
+/** Die `d` turned by `g` (in its own frame) in every frame of a recording with `per` numbers a frame. */
+function turnFrames(f: number[], d: number, g: readonly number[], per: number): void {
   const [bx, by, bz, bw] = g;
-  for (let k = d * 7 + 3; k < f.length; k += 14) {
+  for (let k = d * 7 + 3; k < f.length; k += per) {
     const [ax, ay, az, aw] = [f[k], f[k + 1], f[k + 2], f[k + 3]];
     f[k] = Math.round(ax * bw + aw * bx + ay * bz - az * by);
     f[k + 1] = Math.round(ay * bw + aw * by + az * bx - ax * bz);
@@ -403,19 +412,21 @@ function shakeDice(w: DiceWorld, rng: Rng, path: number[]): number[] {
   const track = cupTrack(path);
   const steps = track.length / 2;
   w.grab(track[0], track[1]);
-  // The dice start in opposite corners of the cup, each turned any way at all.
+  // The dice start in corners of the cup far enough apart (opposite ones for two), each turned any way at all.
   const sx = rng() < 0.5 ? -1 : 1;
   const sz = rng() < 0.5 ? -1 : 1;
   const corner = CUP_IN - 0.88;
+  const spots = w.dice.length === 2 ? [[-1, -1, -1], [1, 1, 1]] : [[-1, -1, -1], [1, 1, -1], [1, -1, 1]];
   w.dice.forEach((die, i) => {
-    const side = i ? 1 : -1;
-    die.position.set(track[0] + side * sx * corner, CUP_Y + side * corner, track[1] + side * sz * corner);
+    const [cx, cy, cz] = spots[i];
+    die.position.set(track[0] + cx * sx * corner, CUP_Y + cy * corner, track[1] + cz * sz * corner);
     die.quaternion.copy(randomRotation(rng));
   });
+  const per = 7 * w.dice.length;
   const held: number[] = [];
   const keep = () => {
     w.record(held);
-    if (held.length > HELD_FRAMES * 14) held.splice(0, 14);
+    if (held.length > HELD_FRAMES * per) held.splice(0, per);
   };
   keep();
   for (let i = 1; i < steps; i++) {
@@ -433,8 +444,9 @@ function shakeDice(w: DiceWorld, rng: Rng, path: number[]): number[] {
  * can work out a hand for a number), places them in the cup when it shakes
  * them here, and shakes for those who don't.
  */
-export function throwDice(rng: Rng, shake: number[] | null, hand: HandThrow | null = null): ThrowResult {
-  const w = new DiceWorld();
+export function throwDice(rng: Rng, shake: number[] | null, hand: HandThrow | null = null, n = 2): ThrowResult {
+  const w = new DiceWorld(n);
+  const per = 7 * n;
   let held: number[];
   if (hand) {
     held = hand.frames.slice();
@@ -461,39 +473,41 @@ export function throwDice(rng: Rng, shake: number[] | null, hand: HandThrow | nu
     w.step();
     step++;
     if (step % STEPS_PER_FRAME === 0) w.record(frames);
-    // After 3 seconds, slow is still enough: a die creeping down an edge gets its knock instead of creeping for ever.
-    const slow = step > 360 ? 25 : 1;
+    // After 1.5 seconds, slow is still enough: a die creeping down an edge gets its knock instead of creeping for ever.
+    const slow = step > 180 ? 25 : 1;
     const resting = w.dice.every((d) => d.velocity.lengthSquared() < 0.01 * slow && d.angularVelocity.lengthSquared() < 0.04 * slow);
     still = resting ? still + 1 : 0;
     if (still < 24) continue;
-    // A die leaning on an edge or on the other die: the table gets a knock.
+    // A die leaning on an edge of the board or on another die: the table gets a knock, which hops it toward the middle.
     const leaning = w.dice.find((d) => topFace(d.quaternion).level < FLAT);
     if (!leaning || nudges >= 3) break;
     nudges++;
     still = 0;
-    leaning.velocity.set((rng() - 0.5) * 4, 5, (rng() - 0.5) * 4);
+    const { x, z } = leaning.position;
+    const away = Math.hypot(x, z) || 1;
+    leaning.velocity.set((-x / away) * 3 + (rng() - 0.5) * 2, 5, (-z / away) * 3 + (rng() - 0.5) * 2);
     leaning.angularVelocity.set((rng() - 0.5) * 12, (rng() - 0.5) * 12, (rng() - 0.5) * 12);
   }
   if (step % STEPS_PER_FRAME !== 0) w.record(frames);
 
   // The dice numbered, in the hand and in the throw alike.
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < n; i++) {
     const g = CUBE_TURNS[randInt(rng, CUBE_TURNS.length)];
-    turnFrames(held, i, g);
-    turnFrames(frames, i, g);
+    turnFrames(held, i, g, per);
+    turnFrames(frames, i, g, per);
   }
 
   // The faces are read from the recording, so that they are exactly what the board shows.
-  const last = frames.length - 14;
+  const last = frames.length - per;
   const read = (k: number) => topFace({ x: frames[k + 3] / 1000, y: frames[k + 4] / 1000, z: frames[k + 5] / 1000, w: frames[k + 6] / 1000 }).face;
-  const framesCount = frames.length / 14;
-  return { dice: [read(last), read(last + 7)], held, frames, ms: Math.round(((framesCount - 1) * 1000) / THROW_FPS), hits };
+  const framesCount = frames.length / per;
+  return { dice: w.dice.map((_, i) => read(last + 7 * i)), held, frames, ms: Math.round(((framesCount - 1) * 1000) / THROW_FPS), hits };
 }
 
 /** How long the board takes to pick the dice up for a throw it plays back. */
 export const PICKUP_MS = 250;
 
 /** How long a board takes to show a throw: the dice picked up, shaken in the hand, tumbling, and a moment to see them. Bots wait this long before they go on. */
-export function throwShowMs(th: { held: number[]; ms: number }): number {
-  return PICKUP_MS + Math.round(((th.held.length / 14) * 1000) / THROW_FPS) + th.ms + 600;
+export function throwShowMs(th: { held: number[]; ms: number; n?: number }): number {
+  return PICKUP_MS + Math.round(((th.held.length / (7 * (th.n ?? 2))) * 1000) / THROW_FPS) + th.ms + 600;
 }

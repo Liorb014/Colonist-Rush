@@ -2129,54 +2129,67 @@ svg.board {
   fill: rgba(6, 14, 36, 0.55);
   pointer-events: none;
 }
-.maelstrom-ring {
-  fill: none;
-  stroke: #9fe3ff;
-  stroke-width: 0.045;
-  stroke-linecap: round;
-  opacity: 0.7;
+/* The Robber: a hooded bandit in a mask, with his sack of loot. */
+.bandit {
+  filter: drop-shadow(0 0.03px 0.02px rgba(0, 0, 0, 0.45));
 }
-.maelstrom-spin {
-  animation: spin 6s linear infinite;
-}
-.pirate {
-  animation: bob 2.6s ease-in-out infinite;
-  filter: drop-shadow(0 0.05px 0.02px rgba(0, 0, 0, 0.6));
-}
-@keyframes bob {
-  50% {
-    transform: translateY(0.04px) rotate(-1.5deg);
-  }
-}
-.pirate-hull {
-  fill: #2a1a12;
-  stroke: #0b0705;
-  stroke-width: 0.015;
+.bandit-cloak {
+  fill: #3e3550;
+  stroke: #15111c;
+  stroke-width: 0.018;
   stroke-linejoin: round;
 }
-.pirate-trim {
-  stroke: #a3742b;
-  stroke-width: 0.02;
+.bandit-hood {
+  fill: #2f283d;
+  stroke: #15111c;
+  stroke-width: 0.018;
+  stroke-linejoin: round;
 }
-.pirate-mast {
-  stroke: #3a2516;
+.bandit-fold {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 0.014;
+  stroke-linecap: round;
+}
+.bandit-belt {
+  fill: none;
+  stroke: #17121f;
   stroke-width: 0.03;
+  stroke-linecap: round;
 }
-.pirate-sail {
-  fill: url(#g-sail);
-  stroke: #000;
+.bandit-face {
+  fill: #e5b48a;
+  stroke: #6b4426;
+  stroke-width: 0.01;
+}
+.bandit-mask {
+  fill: #111015;
+}
+.bandit-eye {
+  fill: #fff;
+}
+.bandit-scarf {
+  fill: #b8342a;
+  stroke: #5e1610;
   stroke-width: 0.012;
+  stroke-linejoin: round;
 }
-.pirate-skull {
-  fill: #f2efe6;
+.bandit-sack {
+  fill: #b78d55;
+  stroke: #5a4020;
+  stroke-width: 0.018;
+  stroke-linejoin: round;
 }
-.pirate-bones {
-  stroke: #f2efe6;
+.bandit-tie {
+  fill: none;
+  stroke: #5a4020;
   stroke-width: 0.025;
   stroke-linecap: round;
 }
-.pirate-flag {
-  fill: #c62828;
+.bandit-coin {
+  fill: #f2c33c;
+  stroke: #8a6417;
+  stroke-width: 0.012;
 }
 
 /* roads, ships, buildings, guards */

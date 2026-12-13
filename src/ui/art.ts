@@ -196,6 +196,18 @@ const SEA_ROBBER = `<path d="M30 43 V6" stroke-width="2.6"/>
     <circle cx="39.9" cy="27" r="1.2" fill="${INK}" stroke="none"/><circle cx="43.1" cy="27" r="1.2" fill="${INK}" stroke="none"/>
     <path d="M5 40 H59 C58 47 52 53 44 54 H20 C12 53 6 47 5 40 Z" fill="url(#ag-dark)"/>
     <path d="M8 45 H56" stroke="${GOLD}" stroke-width="1.8"/>`;
+/** The Robber: a hooded bandit in a black mask and a red scarf, his sack of loot behind him. */
+const BANDIT = `<path d="M22 27 C9 24 4 40 11 48 C16 54 26 51 26 42 Z" fill="url(#ag-burlap)"/>
+    <path d="M20 27 L16 20 M20 27 L25 21" stroke-width="2.4"/>
+    <circle cx="11.5" cy="41" r="3.6" fill="url(#ag-gold)" stroke-width="1.4"/>
+    <path d="M14 57 C14 43 18 33 25 29 H39 C46 33 50 43 50 57 C40 60 24 60 14 57 Z" fill="url(#ag-slate)"/>
+    <path d="M29 34 C27 42 27 50 28 57 M36 34 C38 42 38 50 37 57" fill="none" stroke-opacity=".3" stroke-width="1.4"/>
+    <path d="M15.5 45 Q32 49 48.5 45" fill="none" stroke-width="2.6"/>
+    <path d="M20 31 C18 19 24 8 32 5 C40 8 46 19 44 31 C38 35 26 35 20 31 Z" fill="url(#ag-ink)"/>
+    <ellipse cx="32" cy="22" rx="8" ry="9" fill="#e8b98f"/>
+    <path d="M23.5 17.5 Q32 15 40.5 17.5 V22.5 Q32 20.5 23.5 22.5 Z" fill="${INK}"/>
+    <circle cx="28.5" cy="19.8" r="1.8" fill="#fff" stroke="none"/><circle cx="35.5" cy="19.8" r="1.8" fill="#fff" stroke="none"/>
+    <path d="M24.5 24.5 H39.5 L32 31.5 Z" fill="url(#ag-red)" stroke-width="1.6"/>`;
 const WAVES = `<path d="M4 54 C9 51 13 51 18 54 C23 57 27 57 32 54 C37 51 41 51 46 54 C51 57 55 57 60 54 V58.5 C55 61 9 61 4 58.5 Z" fill="url(#ag-sea)"/>`;
 
 /** An arrow curling back to the left: undo (mirrored, redo). */
@@ -400,7 +412,7 @@ const DRAWINGS: Record<ArtId, string> = {
 
   // Actions
   chase: `${shadow(30, 51, 19)}
-    <g transform="translate(-1 3) scale(.8)">${SEA_ROBBER}${WAVES}</g>
+    <g transform="translate(-1 3) scale(.8)">${BANDIT}</g>
     <g transform="translate(55 44) rotate(143) scale(.8)">${SWORD}</g>
     <path d="M27 14 L31 8.5 M24 19 L17.5 17 M31.5 19.5 L37 17" stroke="#fff3a6" stroke-width="2.2"/>`,
 
@@ -543,12 +555,6 @@ const DRAWINGS: Record<ArtId, string> = {
     <path d="M7.5 44.5 H56.5" stroke="#c0281d" stroke-width="2.6"/>
     <path d="M4 54 C9 51 13 51 18 54 C23 57 27 57 32 54 C37 51 41 51 46 54 C51 57 55 57 60 54 V58.5 C55 61 9 61 4 58.5 Z" fill="url(#ag-sea)"/>`,
 
-  maelstrom: `<ellipse cx="32" cy="34" rx="29" ry="21" fill="url(#ag-sea)"/>
-    <path d="M29 34 A3 2.2 0 0 1 35 34 A6 4.4 0 0 1 23 34 A9 6.6 0 0 1 41 34 A12 8.8 0 0 1 17 34 A15 11 0 0 1 47 34 A18 13.2 0 0 1 11 34" fill="none" stroke-width="4.4"/>
-    <path d="M29 34 A3 2.2 0 0 1 35 34 A6 4.4 0 0 1 23 34 A9 6.6 0 0 1 41 34 A12 8.8 0 0 1 17 34 A15 11 0 0 1 47 34 A18 13.2 0 0 1 11 34" fill="none" stroke="#e6f6ff" stroke-width="2.2"/>
-    <ellipse cx="32" cy="34" rx="3" ry="2.2" fill="#0c2747" stroke="none"/>
-    <circle cx="52" cy="22" r="1.8" fill="#e6f6ff" stroke-width="1"/><circle cx="13" cy="45" r="1.5" fill="#e6f6ff" stroke-width="1"/>`,
-
   gear: `${shadow(32, 60, 21)}
     ${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<rect x="26.5" y="3" width="11" height="13" rx="2.5" transform="rotate(${a} 32 32)" fill="url(#ag-steel)"/>`).join('')}
     <circle cx="32" cy="32" r="21" fill="url(#ag-steel)"/>
@@ -556,9 +562,12 @@ const DRAWINGS: Record<ArtId, string> = {
     <circle cx="32" cy="32" r="8" fill="url(#ag-slate)"/>
     ${shine('M15.5 27 C17.5 20.5 22 16.5 27 15', 2)}`,
 
-  storm: `${shadow(32, 58, 24)}
+  maelstrom: `${shadow(32, 58, 24)}
     ${SEA_ROBBER}
     ${WAVES}`,
+
+  storm: `${shadow(32, 58, 20)}
+    ${BANDIT}`,
 
   gold: `${shadow(32, 58, 26)}
     <path d="M6 55 L8.5 45.5 L17 40 L26 43.5 L28.5 55 Z" fill="url(#ag-gold)"/>
@@ -1051,7 +1060,7 @@ const DRAWINGS: Record<ArtId, string> = {
     <circle cx="32" cy="5" r="3.4" fill="url(#ag-gold)"/>`,
 
   stormcaller: `${shadow(32, 59, 25)}
-    <g transform="translate(-3 -1) scale(.82)">${SEA_ROBBER}${WAVES}</g>
+    <g transform="translate(-3 -1) scale(.82)">${BANDIT}</g>
     <path d="M45 38.5 C39 42 38 52.5 41.5 56.5 C45.5 59.5 54.5 59.5 58.5 56.5 C62 52.5 61 42 55 38.5 Z" fill="url(#ag-cloth)"/>
     <path d="M44.5 38.5 C47 36 53 36 55.5 38.5" fill="none" stroke-width="1.6"/>
     <path d="M45.5 39.6 H54.5" stroke="#c0281d" stroke-width="2.2"/>
@@ -1321,6 +1330,10 @@ function sprite(): string {
   // Hidden by size, not by display: none, which would switch off the gradients.
   return `<svg id="art-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden"><defs>${GRADIENTS}</defs>${symbols}</svg>`;
 }
+
+/** One drawing as an SVG document of its own, to draw on a canvas. */
+export const artSvg = (id: ArtId): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><defs>${GRADIENTS}</defs><g stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[id]}</g></svg>`;
 
 /** Every drawing, for checks. */
 export const ART_IDS = Object.keys(DRAWINGS) as ArtId[];
