@@ -2659,6 +2659,28 @@ svg.board {
 }
 .roll-btn {
   animation: glow 1.6s ease-in-out infinite;
+  /* 3D rolling: the button is held and dragged to shake the cup. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* 3D rolling: the dice over the board. Taps go through it except while a throw plays (a tap then skips it). */
+.dice-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  display: none;
+  pointer-events: none;
+}
+.dice-stage.on {
+  display: block;
+}
+.dice-stage.skip {
+  pointer-events: auto;
+  cursor: pointer;
 }
 @keyframes glow {
   50% {

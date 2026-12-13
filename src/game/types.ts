@@ -113,7 +113,20 @@ export type MapId = (typeof MAP_IDS)[number];
 export const MAP_SIZES = ['standard', 'large', 'huge'] as const;
 export type MapSize = (typeof MAP_SIZES)[number];
 
-export type DiceMode = 'random' | 'balanced';
+export type DiceMode = 'random' | 'balanced' | 'physics';
+
+/** 3D rolling: one throw as every board plays it back (see dice3d.ts for the recording). */
+export interface DiceThrow {
+  /** The id of the roll's line in the log. */
+  id: number;
+  roller: number;
+  /** The cup's last moments before the dice leave it: x, z pairs in hundredths of a die, 30 a second. */
+  cup: number[];
+  /** From the moment the dice leave the cup, 30 a second: each die's x, y, z in hundredths and its rotation (a quaternion x, y, z, w) in thousandths. */
+  frames: number[];
+  /** How long the dice take to come to rest, in ms. */
+  ms: number;
+}
 
 // ------------------------------------------------------------ custom maps
 
@@ -261,7 +274,7 @@ export interface GameRules {
   discardLimit: number;
   /** The Storm cannot be sent next to players with 2 VP or less. */
   gentleStorm: boolean;
-  /** Balanced dice draw from a shuffled deck of all 36 outcomes, so numbers land close to their odds. */
+  /** Balanced dice draw from a shuffled deck of all 36 outcomes, so numbers land close to their odds; physics dice are thrown in 3D. */
   dice: DiceMode;
   /** Doubles make every producing tile pay out twice. */
   luckyDoubles: boolean;
@@ -325,7 +338,7 @@ export function cleanRules(input: unknown, fallback: GameRules = DEFAULT_RULES):
     targetVp: intIn(o.targetVp, VP_RANGE.min, VP_RANGE.max) ? o.targetVp : fallback.targetVp,
     discardLimit: intIn(o.discardLimit, DISCARD_RANGE.min, DISCARD_RANGE.max) ? o.discardLimit : fallback.discardLimit,
     gentleStorm: typeof o.gentleStorm === 'boolean' ? o.gentleStorm : fallback.gentleStorm,
-    dice: oneOf(o.dice, ['random', 'balanced'] as const) ? o.dice : fallback.dice,
+    dice: oneOf(o.dice, ['random', 'balanced', 'physics'] as const) ? o.dice : fallback.dice,
     // Saves from before the rename call it rushRolls.
     luckyDoubles: typeof (o.luckyDoubles ?? o.rushRolls) === 'boolean' ? ((o.luckyDoubles ?? o.rushRolls) as boolean) : fallback.luckyDoubles,
     twoTwelve: typeof o.twoTwelve === 'boolean' ? o.twoTwelve : fallback.twoTwelve,
@@ -783,7 +796,7 @@ export type CardParams = { resources?: [Resource, Resource]; resource?: Resource
 export type Action =
   | { type: 'placeSetupOutpost'; vertex: number }
   | { type: 'placeSetupRoad'; edge: number }
-  | { type: 'roll' }
+  | { type: 'roll'; shake?: number[] }
   | { type: 'discard'; resources: Partial<ResourceMap>; goods?: Partial<GoodsMap> }
   | { type: 'moveStorm'; hex: number }
   | { type: 'steal'; target: number }

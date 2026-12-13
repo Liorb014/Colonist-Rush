@@ -20,6 +20,8 @@ import { esc } from './html';
 
 /** UI text in Hebrew, keyed by the English text. Values may hold simple HTML; {marks} stay as they are. */
 export const HE: Record<string, string> = {
+  "3D rolling": "גלגול תלת־ממדי",
+  "3D rolling:": "גלגול תלת־ממדי:",
   "Pinch or use + and − to zoom; move the map with two fingers.": "צביטה או + ו־− לזום; הזזת המפה בשתי אצבעות.",
   "Auto: {n} cards": "אוטומטי: {n} קלפים",
   "Auto: {n} of each resource": "אוטומטי: {n} מכל משאב",
@@ -297,6 +299,7 @@ export const HE: Record<string, string> = {
   "Rob a neighbor": "שדידת שכן",
   "Roll": "הטלה",
   "Rolling:": "הטלה:",
+  "Real dice in a cup: hold Roll and move to shake, let go to throw. How they bounce and land decides the roll": "קוביות אמיתיות בכוס: החזיקו את כפתור ההטלה והזיזו כדי לנער, שחררו כדי לזרוק. איך שהן קופצות ונוחתות קובע את התוצאה",
   "Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds": "ההטלות נשלפות מחפיסה מעורבבת של כל 36 התוצאות, כך שהמספרים יוצאים קרוב לסיכויים שלהם",
   "Room": "חדר",
   "Room code": "קוד החדר",
@@ -417,6 +420,7 @@ export const HE: Record<string, string> = {
   "Your turn to settle!": "תורכם להתיישב!",
   "Your turn!": "תורכם!",
   "Your turn: roll the dice": "תורכם: הטילו את הקוביות",
+  "Your turn: hold Roll and move to shake the cup, let go to throw": "תורכם: החזיקו את כפתור ההטלה והזיזו כדי לנער את הכוס, שחררו כדי לזרוק",
   "an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.": "קוביית אירוע מוטלת יחד עם הקוביות, שאחת מהן אדומה. חצי מהפאות שלה מקדמות את צי הפושטים צעד אחד, והחצי השני מראה היכל. כשהצי מגיע לאי ({n} צעדים), הפושטים תוקפים.",
   "anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Storm statue to a land tile (it stops producing) and robs a neighbor.": "כל מי שמחזיק יותר קלפים ממגבלת ההשלכה ({n}) משליך חצי; המטיל מזיז את פסל הסערה למשבצת יבשה (היא מפסיקה להניב) ושודד שכן.",
   "each one around a city of yours raises your own discard limit by {n} (up to {max} walls). They do not hold off the raiders.": "כל חומה מסביב לעיר שלכם מעלה את מגבלת ההשלכה שלכם בלבד ב־{n} (עד {max} חומות). הן לא עוצרות את הפושטים.",
@@ -456,6 +460,7 @@ export const HE: Record<string, string> = {
   "start with a city; cities make goods to raise halls, which bring hall cards (in place of development cards) and crowns; guards defend your cities from a raider fleet": "מתחילים עם עיר; ערים מייצרות סחורות להעלאת היכלות, שמביאים קלפי היכל (במקום קלפי פיתוח) וכתרים; שומרים מגינים על הערים מפני צי פושטים",
   "recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.": "גייסו אותם בפינות שהדרכים שלכם מגיעות אליהן, קדמו אותם (דרגה 3 דורשת את היכל המשמר ברמה 3) והכינו אותם בעזרת חיטה. אחרי כל מתקפה צריך להכין כל שומר מחדש.",
   "roll doubles and every producing tile pays out twice.": "הטילו דאבל וכל משבצת מניבה תניב פעמיים.",
+  "the dice are shaken in a cup and thrown on the board. Hold Roll and move to shake them, let go to throw; how they bounce and land decides the roll.": "הקוביות מנוערות בכוס ונזרקות על הלוח. החזיקו את כפתור ההטלה והזיזו כדי לנער אותן, שחררו כדי לזרוק; איך שהן קופצות ונוחתות קובע את התוצאה.",
   "rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.": "ההטלות נשלפות מחפיסה מעורבבת של כל 36 התוצאות, כך שכל מספר יוצא קרוב לסיכויים שלו.",
   "sail on open water from your coastal buildings or your other ships. A chain switches between roads and ships only at your own building.": "שטות במים פתוחים מהמבנים שלכם על החוף או מספינות אחרות שלכם. רצף עובר בין דרכים לספינות רק במבנה שלכם.",
   "seconds": "שניות",

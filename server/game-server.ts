@@ -6,8 +6,9 @@ import { basename } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { botNeedsToAct, botStep, timeOut } from '../src/game/ai';
 import { TurnClock } from '../src/game/clock';
+import { throwShowMs } from '../src/game/dice3d';
 import { Game, GameError, type GameSave } from '../src/game/game';
-import { isBotLevel, type Action, type BotLevel } from '../src/game/types';
+import { isBotLevel, type Action, type BotLevel, type DiceThrow } from '../src/game/types';
 import {
   BOT_NAMES,
   DEFAULT_ROOM_OPTIONS,
@@ -119,6 +120,9 @@ class Room {
   private saveTimer: Timer | null = null;
   private botTimer: Timer | null = null;
   private botErrors = 0;
+  /** 3D rolling: the last throw sent to the players, and when they will have seen it. */
+  private throwSent: DiceThrow | null = null;
+  private throwUntil = 0;
   private readonly clock: TurnClock;
 
   constructor(
@@ -264,7 +268,13 @@ class Room {
     const g = this.game;
     if (!g) return;
     const timerMs = this.timerMs();
-    this.seats.forEach((s, i) => this.send(s, { t: 'state', state: g.snapshot(i), timerMs }));
+    // A new 3D throw goes out once, with the state it led to; bots wait for the dice to settle.
+    const th = g.lastThrow && g.lastThrow !== this.throwSent ? g.lastThrow : undefined;
+    if (th) {
+      this.throwSent = th;
+      this.throwUntil = Date.now() + throwShowMs(th);
+    }
+    this.seats.forEach((s, i) => this.send(s, { t: 'state', state: g.snapshot(i), timerMs, ...(th ? { throw: th } : {}) }));
     this.keepSafe();
   }
 
@@ -356,7 +366,7 @@ class Room {
     if (this.cfg.botDelayMs >= 0) return this.cfg.botDelayMs;
     if (g.tradeOffer && !g.currentPlayer.isBot) return 500;
     const byPhase: Partial<Record<string, number>> = { setup: 500, roll: 800, discard: 350 };
-    return byPhase[g.phase] ?? 650;
+    return (byPhase[g.phase] ?? 650) + Math.max(0, this.throwUntil - Date.now());
   }
 
   private stopBots(): void {

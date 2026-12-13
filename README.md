@@ -75,7 +75,7 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | Resource cards in the bank | Auto (19 of each, more for 5–6 players or targets above 15 VP), or any number from 5 to 60 of each resource. |
 | Hide bank counts | Off by default. Nobody sees how many cards the bank holds, or how many development cards are left, until the game ends. The bank still runs out as usual. |
 | Development cards | Auto (the usual deck for the players and the target), or set how many of each card the deck holds: Knight, Two Resources, Two Roads, Monopoly and Victory Point (0 to 40 each). Not offered with Guards & Raiders, which has no development cards. |
-| Dice | **Random**, or **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds. |
+| Dice | **Random**; **Balanced**: rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds; or **3D rolling**: real dice shaken in a cup and thrown on the board, under physics. Hold Roll and move to shake the cup, let go to throw: how you shake it, how the dice knock against the cup, each other and the board's edges, and the face that ends up on top decide the roll. The server runs the throw, so nobody can fake one, and every player watches it play back (a tap skips it). A quick click, Space, a bot or the turn timer shakes the cup at random. |
 | Nice Robber | The Storm can't be sent next to players with 2 VP or less, and they can't be robbed. |
 | Lucky doubles | Doubles make every producing tile pay out twice. |
 | 2 & 12 together | The 2 and the 12 share one tile, which pays out on either roll; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11. |

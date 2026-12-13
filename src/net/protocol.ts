@@ -1,5 +1,5 @@
 import { isTurnTimer } from '../game/clock';
-import { DEFAULT_RULES, cleanRules, type Action, type Board, type BotLevel, type GameRules, type Snapshot } from '../game/types';
+import { DEFAULT_RULES, cleanRules, type Action, type Board, type BotLevel, type DiceThrow, type GameRules, type Snapshot } from '../game/types';
 
 export const MAX_SEATS = 6;
 
@@ -115,7 +115,8 @@ export type ServerMsg =
   | { t: 'room'; room: RoomView }
   | { t: 'game'; board: Board; seat: number }
   /** `timerMs`: time left for whoever the game is waiting on, when a turn timer is running. */
-  | { t: 'state'; state: Snapshot; timerMs?: number }
+  /** `throw`: 3D rolling, a new throw for the board to play, sent once with the state it led to. */
+  | { t: 'state'; state: Snapshot; timerMs?: number; throw?: DiceThrow }
   | { t: 'chat'; entries: ChatEntry[]; replace?: boolean }
   /** `missing`: this server has no room with that code. Right after an update it may still be on its way from the last server. */
   | { t: 'error'; message: string; fatal?: boolean; missing?: boolean }

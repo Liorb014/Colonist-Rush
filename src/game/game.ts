@@ -2,9 +2,11 @@ import { assembleBoard, paysOn, tokenLabel, type FogTile } from './board';
 import { describeRes, logTextEn } from './log-text';
 import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
 import { makeRng, randInt, rngPosition, shuffle, type Rng } from './rng';
+import { cleanShake, throwDice } from './dice3d';
 import {
   CARD_INFO,
   CARD_TYPES,
+  type DiceThrow,
   COSTS,
   DEFAULT_RULES,
   GOODS,
@@ -327,6 +329,8 @@ export class Game {
   setupVertex: number | null = null;
   /** Most recent roll; kept after the turn ends so everyone can see it. */
   dice: [number, number] | null = null;
+  /** 3D rolling: the most recent throw, for the boards to play back. Never saved. */
+  lastThrow: DiceThrow | null = null;
   /** Who made the most recent roll. */
   lastRoller: number | null = null;
   hasRolled = false;
@@ -632,7 +636,7 @@ export class Game {
    * send it to players as it is (the server locks it first).
    */
   save(): GameSave {
-    const { listeners: _listeners, rng: _rng, fogHidden: _fog, hexAdj: _adj, ...state } = this as unknown as Record<string, unknown>;
+    const { listeners: _listeners, rng: _rng, fogHidden: _fog, hexAdj: _adj, lastThrow: _throw, ...state } = this as unknown as Record<string, unknown>;
     return { state, fog: [...this.fogHidden], rng: rngPosition(this.rng) };
   }
 
@@ -670,7 +674,7 @@ export class Game {
       case 'placeSetupRoad':
         return this.placeSetupRoad(indexArg(a.edge, edges.length, 'edge'));
       case 'roll':
-        this.roll();
+        this.roll(undefined, cleanShake(a.shake));
         return;
       case 'discard':
         return this.discard(pid, resMapArg(a.resources), goodsMapArg(a.goods));
@@ -1330,9 +1334,11 @@ export class Game {
     return [randInt(this.rng, 6) + 1, randInt(this.rng, 6) + 1];
   }
 
-  roll(forced?: [number, number]): [number, number] {
+  /** `shake`: 3D rolling, how the player shook the cup (see dice3d.ts); without it the dice are shaken for them. */
+  roll(forced?: [number, number], shake?: number[] | null): [number, number] {
     check(this.phase === 'roll', 'You cannot roll now');
-    const d = forced ?? this.rollDice();
+    const thrown = !forced && this.rules.dice === 'physics' ? throwDice(this.rng, shake ?? null) : null;
+    const d = forced ?? thrown?.dice ?? this.rollDice();
     const sum = d[0] + d[1];
     this.dice = d;
     this.lastRoller = this.current;
@@ -1346,6 +1352,7 @@ export class Game {
     const lucky = sum !== 7 && this.luckyDoubles && d[0] === d[1];
     if (sum === 7) this.addLog('storm', 'roll7', { name: p.name }, p.id);
     else this.addLog('roll', 'roll', { name: p.name, sum, doubles: lucky ? 1 : 0 }, p.id);
+    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, cup: thrown.cup, frames: thrown.frames, ms: thrown.ms };
     if (this.rules.raiders) this.rollEventDie(d);
     if ((this.phase as Phase) === 'over') {
       this.emit();

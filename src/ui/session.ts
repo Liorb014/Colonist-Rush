@@ -1,7 +1,8 @@
 import { botNeedsToAct, botStep, timeOut } from '../game/ai';
 import { TurnClock } from '../game/clock';
 import type { Game } from '../game/game';
-import type { Action } from '../game/types';
+import { throwShowMs } from '../game/dice3d';
+import type { Action, DiceThrow } from '../game/types';
 import type { ChatEntry, RoomView } from '../net/protocol';
 
 /** Extra hooks the game screen gets when playing online. */
@@ -49,6 +50,9 @@ export class LocalSession implements Session {
   };
   private speedValue = 1;
   private botTimer: number | null = null;
+  /** 3D rolling: the last throw, and when the board will have shown it (bots wait till then). */
+  private throwSeen: DiceThrow | null = null;
+  private throwUntil = 0;
   private destroyed = false;
   private readonly unsubscribe: () => void;
   private readonly clock = new TurnClock((late) => timeOut(this.game, late));
@@ -69,6 +73,11 @@ export class LocalSession implements Session {
 
   private onChange(): void {
     if (this.destroyed) return;
+    const th = this.game.lastThrow;
+    if (th && th !== this.throwSeen) {
+      this.throwSeen = th;
+      this.throwUntil = Date.now() + throwShowMs(th);
+    }
     this.clock.update(this.game, this.turnTimer);
     this.scheduleBots();
   }
@@ -118,6 +127,6 @@ export class LocalSession implements Session {
         }
       }
       this.scheduleBots();
-    }, base / this.speedValue);
+    }, base / this.speedValue + Math.max(0, this.throwUntil - Date.now()));
   }
 }

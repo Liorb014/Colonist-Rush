@@ -128,7 +128,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       o.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
       t('{n} VP to win', { n: o.targetVp }),
       t('Discard limit: {n}', { n: o.discardLimit }),
-      o.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
+      o.dice === 'balanced' ? t('Balanced dice') : o.dice === 'physics' ? t('3D rolling') : t('Random dice'),
       o.gentleStorm ? t('Nice Robber') : '',
       o.luckyDoubles ? t('Lucky doubles') : '',
       o.twoTwelve ? t('2 & 12 together') : '',
@@ -220,6 +220,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       <div class="field"><span>${t('Dice')}</span>${seg('dice', [
         ['random', t('Random'), t('Every roll is independent')],
         ['balanced', t('Balanced'), t('Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds')],
+        ['physics', t('3D rolling'), t('Real dice in a cup: hold Roll and move to shake, let go to throw. How they bounce and land decides the roll')],
       ], o.dice)}</div>
       ${timer}
       ${amountsHtml(o, v.players)}

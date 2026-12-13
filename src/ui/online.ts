@@ -1,5 +1,5 @@
 import { Game } from '../game/game';
-import { BOT_LEVELS, isBotLevel, type Action, type Board, type BotLevel, type Snapshot } from '../game/types';
+import { BOT_LEVELS, isBotLevel, type Action, type Board, type BotLevel, type DiceThrow, type Snapshot } from '../game/types';
 import { NetClient } from '../net/client';
 import { MAX_SEATS, cleanColor, tooClose, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
 import { art } from './art';
@@ -304,7 +304,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         break;
       case 'state':
         deadline = msg.timerMs === undefined ? null : Date.now() + msg.timerMs;
-        handleState(msg.state);
+        handleState(msg.state, msg.throw);
         break;
       case 'chat':
         chat = msg.replace ? msg.entries : [...chat, ...msg.entries].slice(-60);
@@ -339,8 +339,9 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
     }
   });
 
-  function handleState(state: Snapshot): void {
+  function handleState(state: Snapshot, th?: DiceThrow): void {
     if (session) {
+      if (th) session.game.lastThrow = th;
       session.game.applySnapshot(state);
       return;
     }

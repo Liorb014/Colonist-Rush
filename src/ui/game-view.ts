@@ -35,6 +35,7 @@ import { CardTips } from './card-tip';
 import { sound, type Sfx } from './audio';
 import { LOOK_3D, LOOK_FLAT, boardBox, renderBoard, type Highlight } from './board-view';
 import { BoardCamera } from './camera';
+import type { DiceStage } from './dice3d-view';
 import { fitFleet } from './fleet';
 import { buzz, esc, isPhone, morphHtml, setHtml, showToast } from './html';
 import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, markNames, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
@@ -289,6 +290,13 @@ export class GameView {
   private alertKey = '';
   private diceAnimUntil = 0;
   private diceTimer: number | null = null;
+  /** 3D rolling: the dice on the board (loaded for rooms that throw them), the throw last shown, and the player's own shake. */
+  private dice3d: DiceStage | null = null;
+  private throwShown = 0;
+  private throwPlaying = false;
+  private shook = false;
+  private shakeEnded = 0;
+  private gone = false;
   private bannerTimer: number | null = null;
   private robTimer: number | null = null;
   /** Guards & Raiders: the fleet's step as last drawn, and whether it has just come home from a raid. */
@@ -422,6 +430,8 @@ export class GameView {
       root.querySelector('.chat-form')!.addEventListener('submit', this.onChatSubmit);
     }
     root.addEventListener('click', this.onClick);
+    root.addEventListener('pointerdown', this.onPointerDown);
+    if (g.rules.dice === 'physics') this.loadDice3d();
     this.cardTips = new CardTips(root, (key) => this.cardTip(key));
     window.addEventListener('keydown', this.onKey);
     document.addEventListener('visibilitychange', this.onVisible);
@@ -436,8 +446,13 @@ export class GameView {
   }
 
   destroy(): void {
+    this.gone = true;
     for (const u of this.unsubs) u();
     this.root.removeEventListener('click', this.onClick);
+    this.root.removeEventListener('pointerdown', this.onPointerDown);
+    this.stopShakeListeners();
+    this.dice3d?.destroy();
+    this.dice3d = null;
     this.cardTips?.destroy();
     window.removeEventListener('keydown', this.onKey);
     document.removeEventListener('visibilitychange', this.onVisible);
@@ -511,8 +526,81 @@ export class GameView {
     return g.phase === 'setup' ? `s${g.setupIndex}` : `t${g.turn}`;
   }
 
-  private onGameChange(): void {
+  /** 3D rolling: three.js only comes down for rooms that use it. Without WebGL the rolls just show as usual. */
+  private loadDice3d(): void {
+    import('./dice3d-view')
+      .then(({ DiceStage }) => {
+        if (this.gone) return;
+        this.dice3d = new DiceStage(this.root.querySelector('.board-wrap')!);
+        this.render();
+      })
+      .catch((err) => console.warn('3D dice are not available', err));
+  }
+
+  /** 3D rolling: holding Roll picks up the cup, moving shakes it and letting go throws. */
+  private onPointerDown = (ev: PointerEvent): void => {
+    const stage = this.dice3d;
     const g = this.g;
+    if (!stage || ev.button !== 0 || !(ev.target as Element).closest('[data-action="roll"]')) return;
+    if (!this.myTurn || g.phase !== 'roll' || g.rules.dice !== 'physics' || this.throwPlaying || stage.busy) return;
+    ev.preventDefault();
+    stage.beginShake(ev.clientX, ev.clientY);
+    window.addEventListener('pointermove', this.onShakeMove);
+    window.addEventListener('pointerup', this.onShakeEnd);
+    window.addEventListener('pointercancel', this.onShakeCancel);
+  };
+
+  private onShakeMove = (ev: PointerEvent): void => {
+    this.dice3d?.moveShake(ev.clientX, ev.clientY);
+  };
+
+  private onShakeEnd = (ev: PointerEvent): void => {
+    this.stopShakeListeners();
+    const stage = this.dice3d;
+    if (!stage) return;
+    stage.moveShake(ev.clientX, ev.clientY);
+    const shake = stage.endShake();
+    // The click that follows this is not another roll.
+    this.shakeEnded = Date.now();
+    this.shook = !!shake;
+    if (!this.act(shake ? { type: 'roll', shake } : { type: 'roll' })) {
+      this.shook = false;
+      stage.cancelShake();
+    }
+  };
+
+  private onShakeCancel = (): void => {
+    this.stopShakeListeners();
+    this.dice3d?.cancelShake();
+  };
+
+  private stopShakeListeners(): void {
+    window.removeEventListener('pointermove', this.onShakeMove);
+    window.removeEventListener('pointerup', this.onShakeEnd);
+    window.removeEventListener('pointercancel', this.onShakeCancel);
+  }
+
+  private onGameChange(): void {
+    // A throw is on the board: the rest waits until the dice settle, so that they don't give the roll away.
+    if (this.throwPlaying) return;
+    const g = this.g;
+    const th = g.lastThrow;
+    if (th && this.dice3d && th.id > this.seenLog && th.id !== this.throwShown) {
+      this.throwShown = th.id;
+      this.throwPlaying = true;
+      const live = this.shook && th.roller === this.meId;
+      this.shook = false;
+      this.dice3d.play(th, {
+        live,
+        red: g.rules.raiders,
+        onRelease: () => sound.play('dice'),
+        onSettled: () => {
+          this.throwPlaying = false;
+          if (!this.gone) this.onGameChange();
+        },
+      });
+      return;
+    }
     const myName = this.me.name;
     const sounds = new Set<Sfx>();
     for (const entry of g.log) {
@@ -561,7 +649,7 @@ export class GameView {
     const k = e.k ?? '';
     const p = e.p ?? {};
     const mine = e.player === this.meId;
-    if (k === 'roll' || k === 'roll7') {
+    if ((k === 'roll' || k === 'roll7') && e.id !== this.throwShown) {
       sounds.add('dice');
       this.diceAnimUntil = Date.now() + 750;
       if (this.diceTimer !== null) clearTimeout(this.diceTimer);
@@ -917,7 +1005,7 @@ export class GameView {
         this.hideRobbed();
         break;
       case 'roll':
-        this.act({ type: 'roll' });
+        if (Date.now() - this.shakeEnded > 600) this.act({ type: 'roll' });
         break;
       case 'end':
         this.mode = null;
@@ -1274,7 +1362,10 @@ export class GameView {
         return home ? t('Place your first settlement on a home island.') : t('Place your first settlement.');
       }
       case 'roll':
-        return `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
+        // 3D rolling: Space still throws, shaken for the player.
+        return this.dice3d && this.g.rules.dice === 'physics'
+          ? `${t('Your turn: hold Roll and move to shake the cup, let go to throw')} <kbd>Space</kbd>`
+          : `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
       case 'storm': {
         if (g.chasing) return t('Your guard chases the Storm: pick a new land tile for it.');
         if (g.sweep) return `${art('stormcaller')} <b>${hallCardName('stormcaller')}</b>: ${t('move the Storm, then take 1 card at random from everyone beside it.')}`;
@@ -1309,6 +1400,7 @@ export class GameView {
   }
 
   private render(): void {
+    if (this.throwPlaying) return;
     const g = this.g;
     const look = prefs().view3d ? LOOK_3D : LOOK_FLAT;
     this.camera.setBox(boardBox(g, look));
@@ -2308,7 +2400,7 @@ export class GameView {
       r.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
       t('{n} VP to win', { n: r.targetVp }),
       t('Discard limit: {n}', { n: r.discardLimit }),
-      r.dice === 'balanced' ? t('Balanced dice') : t('Random dice'),
+      r.dice === 'balanced' ? t('Balanced dice') : r.dice === 'physics' ? t('3D rolling') : t('Random dice'),
       r.gentleStorm ? t('Nice Robber') : '',
       r.luckyDoubles ? t('Lucky doubles') : '',
       r.twoTwelve ? t('2 & 12 together') : '',
@@ -2348,6 +2440,7 @@ export class GameView {
         ${r.gentleStorm ? li(t('Nice Robber:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
         ${gold ? li(`${art('gold')} ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
+        ${r.dice === 'physics' ? li(t('3D rolling:'), t('the dice are shaken in a cup and thrown on the board. Hold Roll and move to shake them, let go to throw; how they bounce and land decides the roll.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
         ${li(t('Bonuses:'), r.raiders ? t('Longest Road (5+ in a chain) is worth 2 VP.') : t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}
