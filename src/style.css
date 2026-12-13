@@ -722,7 +722,30 @@ label.toggle small {
 }
 .share-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
+}
+/* Big buttons: Copy link takes the row, Share is a square beside it. */
+.share-actions button {
+  min-height: 46px;
+  padding: 10px 18px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.share-actions button .art {
+  width: 1.35em;
+  height: 1.35em;
+}
+.share-actions [data-action='copy'] {
+  flex: 1;
+}
+.share-actions [data-action='share'] {
+  flex: none;
+  width: 46px;
+  padding: 0;
 }
 .seats {
   list-style: none;
