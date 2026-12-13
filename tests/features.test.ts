@@ -134,6 +134,31 @@ describe('Rush mode', () => {
     expect(game.dice).not.toBeNull();
   });
 
+  it('leaves players to throw their own dice in 3D rolling, while bots still roll by themselves', () => {
+    const game = new Game({ players: [...people(1), ...bots(2)], seed: 9, rushMode: true, dice: 'physics' });
+    const owed = () => {
+      for (let i = 0; i < 60 && game.phase !== 'main' && game.phase !== 'roll' && game.phase !== 'over'; i++) {
+        if (!botStep(game)) for (const pid of game.waitingOn()) forceMove(game, pid);
+      }
+    };
+    while (game.phase === 'setup') if (!botStep(game)) forceMove(game, game.current);
+    let thrown = 0;
+    for (let turn = 0; turn < 6 && game.phase !== 'over'; turn++) {
+      owed();
+      const bot = game.currentPlayer.isBot;
+      expect(game.hasRolled).toBe(bot);
+      if (!bot) {
+        thrown++;
+        expect(game.phase).toBe('roll');
+        expect(game.mayBuild((game.current + 1) % 3)).toBe(true);
+        game.apply(game.current, { type: 'roll' });
+        owed();
+      }
+      if (game.phase === 'main') game.endTurn();
+    }
+    expect(thrown).toBeGreaterThan(0);
+  });
+
   it('lets anyone propose a deal at any time', () => {
     const game = pastSetup({ seed: 6, rushMode: true, players: people(3) });
     give(game, 2, { timber: 2 });

@@ -17,17 +17,19 @@ import {
   WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CUP_RANGE_X, CUP_RANGE_Z, CUP_Y, FACE_ORDER, MAX_SHAKE, PICKUP_MS, SHAKE_UNIT, THROW_FPS, TRAY_D, TRAY_W, cleanShake, cupTrack } from '../game/dice3d';
-import type { DiceThrow } from '../game/types';
+import { CUP_IN, CUP_RANGE_X, CUP_RANGE_Z, CUP_Y, DiceWorld, cleanHand, FACE_ORDER, HELD_FRAMES, PICKUP_MS, STEP, STEPS_PER_FRAME, THROW_FPS, TRAY_D, TRAY_W } from '../game/dice3d';
+import type { DiceThrow, HandThrow } from '../game/types';
 import { sound } from './audio';
 
 /**
  * 3D rolling on the board. At the start of a turn the dice wait on the board;
- * the player whose turn it is picks them up (press on them), shakes them in
- * the hand (move) and throws them (let go): the hand's path goes to the rules
- * engine, which throws the dice under physics and records the throw (see
- * game/dice3d.ts). Every board plays that recording back; nothing is decided
- * here. Once the dice have shown the roll they go away until the next turn.
+ * the player whose turn it is picks them up (press on them) and shakes them
+ * (move): here the physics runs the hand, so the dice knock about in it under
+ * the pointer. Letting go throws them: they fly on at once, and how they lay
+ * and moved goes to the rules engine, which throws them under physics and
+ * records the throw (see game/dice3d.ts). The recording takes over from the
+ * dice here as it comes; every other board plays it back, the shaking in the
+ * hand included. Once the dice have shown the roll they go away until the next turn.
  */
 
 const PIPS: Record<number, Array<[number, number]>> = {
@@ -70,15 +72,20 @@ function faceTexture(n: number, red: boolean): CanvasTexture {
 const dieMaterials = (red: boolean) =>
   FACE_ORDER.map((n) => new MeshPhysicalMaterial({ map: faceTexture(n, red), roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.15, emissive: 0xffd36b, emissiveIntensity: 0 }));
 
-const clampInt = (v: number, max: number) => Math.max(-max, Math.min(max, Math.round(v)));
+const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
 const ease = (k: number) => 1 - (1 - k) * (1 - k);
 
 /** The camera leans this far (radians) from straight down, so the dice show their sides. */
 const TILT = 0.3;
 /** The dice drop onto the board this long when a turn starts. */
 const DROP_MS = 380;
-/** The dice blend this long from the hand into the recorded throw. */
-const BLEND_MS = 120;
+/** The dice blend this long from where they are into the recorded throw. */
+const BLEND_MS = 200;
+/** The dice are lifted into the hand this long. */
+const LIFT_MS = 140;
+/** For the player whose throw it is, the waiting dice hop now and then, this long. */
+const HOP_MS = 320;
+const HOP_EVERY = 4000;
 /** Once they rest the dice show the roll this long, then fade out this long. */
 const REST_MS = 1900;
 const FADE_MS = 500;
@@ -98,9 +105,25 @@ export interface PlayOptions {
   onSettled: () => void;
 }
 
+/** The knocks in frames of the dice (where a die's motion turns sharply), for their sound: frame and how hard, in pairs. */
+function knocksIn(f: number[]): number[] {
+  const out: number[] = [];
+  for (let i = 1; i + 1 < f.length / 14; i++) {
+    let hard = 0;
+    for (let k = i * 14; k < i * 14 + 14; k += 7) {
+      let s = 0;
+      for (let m = 0; m < 3; m++) s += ((f[k + 14 + m] - 2 * f[k + m] + f[k - 14 + m]) * THROW_FPS) ** 2;
+      hard = Math.max(hard, Math.sqrt(s) / 100);
+    }
+    // Falling alone turns a die's motion about 7 a frame; a knock, much more.
+    if (hard > 14) out.push(i, Math.min(40, Math.round(hard / 1.5)));
+  }
+  return out;
+}
+
 export class DiceStage {
-  /** The player let go of the dice: the hand's path, to send with the roll. */
-  onThrow: (shake: number[] | null) => void = () => {};
+  /** The player let go of the dice: how they lay and moved, to send with the roll. */
+  onThrow: (hand: HandThrow) => void = () => {};
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
@@ -114,31 +137,37 @@ export class DiceStage {
   private portrait = false;
   private state: State = 'idle';
   private stateStart = 0;
-  private lastTick = 0;
   // What the board wants: dice waiting for this turn's roll, mine to throw, the second one red.
   private wantWaiting = false;
   private mine = false;
   private redDie = false;
-  // The hand.
+  // The hand: the pointer that holds the dice, and the physics of the dice in it (and flying from it, until the throw comes back).
   private pointerId = -1;
   private pointer = { x: 0, y: 0 };
-  private samples: number[] = [];
-  private sampleTimer: number | null = null;
+  private sim: DiceWorld | null = null;
+  private simAt = 0;
+  private simSteps = 0;
+  private heldFrames: number[] = [];
+  private releasedAt = 0;
+  private knockAt = 0;
   private thrownTimer: number | null = null;
   private clickTimer: number | null = null;
+  private readonly hopTimer: number;
+  private hopAt = -Infinity;
   private swallowClick = false;
-  private lastRattle = 0;
-  private readonly spin = [new Vector3(1, 0.3, 0.2).normalize(), new Vector3(-0.2, 0.5, 1).normalize()];
   // Where the dice were when they were picked up or thrown, to move on smoothly from there.
   private from: Array<{ p: Vector3; q: Quaternion }> = [];
   // The throw being played.
   private th: DiceThrow | null = null;
   private opts: PlayOptions | null = null;
   private hitAt = 0;
+  private heldHits: number[] = [];
+  private blendStart = 0;
+  /** The recording takes over dice already flying here: they keep their place, and only their numbers change. */
+  private takeOver = false;
   private settled = false;
   private readonly qa = new Quaternion();
   private readonly qb = new Quaternion();
-  private readonly dq = new Quaternion();
 
   constructor(private readonly host: HTMLElement) {
     this.renderer = new WebGLRenderer({ alpha: true, antialias: true });
@@ -180,11 +209,13 @@ export class DiceStage {
     this.sizeWatch = new ResizeObserver(() => this.fit());
     this.sizeWatch.observe(host);
     this.fit();
+    this.hopTimer = window.setInterval(() => this.hop(), HOP_EVERY);
   }
 
   destroy(): void {
     this.endGrab();
     for (const t of [this.thrownTimer, this.clickTimer]) if (t !== null) clearTimeout(t);
+    clearInterval(this.hopTimer);
     this.renderer.setAnimationLoop(null);
     this.sizeWatch.disconnect();
     this.host.removeEventListener('pointerdown', this.onDown, { capture: true });
@@ -239,13 +270,11 @@ export class DiceStage {
     this.swallow(ev);
     this.pointerId = ev.pointerId;
     this.pointer = { x: ev.clientX, y: ev.clientY };
-    this.samples = [];
-    this.sample();
-    this.sampleTimer = window.setInterval(() => this.sample(), 1000 / THROW_FPS);
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onCancel);
     this.keepFrom();
+    this.grab();
     this.setState('held');
     sound.play('dice');
   };
@@ -255,17 +284,31 @@ export class DiceStage {
   };
 
   private onUp = (ev: PointerEvent): void => {
-    if (ev.pointerId !== this.pointerId) return;
+    if (ev.pointerId !== this.pointerId || !this.sim) return;
     this.pointer = { x: ev.clientX, y: ev.clientY };
-    this.sample();
+    const now = performance.now();
+    this.advance(now);
     this.endGrab();
-    const shake = cleanShake(this.samples);
+    // The hand opens: the dice fly on here at once, and how they lay and moved goes with the roll.
+    const sim = this.sim;
+    const frames = this.heldFrames.slice(-(HELD_FRAMES - 1) * 14);
+    sim.record(frames);
+    const motion: number[] = [];
+    for (const d of sim.dice) {
+      for (const v of [d.velocity, d.angularVelocity]) motion.push(Math.round(v.x * 100), Math.round(v.y * 100), Math.round(v.z * 100));
+    }
+    const hand = [Math.round(sim.hand.vx * 100), Math.round(sim.hand.vz * 100)];
+    // The dice fly on here from just what the engine gets, so that both throw them alike.
+    const sent = cleanHand({ frames, motion, hand });
+    if (sent) sim.letGo(sent);
+    sim.release();
+    this.releasedAt = now;
     this.setState('thrown');
     this.thrownTimer = window.setTimeout(() => {
       this.thrownTimer = null;
       if (this.state === 'thrown') this.putBack();
     }, THROWN_MS);
-    this.onThrow(shake);
+    this.onThrow({ frames, motion, hand });
   };
 
   private onCancel = (ev: PointerEvent): void => {
@@ -301,8 +344,6 @@ export class DiceStage {
   }
 
   private endGrab(): void {
-    if (this.sampleTimer !== null) clearInterval(this.sampleTimer);
-    this.sampleTimer = null;
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
     window.removeEventListener('pointercancel', this.onCancel);
@@ -323,58 +364,80 @@ export class DiceStage {
     return !!p && this.dice.some((d) => d.visible && Math.hypot(d.position.x - p.x, d.position.z - p.z) < 1.4);
   }
 
-  /** Where the hand is: right under the pointer, in whole tenths, within reach of the board. */
+  /** Where the hand is: right under the pointer, within reach of the board. */
   private handTarget(): [number, number] {
     const p = this.toTray(this.pointer.x, this.pointer.y, CUP_Y) ?? { x: 0, z: 0 };
-    return [clampInt(p.x * SHAKE_UNIT, CUP_RANGE_X * SHAKE_UNIT), clampInt(p.z * SHAKE_UNIT, CUP_RANGE_Z * SHAKE_UNIT)];
+    return [clamp(p.x, CUP_RANGE_X), clamp(p.z, CUP_RANGE_Z)];
   }
 
-  private sample(): void {
-    this.samples.push(...this.handTarget());
-    if (this.samples.length > MAX_SHAKE * 2) this.samples.splice(0, this.samples.length - MAX_SHAKE * 2);
-  }
-
-  /** The dice in the hand at (x, z), moving at (vx, vz): rattling and turning, faster the harder they are shaken. */
-  private placeHeld(x: number, z: number, vx: number, vz: number, dt: number, now: number, lift = 1): void {
-    const speed = Math.sqrt(vx * vx + vz * vz);
-    const shake = Math.min(1, speed / 12);
-    this.dice.forEach((d, i) => {
-      const side = i ? 1 : -1;
-      const jig = 0.06 + 0.16 * shake;
-      const tx = x + side * 0.62 + Math.sin(now * 0.037 + i * 2.1) * jig;
-      const ty = CUP_Y + Math.sin(now * 0.021 + i * 1.7) * (0.12 + 0.2 * shake);
-      const tz = z + side * 0.22 + Math.cos(now * 0.029 + i * 1.3) * jig;
-      if (lift < 1) {
-        const k = ease(lift);
-        const f = this.from[i];
-        d.position.set(f.p.x + (tx - f.p.x) * k, f.p.y + (ty - f.p.y) * k, f.p.z + (tz - f.p.z) * k);
-      } else d.position.set(tx, ty, tz);
-      const axis = this.spin[i];
-      axis.x += (Math.random() - 0.5) * 0.3;
-      axis.y += (Math.random() - 0.5) * 0.3;
-      axis.z += (Math.random() - 0.5) * 0.3;
-      axis.normalize();
-      this.dq.setFromAxisAngle(axis, (4 + speed * 0.6) * dt);
-      d.quaternion.premultiply(this.dq);
+  /** The hand closes around the dice, which lie in it as they lay on the board: from here the physics moves them. */
+  private grab(): void {
+    const [x, z] = this.handTarget();
+    const sim = new DiceWorld();
+    sim.grab(x, z);
+    sim.dice.forEach((die, i) => {
+      const q = this.dice[i].quaternion;
+      die.position.set(x + (i ? 0.75 : -0.75), CUP_Y - CUP_IN + 0.52, z);
+      die.quaternion.set(q.x, q.y, q.z, q.w);
     });
-    if (speed > 9 && now - this.lastRattle > 650) {
-      this.lastRattle = now;
-      sound.play('dice');
+    sim.onKnock = (v) => this.knock(v);
+    this.sim = sim;
+    this.simAt = performance.now();
+    this.simSteps = 0;
+    this.heldFrames = [];
+    sim.record(this.heldFrames);
+  }
+
+  /** Runs the physics up to `now`: while the dice are held, the hand follows the pointer. */
+  private advance(now: number): void {
+    const sim = this.sim!;
+    const ms = STEP * 1000;
+    // After a stall (a hidden tab) the dice go on from where they were rather than race to catch up.
+    this.simAt = Math.max(this.simAt, now - 200);
+    const held = this.state === 'held';
+    const [tx, tz] = held ? this.handTarget() : [0, 0];
+    while (this.simAt + ms <= now) {
+      this.simAt += ms;
+      if (!held) {
+        sim.step();
+        continue;
+      }
+      sim.shake(tx, tz);
+      if (++this.simSteps % STEPS_PER_FRAME === 0) {
+        sim.record(this.heldFrames);
+        if (this.heldFrames.length > HELD_FRAMES * 14) this.heldFrames.splice(0, 14);
+      }
     }
   }
 
-  /** The dice in the hand from its samples: the same path the game throws them from. */
-  private drawHand(dt: number, now: number): void {
-    const s = this.state === 'held' ? [...this.samples, ...this.handTarget()] : this.samples;
-    if (s.length < 2) return;
-    const track = cupTrack(s);
-    const n = track.length / 2;
-    const x = track[2 * n - 2];
-    const z = track[2 * n - 1];
-    const vx = n > 1 ? (x - track[2 * n - 4]) * 120 : 0;
-    const vz = n > 1 ? (z - track[2 * n - 3]) * 120 : 0;
-    const lift = this.state === 'held' ? Math.min(1, (now - this.stateStart) / 140) : 1;
-    this.placeHeld(x, z, vx, vz, dt, now, lift);
+  /** The dice where the physics has them; `lift` of the way there from where they were, as they are picked up. */
+  private drawSim(lift: number): void {
+    this.dice.forEach((d, i) => {
+      const b = this.sim!.dice[i];
+      d.position.set(b.position.x, b.position.y, b.position.z);
+      d.quaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+      if (lift < 1) {
+        const k = ease(lift);
+        d.position.lerpVectors(this.from[i].p, d.position, k);
+        d.quaternion.slerpQuaternions(this.from[i].q, d.quaternion.clone(), k);
+      }
+    });
+  }
+
+
+  /** A die knocks in the hand or on the board here: its sound, not too many at once. */
+  private knock(v: number): void {
+    const now = performance.now();
+    if (v < 2.5 || now - this.knockAt < 45) return;
+    this.knockAt = now;
+    sound.knock(Math.min(40, v) / 30);
+  }
+
+  /** The dice waiting for my throw hop now and then, to show where they are. */
+  private hop(): void {
+    if (this.state !== 'waiting' || !this.mine || this.pointerId !== -1 || performance.now() - this.stateStart < 2000) return;
+    this.hopAt = performance.now();
+    this.renderer.setAnimationLoop(this.frame);
   }
 
   // ---------------------------------------------------------------- the throw
@@ -398,16 +461,28 @@ export class DiceStage {
     if (!this.dice[0].visible) this.placeAtRest();
     for (const d of this.dice) d.visible = true;
     this.keepFrom();
-    if (live) this.startThrow();
+    // Thrown here: the recording takes over from the dice in the air, as far into the throw as they are.
+    this.takeOver = live;
+    if (live) this.startThrow(this.releasedAt);
     else {
+      this.sim = null;
+      this.heldHits = knocksIn(th.held);
       this.setState('replay');
       sound.play('dice');
     }
   }
 
-  private startThrow(): void {
+  /** The recorded throw from its start at `at` (now, unless the dice are already flying), blending in from where the dice are. */
+  private startThrow(at = performance.now()): void {
     this.keepFrom();
+    this.sim = null;
     this.setState('throw');
+    this.stateStart = at;
+    this.blendStart = performance.now();
+    // Knocks already heard here.
+    const hits = this.th!.hits;
+    const f = ((this.blendStart - at) * THROW_FPS) / 1000;
+    while (this.hitAt < hits.length && hits[this.hitAt] < f) this.hitAt += 2;
   }
 
   private settle(): void {
@@ -421,13 +496,12 @@ export class DiceStage {
   private skip(): void {
     if (!this.th) return;
     if (this.state === 'replay') this.startThrow();
-    this.showFrame(this.th.frames.length / 14 - 1, 0, 1);
+    this.showFrame(this.th.frames, this.th.frames.length / 14 - 1, 0, 1);
     this.settle();
   }
 
-  /** Both dice at frame `i`, `a` of the way to the next one, `k` of the way there from where they were. */
-  private showFrame(i: number, a: number, k: number): void {
-    const f = this.th!.frames;
+  /** Both dice at frame `i` of a recording, `a` of the way to the next one, `k` of the way there from where they were. */
+  private showFrame(f: number[], i: number, a: number, k: number): void {
     const n = f.length / 14;
     const j = Math.min(i + 1, n - 1);
     this.dice.forEach((die, d) => {
@@ -441,7 +515,7 @@ export class DiceStage {
       if (k < 1) {
         const from = this.from[d];
         die.position.lerpVectors(from.p, die.position, ease(k));
-        die.quaternion.slerpQuaternions(from.q, die.quaternion.clone(), ease(k));
+        if (!this.takeOver) die.quaternion.slerpQuaternions(from.q, die.quaternion.clone(), ease(k));
       }
     });
   }
@@ -462,15 +536,17 @@ export class DiceStage {
 
   private frame = (now: number): void => {
     const t = now - this.stateStart;
-    const dt = Math.min(0.05, (now - (this.lastTick || now)) / 1000);
-    this.lastTick = now;
     switch (this.state) {
       case 'waiting': {
-        // The dice drop onto the board, bounce once and lie still (then the drawing stops).
+        // The dice drop onto the board and bounce once; for the player whose throw it is they hop now and then.
         const k = Math.min(1, t / DROP_MS);
-        const bounce = k < 0.7 ? 1 - (k / 0.7) ** 2 : 0.18 * Math.sin(((k - 0.7) / 0.3) * Math.PI);
-        for (const d of this.dice) d.position.y = 0.5 + 3 * bounce;
-        if (k >= 1) {
+        const drop = 3 * (k < 0.7 ? 1 - (k / 0.7) ** 2 : 0.18 * Math.sin(((k - 0.7) / 0.3) * Math.PI));
+        const h = (now - this.hopAt) / HOP_MS;
+        this.dice.forEach((d, i) => {
+          const hk = h - i * 0.2;
+          d.position.y = 0.5 + drop + (hk > 0 && hk < 1 ? 0.7 * Math.sin(Math.PI * hk) : 0);
+        });
+        if (k >= 1 && h >= 1.2) {
           this.renderer.render(this.scene, this.camera);
           this.renderer.setAnimationLoop(null);
           return;
@@ -479,29 +555,33 @@ export class DiceStage {
       }
       case 'held':
       case 'thrown':
-        this.drawHand(dt, now);
+        this.advance(now);
+        this.drawSim(this.state === 'held' ? (now - this.stateStart) / LIFT_MS : 1);
         break;
       case 'replay': {
-        const c = this.th!.cup;
-        const n = c.length / 2;
+        // Picked up off the board, then shaken in the hand as the player shook them.
+        const h = this.th!.held;
+        const n = h.length / 14;
         if (n === 0) {
           this.startThrow();
           break;
         }
         if (t < PICKUP_MS) {
-          this.placeHeld(c[0] / 100, c[1] / 100, 0, 0, dt, now, t / PICKUP_MS);
+          this.showFrame(h, 0, 0, t / PICKUP_MS);
           break;
         }
         const f = ((t - PICKUP_MS) * THROW_FPS) / 1000;
+        while (this.hitAt < this.heldHits.length && this.heldHits[this.hitAt] <= f) {
+          sound.knock(this.heldHits[this.hitAt + 1] / 30);
+          this.hitAt += 2;
+        }
         if (f >= n - 1) {
+          this.showFrame(h, n - 1, 0, 1);
+          this.hitAt = 0;
           this.startThrow();
           break;
         }
-        const i = Math.floor(f);
-        const a = f - i;
-        const x = (c[2 * i] + (c[2 * i + 2] - c[2 * i]) * a) / 100;
-        const z = (c[2 * i + 1] + (c[2 * i + 3] - c[2 * i + 1]) * a) / 100;
-        this.placeHeld(x, z, ((c[2 * i + 2] - c[2 * i]) * THROW_FPS) / 100, ((c[2 * i + 3] - c[2 * i + 1]) * THROW_FPS) / 100, dt, now);
+        this.showFrame(h, Math.floor(f), f - Math.floor(f), 1);
         break;
       }
       case 'throw': {
@@ -513,10 +593,11 @@ export class DiceStage {
           sound.knock(th.hits[this.hitAt + 1] / 30);
           this.hitAt += 2;
         }
-        if (f >= n - 1) {
-          this.showFrame(n - 1, 0, 1);
+        const blend = (now - this.blendStart) / BLEND_MS;
+        if (f >= n - 1 && blend >= 1) {
+          this.showFrame(th.frames, n - 1, 0, 1);
           this.settle();
-        } else this.showFrame(Math.floor(f), f - Math.floor(f), t / BLEND_MS);
+        } else this.showFrame(th.frames, Math.min(Math.floor(f), n - 1), Math.min(1, f - Math.floor(f)), blend);
         break;
       }
       case 'rest': {
@@ -556,7 +637,6 @@ export class DiceStage {
   private setState(s: State): void {
     this.state = s;
     this.stateStart = performance.now();
-    this.lastTick = 0;
     this.canvas.classList.toggle('on', s !== 'idle');
     this.canvas.classList.toggle('skip', this.busy);
     this.host.style.cursor = s === 'held' ? 'grabbing' : '';
@@ -564,6 +644,8 @@ export class DiceStage {
   }
 
   private enterWaiting(): void {
+    this.sim = null;
+    this.hopAt = -Infinity;
     this.placeAtRest();
     this.dice[0].material = this.white;
     this.dice[1].material = this.redDie ? this.red : this.white;
@@ -574,6 +656,7 @@ export class DiceStage {
   }
 
   private toIdle(): void {
+    this.sim = null;
     for (const d of this.dice) d.visible = false;
     this.diceOpacity(1);
     this.glow(0);

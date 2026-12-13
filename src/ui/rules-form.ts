@@ -124,6 +124,12 @@ const mapTitle = (o: RoomOptions) =>
   o.map === 'custom' ? `${art(MAP_ART.custom)} ${esc(o.customMap?.name ?? t('Custom map'))}` : `${art(MAP_ART[o.map])} ${mapName(o.map)}`;
 
 /** The game options: an editable form for whoever sets up the game, a summary for everyone else. */
+/** Rush mode, in a few words: in 3D rolling players still throw their own dice. */
+function rushNote(o: { raiders: boolean; dice: string }): string {
+  if (o.dice === 'physics') return o.raiders ? t('bots roll by themselves, players throw their own; everyone builds and trades any time') : t('bots roll by themselves, players throw their own; everyone builds, trades and plays development cards any time');
+  return o.raiders ? t('the dice roll by themselves; everyone builds and trades any time') : t('the dice roll by themselves; everyone builds, trades and plays development cards any time');
+}
+
 export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
   const size = effectiveSize(o.size, v.players);
   const problem = o.map === 'custom' ? customProblems(o.customMap, v.players)[0] : undefined;
@@ -219,7 +225,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       <div class="map-cards">${maps}</div>
       ${mapDetail}
       <div class="mode-toggles">
-        ${toggle('rushMode', `${art('rush')} ${t('Rush mode')}`, o.raiders ? t('the dice roll by themselves; everyone builds and trades any time') : t('the dice roll by themselves; everyone builds, trades and plays development cards any time'))}
+        ${toggle('rushMode', `${art('rush')} ${t('Rush mode')}`, rushNote(o))}
         ${toggle('raiders', `${art('guard')} ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards (in place of development cards) and crowns; guards defend your cities from a raider fleet'))}
       </div>
       ${slider('targetVp', t('Victory points to win'), VP_RANGE)}

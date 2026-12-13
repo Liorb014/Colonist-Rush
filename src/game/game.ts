@@ -2,11 +2,12 @@ import { assembleBoard, paysOn, tokenLabel, type FogTile } from './board';
 import { describeRes, logTextEn } from './log-text';
 import { buildMap, customProblems, customSpec, effectiveSize } from './maps';
 import { makeRng, randInt, rngPosition, shuffle, type Rng } from './rng';
-import { cleanShake, throwDice } from './dice3d';
+import { cleanHand, cleanShake, throwDice } from './dice3d';
 import {
   CARD_INFO,
   CARD_TYPES,
   type DiceThrow,
+  type HandThrow,
   COSTS,
   DEFAULT_RULES,
   GOODS,
@@ -676,7 +677,7 @@ export class Game {
       case 'placeSetupRoad':
         return this.placeSetupRoad(indexArg(a.edge, edges.length, 'edge'));
       case 'roll':
-        this.roll(undefined, cleanShake(a.shake));
+        this.roll(undefined, cleanShake(a.shake), cleanHand(a.hand));
         return;
       case 'discard':
         return this.discard(pid, resMapArg(a.resources), goodsMapArg(a.goods));
@@ -805,6 +806,11 @@ export class Game {
   mayBuild(pid: number): boolean {
     if (pid === this.current) return this.phase === 'main';
     return this.rules.rushMode && (this.phase === 'roll' || this.phase === 'main' || this.phase === 'trailblazer');
+  }
+
+  /** Rush mode: the dice roll by themselves, except that in 3D rolling players throw their own (bots still roll by themselves). */
+  private rollsAlone(): boolean {
+    return this.rules.rushMode && (this.rules.dice !== 'physics' || this.currentPlayer.isBot);
   }
 
   /** Can deals between players happen now? On the current player's turn after the roll, or any time in Rush mode. */
@@ -1332,7 +1338,7 @@ export class Game {
       this.current = this.setupOrder[0];
       this.turn = 1;
       this.addLog('info', 'settled', { name: this.currentPlayer.name });
-      if (this.rules.rushMode) this.roll();
+      if (this.rollsAlone()) this.roll();
     } else {
       this.current = this.setupOrder[this.setupIndex];
     }
@@ -1350,10 +1356,10 @@ export class Game {
     return [randInt(this.rng, 6) + 1, randInt(this.rng, 6) + 1];
   }
 
-  /** `shake`: 3D rolling, how the player shook the cup (see dice3d.ts); without it the dice are shaken for them. */
-  roll(forced?: [number, number], shake?: number[] | null): [number, number] {
+  /** 3D rolling: `hand` is the dice as the player's board shook them, `shake` the path of a hand to shake them along (see dice3d.ts); without either the dice are shaken for them. */
+  roll(forced?: [number, number], shake?: number[] | null, hand?: HandThrow | null): [number, number] {
     check(this.phase === 'roll', 'You cannot roll now');
-    const thrown = !forced && this.rules.dice === 'physics' ? throwDice(this.rng, shake ?? null) : null;
+    const thrown = !forced && this.rules.dice === 'physics' ? throwDice(this.rng, shake ?? null, hand ?? null) : null;
     const d = forced ?? thrown?.dice ?? this.rollDice();
     const sum = d[0] + d[1];
     this.dice = d;
@@ -1368,7 +1374,7 @@ export class Game {
     const lucky = sum !== 7 && this.luckyDoubles && d[0] === d[1];
     if (sum === 7) this.addLog('storm', 'roll7', { name: p.name }, p.id);
     else this.addLog('roll', 'roll', { name: p.name, sum, doubles: lucky ? 1 : 0 }, p.id);
-    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, cup: thrown.cup, frames: thrown.frames, ms: thrown.ms, hits: thrown.hits };
+    if (thrown) this.lastThrow = { id: this.logSeq, roller: this.current, held: thrown.held, frames: thrown.frames, ms: thrown.ms, hits: thrown.hits };
     if (this.rules.raiders) this.rollEventDie(d);
     if ((this.phase as Phase) === 'over') {
       this.emit();
@@ -2545,8 +2551,7 @@ export class Game {
     this.cardPlayed = false;
     this.offTurnPlayed = [];
     this.checkWin();
-    // Rush mode: the dice roll by themselves.
-    if (this.rules.rushMode && (this.phase as Phase) === 'roll') this.roll();
+    if ((this.phase as Phase) === 'roll' && this.rollsAlone()) this.roll();
     this.emit();
   }
 

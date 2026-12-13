@@ -1,7 +1,7 @@
 import { BoxGeometry, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { botStep } from '../src/game/ai';
-import { CUP_RANGE_X, FACE_ORDER, MAX_SHAKE, SHAKE_UNIT, cleanShake, cupTrack, throwDice, topFace, type ThrowResult } from '../src/game/dice3d';
+import { CUP_IN, CUP_RANGE_X, CUP_Y, DiceWorld, FACE_ORDER, HELD_FRAMES, MAX_SHAKE, SHAKE_UNIT, cleanHand, cleanShake, cupTrack, throwDice, topFace, type ThrowResult } from '../src/game/dice3d';
 import { Game } from '../src/game/game';
 import { makeRng } from '../src/game/rng';
 import { cleanRules, type PlayerSetup } from '../src/game/types';
@@ -14,6 +14,22 @@ const shown = (r: ThrowResult): number[] => {
   const last = f.length - 14;
   return [last, last + 7].map((k) => topFace({ x: f[k + 3] / 1000, y: f[k + 4] / 1000, z: f[k + 5] / 1000, w: f[k + 6] / 1000 }).face);
 };
+
+/** The dice as a board shakes them in the hand: picked up at (1, 0.5), shaken left and right, and let go. */
+function shaken() {
+  const w = new DiceWorld();
+  w.grab(1, 0.5);
+  w.dice.forEach((d, i) => d.position.set(1 + (i ? 0.75 : -0.75), CUP_Y - CUP_IN + 0.52, 0.5));
+  const frames: number[] = [];
+  for (let s = 1; s <= 200; s++) {
+    w.shake(1 + 1.5 * Math.sin(s / 6), 0.5);
+    if (s % 4 === 0) w.record(frames);
+  }
+  w.record(frames);
+  const motion = w.dice.flatMap((d) => [d.velocity, d.angularVelocity].flatMap((v) => [v.x, v.y, v.z].map((n) => Math.round(n * 100))));
+  return { world: w, hand: { frames, motion, hand: [Math.round(w.hand.vx * 100), Math.round(w.hand.vz * 100)] } };
+}
+const shakenHand = () => shaken().hand;
 
 /** A shake: the cup goes left and right and back a few times. */
 const shake = [0, 0, 10, 0, 20, 5, 10, 10, 0, 0, -10, -5, -20, 0, -10, 5, 0, 0, 10, 0, 20, -5, 10, 0];
@@ -29,6 +45,11 @@ describe('3D rolling', () => {
       expect(r.ms).toBe(Math.round(((r.frames.length / 14 - 1) * 1000) / 30));
       // Resting on the board, not in the air or through it.
       for (const k of [r.frames.length - 14, r.frames.length - 7]) expect(r.frames[k + 1]).toBeGreaterThanOrEqual(45);
+      // The dice in the hand first, and the throw from where it let go of them.
+      expect(r.held.length % 14).toBe(0);
+      expect(r.held.length / 14).toBeGreaterThan(1);
+      expect(r.held.length / 14).toBeLessThanOrEqual(HELD_FRAMES);
+      for (const k of [0, 7]) expect(r.frames.slice(k, k + 3)).toEqual(r.held.slice(r.held.length - 14 + k, r.held.length - 11 + k));
     }
   });
 
@@ -93,6 +114,67 @@ describe('3D rolling', () => {
     expect(cleanShake(wild.map((v) => -v))!.every(Number.isInteger)).toBe(true);
   });
 
+  it('throws from the hand the player’s board shook, where it let go, and any number from the same hand', () => {
+    const hand = cleanHand(shakenHand())!;
+    expect(hand).not.toBeNull();
+    const r = throwDice(makeRng(4), null, hand);
+    expect(shown(r)).toEqual(r.dice);
+    expect(r.held).toHaveLength(hand.frames.length);
+    const last = hand.frames.length - 14;
+    for (const k of [0, 7]) expect(r.frames.slice(k, k + 3)).toEqual(hand.frames.slice(last + k, last + k + 3));
+    // The hand decides where the dice go, but the engine numbers them: the same hand comes up every number.
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 120; i++) {
+      const t = throwDice(makeRng(100 + i), null, hand);
+      counts[t.dice[0]]++;
+      counts[t.dice[1]]++;
+    }
+    for (let face = 1; face <= 6; face++) expect(counts[face]).toBeGreaterThan(20);
+  });
+
+  it('flies the dice on the thrower’s board just where the engine throws them', () => {
+    const { world, hand } = shaken();
+    const sent = cleanHand(hand)!;
+    world.letGo(sent);
+    world.release();
+    const r = throwDice(makeRng(8), null, sent);
+    // The first half second, while the throw is on its way back to that board.
+    for (let f = 0; f < 15; f++) {
+      world.dice.forEach((die, i) => {
+        const k = f * 14 + i * 7;
+        expect(Math.abs(die.position.x * 100 - r.frames[k])).toBeLessThanOrEqual(1);
+        expect(Math.abs(die.position.y * 100 - r.frames[k + 1])).toBeLessThanOrEqual(1);
+        expect(Math.abs(die.position.z * 100 - r.frames[k + 2])).toBeLessThanOrEqual(1);
+      });
+      for (let s = 0; s < 4; s++) world.step();
+    }
+  });
+
+  it('takes the dice in a hand only as they could be, kept on the board', () => {
+    const hand = shakenHand();
+    expect(cleanHand(undefined)).toBeNull();
+    expect(cleanHand({ ...hand, frames: hand.frames.slice(1) })).toBeNull();
+    expect(cleanHand({ ...hand, motion: [1, 2] })).toBeNull();
+    expect(cleanHand({ ...hand, hand: [NaN, 0] })).toBeNull();
+    // Only the last frames are kept, for the other boards.
+    expect(cleanHand(hand)!.frames).toHaveLength(HELD_FRAMES * 14);
+    // Both dice in one place is no hand.
+    const same = hand.frames.slice(-14);
+    same.splice(7, 3, same[0], same[1], same[2]);
+    expect(cleanHand({ ...hand, frames: same })).toBeNull();
+    // Out of reach, let go of lying on the board, flung too hard: kept within bounds.
+    const wild = hand.frames.slice(-14);
+    wild[0] = 1e6;
+    wild[1] = 0;
+    wild[8] = -5;
+    const c = cleanHand({ frames: wild, motion: hand.motion.map(() => 1e7), hand: [1e9, -1e9] })!;
+    expect(c.frames[0]).toBe(750);
+    expect(c.frames[1]).toBeGreaterThanOrEqual(180);
+    expect(c.frames[8]).toBeGreaterThanOrEqual(180);
+    expect(Math.max(...c.motion)).toBeLessThanOrEqual(6000);
+    expect(c.hand).toEqual([3000, -3000]);
+  });
+
   it('records the knocks after the throw, for their sound', () => {
     const r = throwDice(makeRng(12), shake);
     expect(r.hits.length).toBeGreaterThan(0);
@@ -120,8 +202,9 @@ describe('3D rolling', () => {
     while (game.phase === 'setup') botStep(game);
     expect(game.phase).toBe('roll');
 
-    game.apply(game.current, { type: 'roll', shake });
+    game.apply(game.current, { type: 'roll', hand: shakenHand() });
     const th = game.lastThrow!;
+    expect(th.held).toHaveLength(HELD_FRAMES * 14);
     const line = game.log.find((e) => e.id === th.id)!;
     expect(line.k === 'roll' || line.k === 'roll7').toBe(true);
     expect(th.roller).toBe(game.lastRoller);
@@ -130,10 +213,14 @@ describe('3D rolling', () => {
     const faces = [last, last + 7].map((k) => topFace({ x: f[k + 3] / 1000, y: f[k + 4] / 1000, z: f[k + 5] / 1000, w: f[k + 6] / 1000 }).face);
     expect(faces).toEqual(game.dice);
 
-    // A bot (or a click without a shake) gets a shake of its own.
+    // A shake from a board without 3D, and a bot (or a click without either) that gets a shake of its own.
     while (game.phase !== 'roll') botStep(game);
-    game.roll();
+    game.apply(game.current, { type: 'roll', shake });
     expect(game.lastThrow!.id).toBeGreaterThan(th.id);
+    while (game.phase !== 'roll') botStep(game);
+    const before2 = game.lastThrow!.id;
+    game.roll();
+    expect(game.lastThrow!.id).toBeGreaterThan(before2);
 
     // Dice set by a card are not thrown; the save leaves the recording out.
     while (game.phase !== 'roll') botStep(game);

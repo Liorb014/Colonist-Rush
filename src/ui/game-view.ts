@@ -296,6 +296,10 @@ export class GameView {
   private throwPlaying = false;
   private shook = false;
   private gone = false;
+  /** 3D rolling with the dice on the board: players throw them by hand, with no Roll button. */
+  private get byHand(): boolean {
+    return this.g.rules.dice === 'physics' && !!this.dice3d;
+  }
   private bannerTimer: number | null = null;
   private robTimer: number | null = null;
   /** Guards & Raiders: the fleet's step as last drawn, and whether it has just come home from a raid. */
@@ -529,9 +533,9 @@ export class GameView {
         if (this.gone) return;
         const stage = new DiceStage(this.root.querySelector('.board-wrap')!);
         // The player picked the dice up off the board, shook them and let go.
-        stage.onThrow = (shake) => {
+        stage.onThrow = (hand) => {
           this.shook = true;
-          if (!this.act(shake ? { type: 'roll', shake } : { type: 'roll' })) {
+          if (!this.act({ type: 'roll', hand })) {
             this.shook = false;
             stage.cancelThrow();
           }
@@ -833,7 +837,7 @@ export class GameView {
       this.mode = null;
       this.modal = null;
       this.setSheet(false);
-    } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !g.rules.rushMode && !this.modal) {
+    } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !this.byHand && !this.modal) {
       e.preventDefault();
       this.act({ type: 'roll' });
     } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal) {
@@ -1324,10 +1328,8 @@ export class GameView {
         return home ? t('Place your first settlement on a home island.') : t('Place your first settlement.');
       }
       case 'roll':
-        // 3D rolling: Roll and Space still throw, shaken for the player.
-        return this.dice3d && this.g.rules.dice === 'physics'
-          ? `${t('Your turn: grab the dice on the board, shake them and let go to throw')} <kbd>Space</kbd>`
-          : `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
+        // 3D rolling: only the player's own hand throws.
+        return this.byHand ? t('Your turn: grab the dice on the board, shake them and let go to throw') : `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
       case 'storm': {
         if (g.chasing) return t('Your guard chases the Sea Robber: pick a new land tile for it.');
         if (g.sweep) return `${art('stormcaller')} <b>${hallCardName('stormcaller')}</b>: ${t('move the Sea Robber, then take 1 card at random from everyone beside it.')}`;
@@ -1752,7 +1754,7 @@ export class GameView {
       : `<button class="build" data-action="buy" ${canBuy ? '' : 'disabled'} title="${t('Buy a development card')}"><span class="b-name">${art('card')} ${t('Dev card')}</span><span class="costs res-row">${costChips('card')}</span></button>`;
     const noCards = g.rules.raiders ? t('No hall cards yet') : t('No development cards yet');
     let turnBtn: string;
-    if (this.myTurn && g.phase === 'roll' && !g.rules.rushMode) turnBtn = `<button class="primary big roll-btn" data-action="roll">${art('dice')} ${t('Roll')}</button>`;
+    if (this.myTurn && g.phase === 'roll' && !this.byHand) turnBtn = `<button class="primary big roll-btn" data-action="roll">${art('dice')} ${t('Roll')}</button>`;
     else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>${t('End turn')}</button>`;
     const offerOpen = g.tradeOffer && g.tradeOffer.from === this.meId;
     const tradeOk = main || (g.tradeOpen() && g.mayOffer(this.meId));
@@ -2391,9 +2393,13 @@ export class GameView {
           r.rushMode
             ? li(
                 `${art('rush')} ${t('Rush mode:')}`,
-                r.raiders
-                  ? t('the dice roll by themselves at the start of every turn. Everyone may build and trade with the bank or with each other at any time.')
-                  : t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.'),
+                r.dice === 'physics'
+                  ? r.raiders
+                    ? t('the bots’ dice roll by themselves at the start of their turns; players throw their own. Everyone may build and trade with the bank or with each other at any time.')
+                    : t('the bots’ dice roll by themselves at the start of their turns; players throw their own. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.')
+                  : r.raiders
+                    ? t('the dice roll by themselves at the start of every turn. Everyone may build and trade with the bank or with each other at any time.')
+                    : t('the dice roll by themselves at the start of every turn. Everyone may build, buy and play development cards, and trade with the bank or with each other, at any time. Two Resources and Monopoly can be played even on other players’ turns.'),
               )
             : ''
         }
@@ -2410,7 +2416,7 @@ export class GameView {
         ${r.gentleStorm ? li(t('Nice Robber:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
         ${gold ? li(`${art('gold')} ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
-        ${r.dice === 'physics' ? li(t('3D rolling:'), t('the dice wait on the board at the start of each turn. Grab them with the mouse or a finger, shake them and let go to throw (Roll throws them for you); how they bounce and land decides the roll.')) : ''}
+        ${r.dice === 'physics' ? li(t('3D rolling:'), t('the dice wait on the board at the start of each turn. Grab them with the mouse or a finger and shake them: they knock about in your hand. Let go and they fly onto the board; how they bounce and land decides the roll. Nobody throws for you, except the turn timer when time runs out.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
         ${li(t('Bonuses:'), r.raiders ? t('Longest Road (5+ in a chain) is worth 2 VP.') : t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}

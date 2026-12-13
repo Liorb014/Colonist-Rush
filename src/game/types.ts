@@ -115,14 +115,27 @@ export type MapSize = (typeof MAP_SIZES)[number];
 
 export type DiceMode = 'random' | 'balanced' | 'physics';
 
+/**
+ * 3D rolling: the dice in the hand of the player who throws them, as their own
+ * board shook them (see dice3d.ts). The last frame is the moment the hand opens.
+ */
+export interface HandThrow {
+  /** 30 a second, as in DiceThrow.frames. */
+  frames: number[];
+  /** How each die was moving as the hand opened: velocity x, y, z and spin x, y, z, in hundredths. */
+  motion: number[];
+  /** How the hand was moving: x, z in hundredths of a die a second. */
+  hand: number[];
+}
+
 /** 3D rolling: one throw as every board plays it back (see dice3d.ts for the recording). */
 export interface DiceThrow {
   /** The id of the roll's line in the log. */
   id: number;
   roller: number;
-  /** The cup's last moments before the dice leave it: x, z pairs in hundredths of a die, 30 a second. */
-  cup: number[];
-  /** From the moment the dice leave the cup, 30 a second: each die's x, y, z in hundredths and its rotation (a quaternion x, y, z, w) in thousandths. */
+  /** The dice in the hand before it lets go of them, 30 a second, as in `frames` (the last of these is where the throw starts). */
+  held: number[];
+  /** From the moment the dice leave the hand, 30 a second: each die's x, y, z in hundredths and its rotation (a quaternion x, y, z, w) in thousandths. */
   frames: number[];
   /** How long the dice take to come to rest, in ms. */
   ms: number;
@@ -808,7 +821,7 @@ export type CardParams = { resources?: [Resource, Resource]; resource?: Resource
 export type Action =
   | { type: 'placeSetupOutpost'; vertex: number }
   | { type: 'placeSetupRoad'; edge: number }
-  | { type: 'roll'; shake?: number[] }
+  | { type: 'roll'; shake?: number[]; hand?: HandThrow }
   | { type: 'discard'; resources: Partial<ResourceMap>; goods?: Partial<GoodsMap> }
   | { type: 'moveStorm'; hex: number }
   | { type: 'steal'; target: number }
