@@ -645,8 +645,8 @@ export interface Peddler {
   owner: number;
 }
 
-/** Why a player is owed resources of their choice. */
-export type PickFrom = 'gold' | 'lore' | 'card';
+/** Why a player is owed resources of their choice: gold, the Lore Hall, a hall card, or a tie for the strongest defense. */
+export type PickFrom = 'gold' | 'lore' | 'card' | 'defense';
 
 /** What happened in a game, for the table at the end. */
 export interface PlayerStats {

@@ -1466,12 +1466,10 @@ export class Game {
         this.addLog('raid', 'defender', { name: p.name }, p.id);
         if (this.rules.rushMode || p.id === this.current) this.checkWin(p.id);
       } else {
-        // A tie: each top defender draws a card from the hall they have raised highest, if their hand has room.
+        // A tie: nobody gets the point; each top defender picks a resource of their choice instead.
         for (const p of leaders) {
           this.addLog('raid', 'defenderTie', { name: p.name }, p.id);
-          const hall = this.tieHall(p);
-          if (hall && p.hallCards.length < HALL.hand) this.giveHallCard(p, hall);
-          if ((this.phase as Phase) === 'over') break;
+          this.owesPicks(p, 1, 'defense');
         }
       }
     } else {
@@ -1512,17 +1510,6 @@ export class Game {
     return true;
   }
 
-  /** The hall a tied defender draws from: the one they have raised highest, then the one with the most cards left. */
-  private tieHall(p: Player): Hall | null {
-    let best: Hall | null = null;
-    for (const h of HALLS) {
-      const left = this.hallDecks[h].length;
-      if (!left) continue;
-      if (best === null || p.halls[h] > p.halls[best] || (p.halls[h] === p.halls[best] && left > this.hallDecks[best].length)) best = h;
-    }
-    return best;
-  }
-
   /**
    * A raid hits this player: one of their strongholds falls back to an outpost
    * (razed when no outposts are left). Palisades don't hold off the raiders,
@@ -1557,7 +1544,7 @@ export class Game {
     return resCount(this.bank);
   }
 
-  /** This player may pick `n` resources from the bank: from gold, the Lore Hall or a hall card. */
+  /** This player may pick `n` resources from the bank: from gold, the Lore Hall, a hall card or a tied defense. */
   private owesPicks(p: Player, n: number, from: PickFrom): void {
     if (n <= 0) return;
     p.goldOwed += n;

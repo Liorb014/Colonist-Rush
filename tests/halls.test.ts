@@ -517,44 +517,29 @@ describe('Guards & Raiders without development cards', () => {
     }
   });
 
-  it('gives each top defender of a tied raid a card from the hall they raised highest', () => {
+  it('gives no point on a tie: each top defender picks a resource of their choice instead', () => {
     const game = raidGame();
     const [a, b, c] = game.players;
     // The three cities from setup make the raiders 3 strong; two rank 2 guards beat them and tie.
     expect(game.raidStrength()).toBe(3);
     game.guards[game.validGuardSpots(0)[0]] = { owner: 0, rank: 2, active: true };
     game.guards[game.validGuardSpots(1)[0]] = { owner: 1, rank: 2, active: true };
-    a.halls.lore = 2;
-    a.halls.watch = 1;
-    game.hallDecks.harbor = ['caravan', 'dues'];
-    game.hallDecks.watch = ['rally', 'drill', 'muster'];
-    game.hallDecks.lore = ['harvest'];
+    const decks = HALLS.map((h) => game.hallDecks[h].length);
     resolveRaid(game);
     expect(game.log.filter((e) => e.k === 'defenderTie').map((e) => e.player)).toEqual([0, 1]);
-    expect(a.hallCards).toEqual(['harvest']);
-    // With every hall at level 0, the deck with the most cards left.
-    expect(b.hallCards).toEqual(['muster']);
-    expect(c.hallCards).toEqual([]);
-    expect([a.defender, b.defender]).toEqual([0, 0]);
-    for (const p of game.players) expect([...p.cards, ...p.freshCards]).toEqual([]);
-
-    // A full hand draws nothing; a victory point card is shown at once.
-    for (const g of game.guards) if (g) g.active = true;
-    a.hallCards = ['caravan', 'rally', 'drill', 'muster'];
-    b.halls.watch = 1;
-    game.hallDecks.watch = ['banner'];
-    resolveRaid(game);
-    expect(a.hallCards).toHaveLength(HALL.hand);
-    expect(b.honors).toBe(1);
-    expect(game.log.at(-1)!.k).toBe('hallHonor');
-
-    // With every hall deck empty there is nothing to draw.
-    for (const g of game.guards) if (g) g.active = true;
-    b.hallCards = [];
-    for (const h of HALLS) game.hallDecks[h] = [];
-    resolveRaid(game);
-    expect(b.hallCards).toEqual([]);
-    expect(game.log.at(-1)!.k).toBe('defenderTie');
+    expect([a.defender, b.defender, c.defender]).toEqual([0, 0, 0]);
+    expect([a.goldOwed, b.goldOwed, c.goldOwed]).toEqual([1, 1, 0]);
+    expect([a.pickFrom, b.pickFrom]).toEqual(['defense', 'defense']);
+    // No hall cards change hands.
+    expect(HALLS.map((h) => game.hallDecks[h].length)).toEqual(decks);
+    expect([a.hallCards, b.hallCards]).toEqual([[], []]);
+    // Each takes the resource they want.
+    const iron = a.hand.iron;
+    expect(() => game.takeGold(0, { iron: 2 })).toThrow('Pick 1 resource');
+    game.takeGold(0, { iron: 1 });
+    expect(a.hand.iron).toBe(iron + 1);
+    expect([a.goldOwed, a.pickFrom]).toEqual([0, null]);
+    expect(game.log.at(-1)!.k).toBe('pickTake');
   });
 });
 

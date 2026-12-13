@@ -2092,9 +2092,16 @@ export class GameView {
     const g = this.g;
     const due = this.goldDue();
     const picked = resCount(this.goldSel);
-    // Picks come from a gold tile, the Lore Hall, or a hall card.
+    // Picks come from a gold tile, the Lore Hall, a hall card, or a tie for the strongest defense.
     const from = this.me.pickFrom ?? 'gold';
-    const title = from === 'gold' ? `${art('gold')} ${t('Gold!')}` : from === 'lore' ? `${art('lore')} ${hallName('lore')}` : `${art('hand')} ${t('Your pick')}`;
+    const title =
+      from === 'gold'
+        ? `${art('gold')} ${t('Gold!')}`
+        : from === 'lore'
+          ? `${art('lore')} ${hallName('lore')}`
+          : from === 'defense'
+            ? `${art('guard')} ${t('Tied defense')}`
+            : `${art('hand')} ${t('Your pick')}`;
     if (due === 0) {
       const why = from === 'gold' ? t('You struck gold, but the bank has nothing left to pay you with.') : t('The bank has nothing left to pay you with.');
       return this.wrapModal('gold', `
@@ -2111,7 +2118,9 @@ export class GameView {
       const text =
         from === 'lore'
           ? t('Your roll brought you nothing, so your Lore Hall pays 1 resource of your choice.')
-          : tn('Pick {n} resource of your choice ({picked}/{n} chosen).', 'Pick {n} resources of your choice ({picked}/{n} chosen).', due, { picked });
+          : from === 'defense'
+            ? t('You tied for the strongest defense against the raiders. Nobody gets the point, so pick 1 resource of your choice instead.')
+            : tn('Pick {n} resource of your choice ({picked}/{n} chosen).', 'Pick {n} resources of your choice ({picked}/{n} chosen).', due, { picked });
       return this.wrapModal('gold', 
         `<h2>${title}</h2><p>${text}</p>${rowsPick}
         <div class="modal-actions"><button class="primary" data-action="gold-confirm" ${picked === due ? '' : 'disabled'}>${t('Take them')}</button></div>`,
@@ -2352,7 +2361,7 @@ export class GameView {
           ? `<h3>${art('guard')} ${t('Guards & Raiders')}</h3><ul class="rules-list">
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
           ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.'))}
-          ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: each top defender draws a card from the hall they have raised highest.'))}
+          ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: nobody gets the point; each top defender picks 1 resource of their choice instead.'))}
           ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.'))}
           ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.'))}
           ${li(t('Chase:'), t('on your turn a ready guard next to the Storm can drive it to another tile, robbing as usual.'))}

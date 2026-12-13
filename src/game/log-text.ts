@@ -111,7 +111,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   raidWon: (p) => `The guards (${num(p, 'defense')}) drive off the raiders (${num(p, 'strength')})!`,
   raidLost: (p) => `The raiders (${num(p, 'strength')}) overwhelm the guards (${num(p, 'defense')})!`,
   defender: (p) => `${str(p, 'name')} is Defender of the Isle (+1 VP).`,
-  defenderTie: (p) => `${str(p, 'name')} ties for the strongest defence.`,
+  defenderTie: (p) => `${str(p, 'name')} ties for the strongest defence: no point, a resource of their choice instead.`,
   sacked: (p) => `${str(p, 'name')}'s city is sacked and falls back to a settlement${p.wall ? ', and its wall comes down with it' : ''}.`,
   razed: (p) => `${str(p, 'name')}'s city is razed${p.wall ? ', wall and all' : ''}.`,
   // Only in logs from before walls stopped shielding cities.
