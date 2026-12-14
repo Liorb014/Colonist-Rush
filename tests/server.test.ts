@@ -114,6 +114,7 @@ class Client {
     if (g.phase === 'over') return null;
     // Resources owed (gold, the Lore Hall...) are picked at once, on anyone's turn: the turn waits for them.
     if (g.players[me].goldOwed > 0) return { type: 'takeGold', resources: g.goldPick(me) };
+    if (g.players[me].hallDrop > 0) return { type: 'dropHallCard', card: g.players[me].hallCards[g.players[me].hallCards.length - 1] };
     if (g.phase === 'discard') {
       let need = g.pendingDiscard[me];
       if (!need) return null;

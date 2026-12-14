@@ -594,9 +594,10 @@ function rushBuilder(game: Game): (() => void) | null {
 }
 
 const goldBot = (game: Game) => game.players.find((p) => p.isBot && p.goldOwed > 0) ?? null;
+const dropBot = (game: Game) => game.players.find((p) => p.isBot && p.hallDrop > 0) ?? null;
 
-/** A person is still picking what the turn paid them (gold, the Lore Hall...): the bot whose turn it is waits for them, as the turn cannot end before they have. */
-const awaitsPick = (game: Game) => (game.phase === 'main' || game.phase === 'trailblazer') && game.players.some((p) => !p.isBot && p.goldOwed > 0);
+/** A person is still choosing (resources the turn paid them, a hall card to give up): the bot whose turn it is waits for them, as the turn cannot end before they have. */
+const awaitsPick = (game: Game) => (game.phase === 'main' || game.phase === 'trailblazer') && game.players.some((p) => !p.isBot && (p.goldOwed > 0 || p.hallDrop > 0));
 
 function chooseVictim(game: Game): number {
   const targets = game.stealTargets();
@@ -771,7 +772,7 @@ function pendingTradeResponder(game: Game): number | null {
 /** True when some bot has a move to make right now. */
 export function botNeedsToAct(game: Game): boolean {
   if (game.phase === 'over') return false;
-  if (pendingTradeResponder(game) !== null || goldBot(game)) return true;
+  if (pendingTradeResponder(game) !== null || goldBot(game) || dropBot(game)) return true;
   if (game.phase === 'discard') return game.players.some((p) => p.isBot && game.pendingDiscard[p.id] > 0);
   return (game.currentPlayer.isBot && !awaitsPick(game)) || rushBuilder(game) !== null;
 }
@@ -793,6 +794,12 @@ export function botStep(game: Game): boolean {
   const miner = goldBot(game);
   if (miner) {
     game.takeGold(miner.id, chooseGold(game, miner.id));
+    return true;
+  }
+
+  const dropper = dropBot(game);
+  if (dropper) {
+    game.dropHallCard(dropper.id, chooseHallDrop(game, dropper.id));
     return true;
   }
 
@@ -860,6 +867,12 @@ export function botStep(game: Game): boolean {
  * with their cards, then ends the turn.
  */
 /** Informer: the hall card to take from the player looked through, one this player could play now if there is one. */
+/** Which hall card a bot over the hand limit gives up: the newest one it has no use for, or else the newest. */
+export function chooseHallDrop(game: Game, pid: number): HallCard {
+  const cards = game.players[pid].hallCards;
+  return [...cards].reverse().find((c) => !game.hallCardUseful(pid, c)) ?? cards[cards.length - 1];
+}
+
 export function chooseInformerCard(game: Game, pid: number): HallCard {
   const cards = game.players[game.informerFrom!].hallCards;
   return cards.find((c) => game.hallCardUseful(pid, c)) ?? cards[0];
@@ -872,6 +885,12 @@ export function forceMove(game: Game, pid: number): void {
     if (setupAt !== null && (game.phase !== 'setup' || game.setupIndex !== setupAt)) break;
     if (game.players[pid].goldOwed > 0) {
       game.autoPick(pid);
+      continue;
+    }
+    // Out of time with a hand over the limit: the new card goes back, and the hand stays as it was.
+    if (game.players[pid].hallDrop > 0) {
+      const cards = game.players[pid].hallCards;
+      game.dropHallCard(pid, cards[cards.length - 1]);
       continue;
     }
     switch (game.phase) {
@@ -899,6 +918,7 @@ export function forceMove(game: Game, pid: number): void {
         if (game.tradeOffer?.from === pid) game.cancelTrade(pid);
         // The turn is up: whatever is still unpicked is picked for its owner.
         for (const o of game.players) if (o.goldOwed > 0) game.autoPick(o.id);
+        for (const o of game.players) while (o.hallDrop > 0) game.dropHallCard(o.id, o.hallCards[o.hallCards.length - 1]);
         game.endTurn();
     }
   }

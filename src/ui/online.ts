@@ -1,5 +1,5 @@
 import { Game } from '../game/game';
-import { BOT_LEVELS, isBotLevel, type Action, type Board, type BotLevel, type DiceThrow, type Snapshot } from '../game/types';
+import { BOT_LEVELS, TERRAIN_INFO, isBotLevel, type Action, type Board, type BotLevel, type DiceThrow, type Snapshot } from '../game/types';
 import { NetClient } from '../net/client';
 import { MAX_SEATS, cleanColor, tooClose, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
 import { art } from './art';
@@ -12,6 +12,25 @@ import { onPrefs, prefs, savePrefs } from './prefs';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './rules-form';
 import type { OnlineHooks, Session } from './session';
 import { colorPickerHtml, openSettings } from './settings';
+
+/** A pointy-top hexagon, a little smaller than its spacing so the tiles show a gap. */
+const LOADER_HEX = '0,-14.5 12.56,-7.25 12.56,7.25 0,14.5 -12.56,7.25 -12.56,-7.25';
+
+/**
+ * While the game connects: an island builds itself, the six lands one by one
+ * around a home tile, then clears in the same order and starts again.
+ */
+function islandLoader(): string {
+  const ring = (['timber', 'clay', 'fiber', 'grain', 'iron', 'wasteland'] as const).map((terrain, i) => {
+    const a = ((i * 60 - 60) * Math.PI) / 180;
+    const x = (27.71 * Math.cos(a)).toFixed(2);
+    const y = (27.71 * Math.sin(a)).toFixed(2);
+    return `<g transform="translate(${x} ${y})"><polygon class="hl-tile" style="--i:${i};fill:${TERRAIN_INFO[terrain].color}" points="${LOADER_HEX}"/></g>`;
+  });
+  return `<svg class="island-loader" viewBox="-46 -46 92 92" role="img" aria-label="${t('Loading…')}">${ring.join('')}
+    <polygon class="hl-tile hl-home" style="--i:6.5" points="${LOADER_HEX}"/>
+    <path class="hl-house" style="--i:7.5" d="M0,-7.5 L7.5,-1.2 L5,-1.2 L5,6 L-5,6 L-5,-1.2 L-7.5,-1.2 Z"/></svg>`;
+}
 
 export interface OnlineStart {
   mode: 'create' | 'join';
@@ -199,7 +218,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   const showConnecting = (slow = false) => {
     app.innerHTML = `<div class="start"><div class="start-card narrow">
       <div class="start-logo">COLONIST <span>RUSH</span></div>
-      <div class="connecting"><span class="spinner big"></span><p>${t('Connecting to the game server…')}</p></div>
+      <div class="connecting">${islandLoader()}<p>${t('Connecting to the game server…')}</p></div>
       ${
         slow
           ? `<p class="hint">${t('The server is taking a while. It may be waking up, or it may be out of reach.')}</p>

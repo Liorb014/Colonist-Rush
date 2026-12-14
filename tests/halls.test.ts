@@ -310,7 +310,7 @@ describe('hall cards', () => {
     expect(a.hallCards).toEqual(['harvest']);
     expect(b.hallCards).toEqual([]);
     expect(c.hallCards).toEqual(['assay']);
-    // A full hand draws nothing.
+    // The deck runs out before the third in turn order.
     c.hallCards = ['caravan', 'rally', 'drill', 'muster'];
     drawHallCards(game, 'lore', 2);
     expect(a.hallCards).toEqual(['harvest', 'scholar']);
@@ -934,5 +934,53 @@ describe('Guards & Raiders bot games', () => {
     }
     expect(raised).toBeGreaterThan(0);
     expect(played).toBeGreaterThan(0);
+  });
+});
+
+describe('a full hand of hall cards', () => {
+  it('takes the new card and gives one up of the player’s choice, while the turn waits', () => {
+    const game = raidGame();
+    const a = game.players[0];
+    a.halls.lore = 3;
+    a.hallCards = ['caravan', 'rally', 'drill', 'muster'];
+    game.hallDecks.lore = ['assay', 'scholar'];
+    drawHallCards(game, 'lore', 3);
+    expect(a.hallCards).toEqual(['caravan', 'rally', 'drill', 'muster', 'scholar']);
+    expect(a.hallDrop).toBe(1);
+    expect(game.log.some((e) => e.k === 'hallFull' && e.player === 0)).toBe(true);
+    // The turn waits for the choice.
+    expect(game.waitingOn()).toContain(0);
+    expect(() => game.endTurn()).toThrow('Wait for everyone to give up their extra hall cards');
+    expect(() => game.apply(0, { type: 'dropHallCard', card: 'omen' })).toThrow('You do not have that card');
+    game.apply(0, { type: 'dropHallCard', card: 'rally' });
+    expect(a.hallCards).toEqual(['caravan', 'drill', 'muster', 'scholar']);
+    expect(a.hallDrop).toBe(0);
+    // It goes back under its deck, and only its owner sees which card it was.
+    expect(game.hallDecks[HALL_CARD_INFO.rally.hall][0]).toBe('rally');
+    const line = game.log.at(-1)!;
+    expect(line.k).toBe('hallDrop');
+    expect(game.snapshot(1).log.at(-1)!.p).not.toHaveProperty('card');
+    expect(() => game.apply(0, { type: 'dropHallCard', card: 'drill' })).toThrow('Your hand of hall cards is not full');
+    game.endTurn();
+  });
+
+  it('has a bot give a card up at once, and a person out of time give up the new one', () => {
+    const game = raidGame();
+    const [a, b] = game.players;
+    b.isBot = true;
+    a.halls.lore = 3;
+    b.halls.lore = 3;
+    a.hallCards = ['caravan', 'rally', 'drill', 'muster'];
+    b.hallCards = ['caravan', 'rally', 'drill', 'muster'];
+    game.hallDecks.lore = ['assay', 'scholar'];
+    drawHallCards(game, 'lore', 3);
+    expect([a.hallDrop, b.hallDrop]).toEqual([1, 1]);
+    expect(botNeedsToAct(game)).toBe(true);
+    expect(botStep(game)).toBe(true);
+    expect(b.hallDrop).toBe(0);
+    expect(b.hallCards).toHaveLength(HALL.hand);
+    timeOut(game, [0]);
+    expect(a.hallDrop).toBe(0);
+    expect(a.hallCards).toEqual(['caravan', 'rally', 'drill', 'muster']);
   });
 });

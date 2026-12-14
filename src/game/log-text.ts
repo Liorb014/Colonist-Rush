@@ -122,6 +122,8 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   // `card` is there only for the player who drew it.
   hallDraw: (p) => (p.card ? `${str(p, 'name')} draws ${hallCard(p)}.` : `${str(p, 'name')} draws a card from the ${hall(p)}.`),
   hallHonor: (p) => `${str(p, 'name')} draws ${hallCard(p)} (+1 VP)!`,
+  hallFull: (p) => `${str(p, 'name')} holds more hall cards than they may, and gives one up.`,
+  hallDrop: (p) => (p.card ? `${str(p, 'name')} puts ${hallCard(p)} back under its deck.` : `${str(p, 'name')} puts a hall card back under its deck.`),
   lorePick: (p) => `${str(p, 'name')}'s Lore Hall pays 1 resource of their choice.`,
   hallPlay: (p) => `${str(p, 'name')} plays ${hallCard(p)}.`,
   // `res` or `good` is there only for the two players.
@@ -136,7 +138,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   eventHall: (p) =>
     p.names
       ? `${hall(p)} event (red die ${num(p, 'red')}): ${str(p, 'names')} draw a hall card (level ${num(p, 'n')} and up).`
-      : `${hall(p)} event (red die ${num(p, 'red')}): nobody can take a card (hands full or the deck is empty).`,
+      : `${hall(p)} event (red die ${num(p, 'red')}): the deck is empty, so nobody draws.`,
   eventHallNone: (p) => `${hall(p)} event (red die ${num(p, 'red')}): nobody has this hall at level ${num(p, 'n')} or higher yet, so nobody draws.`,
   peddler: (p) =>
     `${str(p, 'name')} plays ${hallCard(p)}: the peddler sets up on the ${TERRAIN_INFO[p.terrain as Terrain].label}${p.from ? `, leaving ${str(p, 'from')}` : ''} (+1 VP).`,

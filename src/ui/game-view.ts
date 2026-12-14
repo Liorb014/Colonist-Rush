@@ -296,6 +296,8 @@ export class GameView {
   private dice3d: DiceStage | null = null;
   private throwShown = 0;
   private throwPlaying = false;
+  /** A hand of hall cards over the limit: the card picked to give up, by its place in the hand. */
+  private dropSel: number | null = null;
   /** Lets the board catch up if a throw never reports that it has shown. */
   private throwGuard: number | null = null;
   private shook = false;
@@ -620,6 +622,7 @@ export class GameView {
       this.discardGoods = emptyGoods();
     }
     if (this.me.goldOwed <= 0) this.goldSel = emptyRes();
+    if (this.me.hallDrop <= 0) this.dropSel = null;
     this.render();
   }
 
@@ -1155,6 +1158,15 @@ export class GameView {
       case 'informer-take':
         this.act({ type: 'takeInformerCard', card: arg as HallCard });
         break;
+      case 'hall-drop-pick':
+        this.dropSel = Number(arg);
+        break;
+      case 'hall-drop-confirm': {
+        const card = this.dropSel === null ? undefined : this.me.hallCards[this.dropSel];
+        this.dropSel = null;
+        if (card) this.act({ type: 'dropHallCard', card });
+        break;
+      }
       case 'trade-open':
         d.bankGive = null;
         d.bankGet = null;
@@ -1329,9 +1341,9 @@ export class GameView {
     return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
   }
 
-  /** The other players still picking what this turn paid them: the turn cannot end before they have. */
+  /** The other players still choosing (resources the turn paid them, a hall card to give up): the turn cannot end before they have. */
   private othersPicking(): string[] {
-    return this.g.players.filter((p) => p.id !== this.meId && p.goldOwed > 0).map((p) => p.name);
+    return this.g.players.filter((p) => p.id !== this.meId && (p.goldOwed > 0 || p.hallDrop > 0)).map((p) => p.name);
   }
 
   private prompt(): string {
@@ -1360,7 +1372,7 @@ export class GameView {
       return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
     }
     const picking = this.othersPicking();
-    if (picking.length && g.phase === 'main') return t('Waiting for {names} to pick their resources: you can end your turn once they have.', { names: picking.join(', ') });
+    if (picking.length && g.phase === 'main') return t('Waiting for {names} to finish choosing: you can end your turn once they have.', { names: picking.join(', ') });
     switch (g.phase) {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
@@ -1979,6 +1991,7 @@ export class GameView {
     }
     if (g.phase === 'discard' && g.pendingDiscard[this.meId] > 0) return this.modalDiscard();
     if (this.me.goldOwed > 0) return this.modalGold();
+    if (this.me.hallDrop > 0) return this.modalHallDrop();
     if (g.phase === 'steal' && this.myTurn) return this.modalSteal();
     if (g.phase === 'informer' && this.myTurn) return this.modalInformer();
     switch (this.modal) {
@@ -2305,6 +2318,28 @@ export class GameView {
     return this.wrapModal(
       'informer',
       `<h2>${art('informer')} ${hallCardName('informer')}</h2><p>${tHtml('{name}’s hall cards: take the one you want.', { name: `<b>${esc(o.name)}</b>` })}</p><div class="choice-cards informer-cards">${cards}</div>`,
+    );
+  }
+
+  /** A card came when the hand of hall cards was full: the player gives up one of them (the new one too), back under its deck. */
+  private modalHallDrop(): string {
+    const cards = this.me.hallCards;
+    const limit = cards.length - this.me.hallDrop;
+    const sel = this.dropSel !== null && this.dropSel < cards.length ? this.dropSel : null;
+    const list = cards
+      .map(
+        (c, i) => `<button class="choice-card${sel === i ? ' sel' : ''}" data-action="hall-drop-pick" data-arg="${i}" style="border-color:${HALL_INFO[HALL_CARD_INFO[c].hall].color}">
+          ${i === cards.length - 1 ? `<span class="new-tag">${t('New card')}</span>` : ''}<span class="choice-icon">${art(c)}</span><b>${hallCardName(c)}</b><small>${hallCardText(c)}</small></button>`,
+      )
+      .join('');
+    const confirm =
+      sel === null
+        ? `<button class="primary" disabled>${t('Give up a card')}</button>`
+        : `<button class="primary" data-action="hall-drop-confirm">${tHtml('Give up {card}', { card: `<b>${hallCardName(cards[sel])}</b>` })}</button>`;
+    return this.wrapModal(
+      'hall-drop',
+      `<h2>${t('Your hand of hall cards is full')}</h2><p>${t('You may hold {n} hall cards. Pick one to give up (the new one counts too): it goes back under its deck.', { n: limit })}</p>
+      <div class="choice-cards drop-cards">${list}</div><div class="modal-actions">${confirm}</div>`,
     );
   }
 

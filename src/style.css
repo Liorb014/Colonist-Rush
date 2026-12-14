@@ -231,11 +231,6 @@ kbd {
   vertical-align: middle;
   animation: spin 0.8s linear infinite;
 }
-.spinner.big {
-  width: 38px;
-  height: 38px;
-  border-width: 4px;
-}
 
 @keyframes spin {
   to {
@@ -5340,4 +5335,78 @@ svg.board {
   border-radius: 10px;
   background: rgba(8, 16, 34, 0.45);
   font-size: 0.86rem;
+}
+
+/* A hand of hall cards over the limit: the player picks the card to give up. */
+.drop-cards .choice-card {
+  position: relative;
+}
+.drop-cards .choice-card.sel {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+  background: rgba(242, 195, 60, 0.12);
+}
+.new-tag {
+  position: absolute;
+  top: -9px;
+  inset-inline-end: -6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1b1405;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Connecting: an island builds itself tile by tile around a home tile, then clears and starts again. */
+.island-loader {
+  width: 96px;
+  height: 96px;
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+.island-loader .hl-tile,
+.island-loader .hl-house {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hl-build 2.8s cubic-bezier(0.3, 0.7, 0.4, 1) infinite both;
+  animation-delay: calc(var(--i) * 0.16s);
+}
+.island-loader .hl-tile {
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.island-loader .hl-home {
+  fill: var(--gold);
+}
+.island-loader .hl-house {
+  fill: #1b2440;
+  transform-origin: center bottom;
+}
+@keyframes hl-build {
+  0% {
+    opacity: 0;
+    transform: translateY(-7px) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.03);
+  }
+  18%,
+  62% {
+    opacity: 1;
+    transform: none;
+  }
+  76%,
+  100% {
+    opacity: 0;
+    transform: translateY(2px) scale(0.85);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-loader .hl-tile,
+  .island-loader .hl-house {
+    animation: none;
+  }
 }

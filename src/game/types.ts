@@ -758,7 +758,7 @@ export interface Player {
   homeHexes: number[];
   /** One land tile from each new island this player has settled: each is worth 1 VP. */
   landfalls: number[];
-  /** Resources of their choice this player is owed (from gold, the Lore Hall or a card). Unclaimed ones are picked for them when the turn ends. */
+  /** Resources of their choice this player is owed (from gold, the Lore Hall or a card). The turn waits for them to pick (a turn timer running out picks for them). */
   goldOwed: number;
   /** What the resources in `goldOwed` come from. */
   pickFrom?: PickFrom | null;
@@ -766,6 +766,8 @@ export interface Player {
   goods: GoodsMap;
   halls: HallLevels;
   hallCards: HallCard[];
+  /** Hall cards this player must give up: a card came when their hand was full (HALL.hand). The turn waits for them. */
+  hallDrop: number;
   honors: number;
   /** Set only in online snapshots, where an opponent's hand and goods are hidden: how many cards they hold, resources and goods together. */
   handCount?: number;
@@ -834,6 +836,7 @@ export type Action =
   | { type: 'moveStorm'; hex: number }
   | { type: 'steal'; target: number }
   | { type: 'takeInformerCard'; card: HallCard }
+  | { type: 'dropHallCard'; card: HallCard }
   | { type: 'buildRoad'; edge: number }
   | { type: 'buildShip'; edge: number }
   | { type: 'buildOutpost'; vertex: number }

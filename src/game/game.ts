@@ -431,6 +431,7 @@ export class Game {
       landfalls: [],
       goldOwed: 0,
       pickFrom: null,
+      hallDrop: 0,
       goods: emptyGoods(),
       halls: emptyHalls(),
       hallCards: [],
@@ -742,6 +743,8 @@ export class Game {
         );
       case 'takeInformerCard':
         return this.takeInformerCard(hallCardArg(a.card));
+      case 'dropHallCard':
+        return this.dropHallCard(pid, hallCardArg(a.card));
       case 'endTurn':
         return this.endTurn();
       default:
@@ -1119,6 +1122,8 @@ export class Game {
     check(o.hallCards.includes(card), 'They do not have that card');
     o.hallCards.splice(o.hallCards.indexOf(card), 1);
     p.hallCards.push(card);
+    this.fixHallDrop(o);
+    this.fixHallDrop(p);
     // Everyone sees that a card was taken; only the two players see which.
     this.addLog('card', 'informer', { name: p.name, card: 'informer', victim: o.name, vid: o.id }, p.id, { to: [p.id, o.id], p: { took: card } });
     this.informerFrom = null;
@@ -1279,12 +1284,12 @@ export class Game {
     });
   }
 
-  /** Players who must act before the game can move on: anyone still picking what the turn paid them comes first. */
+  /** Players who must act before the game can move on: anyone still choosing (resources the turn paid them, a hall card to give up) comes first. */
   waitingOn(): number[] {
     if (this.phase === 'over') return [];
-    const pickers = this.players.filter((p) => p.goldOwed > 0).map((p) => p.id);
-    if (this.phase === 'discard') return [...new Set([...this.pendingDiscard.flatMap((n, i) => (n > 0 ? [i] : [])), ...pickers])];
-    return [...new Set([...pickers, this.current])];
+    const choosing = this.players.filter((p) => p.goldOwed > 0 || p.hallDrop > 0).map((p) => p.id);
+    if (this.phase === 'discard') return [...new Set([...this.pendingDiscard.flatMap((n, i) => (n > 0 ? [i] : [])), ...choosing])];
+    return [...new Set([...choosing, this.current])];
   }
 
   /** Land tiles joined to `hex`, which together make one island. */
@@ -1574,8 +1579,8 @@ export class Game {
       this.addLog('card', 'eventHallNone', { hall, red, n: level });
       return;
     }
-    // A full hand takes no card, and the deck may run out.
-    const drawers = reach.filter((p) => p.hallCards.length < HALL.hand).slice(0, this.hallDecks[hall].length);
+    // The deck may run out. A full hand draws too, then gives a card up (see dropHallCard).
+    const drawers = reach.slice(0, this.hallDecks[hall].length);
     this.addLog('card', 'eventHall', { hall, red, n: level, names: drawers.map((p) => p.name).join(', ') });
     for (const p of drawers) {
       this.giveHallCard(p, hall);
@@ -1596,8 +1601,29 @@ export class Game {
       p.hallCards.push(card);
       // Everyone sees that a card was drawn; only its owner sees which.
       this.addLog('card', 'hallDraw', { name: p.name, hall }, p.id, { to: [p.id], p: { card } });
+      if (this.fixHallDrop(p)) this.addLog('card', 'hallFull', { name: p.name }, p.id);
     }
     return true;
+  }
+
+  /** Keeps a player's count of hall cards to give up in step with their hand. True when they hold more than they may. */
+  private fixHallDrop(p: Player): boolean {
+    p.hallDrop = Math.max(0, p.hallCards.length - HALL.hand);
+    return p.hallDrop > 0;
+  }
+
+  /** A hand over the limit: the player gives up a hall card of their choice (the new one too). It goes back under its hall's deck. */
+  dropHallCard(pid: number, card: HallCard): void {
+    const p = this.players[pid];
+    check(this.phase !== 'over', 'The game is over');
+    check(p.hallDrop > 0, 'Your hand of hall cards is not full');
+    check(p.hallCards.includes(card), 'You do not have that card');
+    p.hallCards.splice(p.hallCards.lastIndexOf(card), 1);
+    this.hallDecks[HALL_CARD_INFO[card].hall].unshift(card);
+    this.fixHallDrop(p);
+    // Everyone sees that a card went back; only its owner sees which.
+    this.addLog('card', 'hallDrop', { name: p.name }, pid, { to: [pid], p: { card } });
+    this.emit();
   }
 
   /**
@@ -2052,6 +2078,7 @@ export class Game {
     // Check the card's choices before spending it.
     if (useful) this.checkHallChoice(pid, card, vertex, params);
     p.hallCards.splice(p.hallCards.indexOf(card), 1);
+    this.fixHallDrop(p);
     this.stats[pid].hallCardsPlayed++;
     if (!useful) {
       this.addLog('card', 'hallWasted', { name: p.name, card }, pid);
@@ -2612,6 +2639,7 @@ export class Game {
     check(this.phase === 'main' || this.phase === 'trailblazer', 'Finish your current step first');
     // Everyone picks what the turn paid them before it ends (when a turn timer runs out, autoPick picks for them).
     check(this.players.every((p) => p.goldOwed <= 0), 'Wait for everyone to pick their resources');
+    check(this.players.every((p) => p.hallDrop <= 0), 'Wait for everyone to give up their extra hall cards');
     // Cards bought this turn become playable.
     for (const p of this.players) {
       p.cards.push(...p.freshCards);

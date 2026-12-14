@@ -403,7 +403,13 @@ export const HE: Record<string, string> = {
   "Waiting for the host to start another round…": "מחכים שהמארח יתחיל סיבוב נוסף…",
   "Waiting for the host to start…": "מחכים שהמארח יתחיל…",
   "Waiting for {names} to discard…": "מחכים להשלכה של {names}…",
-  "Waiting for {names} to pick their resources: you can end your turn once they have.": "מחכים לבחירת המשאבים של {names}: אפשר לסיים את התור אחרי שיבחרו.",
+  "Waiting for {names} to finish choosing: you can end your turn once they have.": "מחכים לבחירה של {names}: אפשר לסיים את התור אחרי שיבחרו.",
+  "New card": "קלף חדש",
+  "Loading…": "בטעינה…",
+  "Your hand of hall cards is full": "יד קלפי ההיכל שלכם מלאה",
+  "You may hold {n} hall cards. Pick one to give up (the new one counts too): it goes back under its deck.": "מותר להחזיק {n} קלפי היכל. בחרו קלף אחד לוותר עליו (גם החדש נחשב): הוא חוזר לתחתית החפיסה שלו.",
+  "Give up a card": "בחרו קלף לוותר עליו",
+  "Give up {card}": "לוותר על {card}",
   "Warden": "שומר האי",
   "What players find when they uncover it. Clouds always hide land.": "מה שהשחקנים ימצאו כשיחשפו אותו. עננים תמיד מסתירים יבשה.",
   "Two Resources": "שני משאבים",
@@ -797,6 +803,8 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
   crownTake: (p) => `👑 ${name(p)}: הגיע לפסגת ${heHall(p)} ולקח את הכתר מ־${name(p, 'from')} (+2 נק׳)!`,
   hallDraw: (p) => (p.card ? `${name(p)}: קלף היכל חדש — ${hallCard(p)}.` : `${name(p)}: קלף חדש מ${heHall(p)} ${hallIcon(p)}.`),
   hallHonor: (p) => `${name(p)}: ${hallCard(p)} (+1 נק׳)!`,
+  hallFull: (p) => `${name(p)}: יותר מדי קלפי היכל ביד, ויש לוותר על אחד.`,
+  hallDrop: (p) => (p.card ? `${name(p)}: ${hallCard(p)} חוזר לתחתית החפיסה.` : `${name(p)}: קלף היכל חוזר לתחתית החפיסה.`),
   lorePick: (p) => `${name(p)}: היכל הידע משלם משאב אחד לבחירה.`,
   hallPlay: (p) => `${name(p)}: משחק ${hallCard(p)}.`,
   tribute: (p) => `${name(p)}: ${heOne(p) ?? 'קלף'} כמס מ־${name(p, 'victim')}.`,
@@ -809,7 +817,7 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
   eventHall: (p) =>
     p.names
       ? `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): קלף היכל ל־${esc(String(p.names))} (רמה ${num(p, 'n')} ומעלה).`
-      : `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): אף אחד לא יכול לקבל קלף (היד מלאה או שהחפיסה נגמרה).`,
+      : `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): החפיסה נגמרה, אז אף אחד לא מקבל קלף.`,
   eventHallNone: (p) => `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): לאף אחד עוד אין רמה ${num(p, 'n')} ומעלה בהיכל הזה, אז אף אחד לא מקבל קלף.`,
   peddler: (p) =>
     `${name(p)}: ${hallCard(p)} — הרוכל פותח דוכן ב${heTerrain(p.terrain as Terrain)}${p.from ? ` ועוזב את ${name(p, 'from')}` : ''} (+1 נק׳).`,
@@ -876,6 +884,8 @@ export const ERR_HE: Record<string, string> = {
   'That hall is at the top level': 'ההיכל הזה כבר ברמה העליונה',
   'Unknown hall': 'היכל לא מוכר',
   'You do not have that card': 'אין לכם את הקלף הזה',
+  'Your hand of hall cards is not full': 'יד קלפי ההיכל שלכם לא מלאה',
+  'Wait for everyone to give up their extra hall cards': 'חכו שכולם יוותרו על קלפי ההיכל העודפים',
   'Guards need a free corner your road or ship reaches': 'שומרים צריכים פינה פנויה שהדרך או הספינה שלכם מגיעה אליה',
   'Join a room first': 'הצטרפו קודם לחדר',
   'No discard needed': 'אין צורך להשליך',

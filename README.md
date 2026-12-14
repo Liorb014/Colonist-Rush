@@ -162,7 +162,7 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 | --- | --- | --- | --- | --- | --- |
 | Red die | 1–2 | 1–3 | 1–4 | 1–5 | 1–6 |
 
-You hold at most 4 hall cards; with 4 in hand you draw nothing. Victory point cards are shown at once and count straight away. Play the rest on your own turn after the roll (the Omen before it), as many as you like. Other players see how many you hold, not which. Each hall has its own deck of 20 to 22 cards:
+You hold at most 4 hall cards: when a fifth comes, you pick one of the five to give up (the new one too), and it goes back under its deck. The turn waits for you. Victory point cards are shown at once and count straight away. Play the rest on your own turn after the roll (the Omen before it), as many as you like. Other players see how many you hold, not which. Each hall has its own deck of 20 to 22 cards:
 
 | Hall | Cards (how many) |
 | --- | --- |
