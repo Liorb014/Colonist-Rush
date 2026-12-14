@@ -1554,13 +1554,16 @@ export class Game {
     for (const r of RESOURCES) {
       const total = owed.reduce((s, o) => s + o[r], 0);
       if (total === 0) continue;
-      const owners = owed.flatMap((o, i) => (o[r] > 0 ? [i] : []));
+      // Paid in turn order from the roller on: when the bank runs short, the roller is paid first and the rest get what is left.
+      const n = this.players.length;
+      const owners = this.players.map((_, k) => (this.current + k) % n).filter((i) => owed[i][r] > 0);
       if (total > this.bank[r]) {
-        if (owners.length > 1) {
-          this.addLog('info', 'bankShort', { res: r });
-          continue;
+        if (owners.length > 1) this.addLog('info', 'bankShortRoller', { res: r, name: this.players[this.current].name });
+        let left = this.bank[r];
+        for (const i of owners) {
+          owed[i][r] = Math.min(owed[i][r], left);
+          left -= owed[i][r];
         }
-        owed[owners[0]][r] = this.bank[r];
       }
       for (const i of owners) {
         this.players[i].hand[r] += owed[i][r];

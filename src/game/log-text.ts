@@ -67,6 +67,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   roll: (p) => `${str(p, 'name')} rolls ${num(p, 'sum')}${p.doubles ? ' (doubles)' : ''}.`,
   lucky: (p) => `Lucky doubles! Every tile showing ${num(p, 'sum')} pays out twice.`,
   bankShort: (p) => `The bank is short of ${RESOURCE_INFO[p.res as Resource].label}, so nobody gets any.`,
+  bankShortRoller: (p) => `The bank is short of ${RESOURCE_INFO[p.res as Resource].label}: ${str(p, 'name')} rolled, so they are paid first, then the others in turn order while it lasts.`,
   collects: (p) => `${str(p, 'name')} collects ${gains(p)}.`,
   gold: (p) => `${str(p, 'name')} strikes gold: ${plural(num(p, 'n'), 'resource')} of their choice.`,
   goldTake: (p) => `${str(p, 'name')} takes ${bundle(p, 'res')} from the gold.`,

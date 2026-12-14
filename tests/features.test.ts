@@ -155,6 +155,27 @@ describe('Rush mode', () => {
     expect(() => game.apply(0, { type: 'offerTrade', give: { timber: 1 }, get: { cloth: 1 } })).toThrow();
   });
 
+  it('pays the roller first when the bank runs short, then the others in turn order', () => {
+    const game = pastSetup({ seed: 3 });
+    // Corners that touch no other tile with the same number, so only this tile pays them.
+    const lone = (h: (typeof game.board.hexes)[number]) =>
+      h.vertices.filter((v) => game.board.vertices[v].hexes.every((x) => x === h.id || game.board.hexes[x].number !== h.number));
+    const hex = game.board.hexes.find((h) => h.id !== game.storm && typeof h.number === 'number' && (RESOURCES as readonly string[]).includes(h.terrain ?? '') && lone(h).length >= 3)!;
+    const r = hex.terrain as Resource;
+    const [v0, v1, v2] = lone(hex);
+    game.buildings.fill(null);
+    game.buildings[v0] = { owner: 0, type: 'outpost' };
+    game.buildings[v1] = { owner: 1, type: 'outpost' };
+    game.buildings[v2] = { owner: 2, type: 'outpost' };
+    const before = game.players.map((p) => p.hand[r]);
+    game.current = 1;
+    game.bank[r] = 2;
+    (game as unknown as { produce(sum: number, multiplier: number): void }).produce(hex.number as number, 1);
+    // Player 1 rolled: they are paid first, then player 2; player 0 comes last and the bank is empty by then.
+    expect(game.players.map((p, i) => p.hand[r] - before[i])).toEqual([0, 1, 1]);
+    expect(game.bank[r]).toBe(0);
+  });
+
   it('moves on from a steal once nobody who could be robbed has a card left', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     game.phase = 'steal';

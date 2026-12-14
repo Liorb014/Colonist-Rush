@@ -101,6 +101,7 @@ Maps are kept in your browser; as host, your map goes to everyone in the room. T
 
 - **Setup:** everyone places a settlement and a road, then again in reverse order. Your second settlement pays out immediately. On a sea map, a settlement or city on the coast may take a ship instead of its road.
 - **Rolling:** every tile showing the dice total pays its resource to each settlement (1) and city (2) touching it.
+- **When the bank runs short:** if the bank can't pay everyone a resource, the player who rolled is paid first, then the others in turn order, as long as it lasts.
 - **Lucky doubles:** doubles make every producing tile pay out twice (can be turned off).
 - **A 7 brings the Robber:** anyone over the discard limit (7 by default) discards half; the roller moves the Robber to a land tile (it stops producing) and robs a neighbor: with two or more beside it, they choose who (a player with no cards gives nothing).
 - **🪙 Gold Vein:** pays out like any other tile, but you choose which resource each card is. Gold never gets a 6 or an 8.

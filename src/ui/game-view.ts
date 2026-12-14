@@ -2613,6 +2613,7 @@ export class GameView {
             : li(t('Setup:'), t('each player places a settlement and a road, then again in reverse order. Your second settlement pays out at once.'))
         }
         ${li(t('Rolling:'), t('every tile showing the dice total pays its resource to each touching settlement (1) and city (2).'))}
+        ${li(t('When the bank runs short:'), t('the player who rolled is paid first, then the others in turn order, as long as it lasts.'))}
         ${r.luckyDoubles ? li(t('Lucky doubles:'), t('roll doubles and every producing tile pays out twice.')) : ''}
         ${r.twoTwelve ? li(t('2 & 12 together:'), t('one tile carries both the 2 and the 12 and pays out when either is rolled; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11.')) : ''}
         ${li(t('A 7 brings the Robber:'), t('anyone holding more cards than the discard limit ({n}) discards half; the roller moves the Robber to a land tile (it stops producing) and robs a neighbor.', { n: r.discardLimit }))}
