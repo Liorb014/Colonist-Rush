@@ -1276,11 +1276,12 @@ export class Game {
     });
   }
 
-  /** Players who must act before the game can move on. */
+  /** Players who must act before the game can move on: anyone still picking what the turn paid them comes first. */
   waitingOn(): number[] {
     if (this.phase === 'over') return [];
-    if (this.phase === 'discard') return this.pendingDiscard.flatMap((n, i) => (n > 0 ? [i] : []));
-    return [this.current];
+    const pickers = this.players.filter((p) => p.goldOwed > 0).map((p) => p.id);
+    if (this.phase === 'discard') return [...new Set([...this.pendingDiscard.flatMap((n, i) => (n > 0 ? [i] : [])), ...pickers])];
+    return [...new Set([...pickers, this.current])];
   }
 
   /** Land tiles joined to `hex`, which together make one island. */
@@ -1657,10 +1658,10 @@ export class Game {
     return out;
   }
 
-  /** Gold nobody claimed in time is picked for them. */
-  private settleGold(): void {
+  /** Picks nobody made in time are made for them: everyone's, or just one player's. */
+  private settleGold(only?: number): void {
     for (const p of this.players) {
-      if (p.goldOwed <= 0) continue;
+      if (p.goldOwed <= 0 || (only !== undefined && p.id !== only)) continue;
       const pick = this.goldPick(p.id);
       for (const r of RESOURCES) {
         p.hand[r] += pick[r];
@@ -1672,6 +1673,13 @@ export class Game {
       this.stats[p.id].received += resCount(pick);
       if (resCount(pick)) this.addLog('gold', fromGold ? 'goldAuto' : 'pickAuto', { name: p.name, res: pick }, p.id);
     }
+  }
+
+  /** A turn timer ran out on a player who still had resources to pick: the plainest ones are picked for them. */
+  autoPick(pid: number): void {
+    check(this.players[pid].goldOwed > 0, 'You have no gold to spend');
+    this.settleGold(pid);
+    this.emit();
   }
 
   /** Discards half a hand (resources and goods) after a 7 or an Unrest card. Discarded goods leave the game. */
@@ -2582,12 +2590,13 @@ export class Game {
 
   endTurn(): void {
     check(this.phase === 'main' || this.phase === 'trailblazer', 'Finish your current step first');
+    // Everyone picks what the turn paid them before it ends (when a turn timer runs out, autoPick picks for them).
+    check(this.players.every((p) => p.goldOwed <= 0), 'Wait for everyone to pick their resources');
     // Cards bought this turn become playable.
     for (const p of this.players) {
       p.cards.push(...p.freshCards);
       p.freshCards = [];
     }
-    this.settleGold();
     this.freeRoads = 0;
     this.freeRoadsBy = null;
     if (this.convoy?.pid === this.current) this.convoy = null;

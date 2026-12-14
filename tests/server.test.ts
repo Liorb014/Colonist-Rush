@@ -112,6 +112,8 @@ class Client {
     const g = this.game!;
     const me = this.seat;
     if (g.phase === 'over') return null;
+    // Resources owed (gold, the Lore Hall...) are picked at once, on anyone's turn: the turn waits for them.
+    if (g.players[me].goldOwed > 0) return { type: 'takeGold', resources: g.goldPick(me) };
     if (g.phase === 'discard') {
       let need = g.pendingDiscard[me];
       if (!need) return null;

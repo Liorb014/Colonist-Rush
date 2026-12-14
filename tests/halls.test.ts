@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botStep, forceMove } from '../src/game/ai';
+import { botNeedsToAct, botStep, forceMove, timeOut } from '../src/game/ai';
 import { Game, GameError, goodsCount, hallCardTotal, hallDeck, resCount } from '../src/game/game';
 import { LOG_EN } from '../src/game/log-text';
 import {
@@ -252,6 +252,34 @@ describe('halls', () => {
     game.apply(0, { type: 'takeGold', resources: { [take]: 1 } });
     expect(game.players[0].goldOwed).toBe(0);
     expect(game.log.at(-1)!.k).toBe('pickTake');
+  });
+
+  it('waits for a person to pick what the Lore Hall pays, even on a bot’s turn', () => {
+    const game = raidGame();
+    game.buildings = game.buildings.map(() => null);
+    game.buildings[0] = { owner: 1, type: 'stronghold' };
+    game.players[1].isBot = true;
+    game.current = 1;
+    game.players[0].halls.lore = 3;
+    produce(game, 8);
+    expect(game.players[0].goldOwed).toBe(1);
+    // The bot whose turn it is neither plays on nor ends its turn, and nothing is picked for the person.
+    expect(game.waitingOn()).toEqual([0, 1]);
+    expect(botNeedsToAct(game)).toBe(false);
+    expect(botStep(game)).toBe(false);
+    expect(() => game.endTurn()).toThrow('Wait for everyone to pick their resources');
+    expect(game.players[0].goldOwed).toBe(1);
+    // Once they have picked, the bot goes on.
+    const take = RESOURCES.find((r) => game.bank[r] > 0)!;
+    game.apply(0, { type: 'takeGold', resources: { [take]: 1 } });
+    expect(botNeedsToAct(game)).toBe(true);
+    // Someone whose turn timer runs out has a resource picked for them, and the turn can end.
+    produce(game, 8);
+    timeOut(game, game.waitingOn().filter((i) => !game.players[i].isBot));
+    expect(game.players[0].goldOwed).toBe(0);
+    expect(game.log.at(-1)!.k).toBe('pickAuto');
+    game.endTurn();
+    expect(game.current).toBe(2);
   });
 });
 

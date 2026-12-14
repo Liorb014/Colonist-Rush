@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FogTile } from '../src/game/board';
-import { botStep, forceMove } from '../src/game/ai';
+import { botStep, forceMove, timeOut } from '../src/game/ai';
 import { TurnClock } from '../src/game/clock';
 import { Game, GameError, resCount } from '../src/game/game';
 import { customProblems } from '../src/game/maps';
@@ -248,7 +248,7 @@ describe('gold', () => {
     expect(game.log.some((e) => e.kind === 'gold')).toBe(true);
   });
 
-  it('can be claimed off-turn and is picked automatically if left', () => {
+  it('can be claimed off-turn, and the turn waits for it (a timer running out picks it)', () => {
     const game = pastSetup({ seed: 11 });
     game.players[1].goldOwed = 2;
     game.apply(1, { type: 'takeGold', resources: { grain: 1, clay: 1 } });
@@ -256,9 +256,12 @@ describe('gold', () => {
 
     game.players[2].goldOwed = 2;
     const before = resCount(game.players[2].hand);
-    game.endTurn();
+    expect(() => game.endTurn()).toThrow('Wait for everyone to pick their resources');
+    expect(game.waitingOn()).toEqual([2, game.current]);
+    timeOut(game, [2]);
     expect(game.players[2].goldOwed).toBe(0);
     expect(resCount(game.players[2].hand)).toBe(before + 2);
+    game.endTurn();
   });
 
   it('is never given a 6 or an 8', () => {

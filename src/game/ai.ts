@@ -595,6 +595,9 @@ function rushBuilder(game: Game): (() => void) | null {
 
 const goldBot = (game: Game) => game.players.find((p) => p.isBot && p.goldOwed > 0) ?? null;
 
+/** A person is still picking what the turn paid them (gold, the Lore Hall...): the bot whose turn it is waits for them, as the turn cannot end before they have. */
+const awaitsPick = (game: Game) => (game.phase === 'main' || game.phase === 'trailblazer') && game.players.some((p) => !p.isBot && p.goldOwed > 0);
+
 function chooseVictim(game: Game): number {
   const targets = game.stealTargets();
   if (isEasy(game, game.current)) return targets[Math.floor(whim(game, game.current, 7) * targets.length)];
@@ -766,7 +769,7 @@ export function botNeedsToAct(game: Game): boolean {
   if (game.phase === 'over') return false;
   if (pendingTradeResponder(game) !== null || goldBot(game)) return true;
   if (game.phase === 'discard') return game.players.some((p) => p.isBot && game.pendingDiscard[p.id] > 0);
-  return game.currentPlayer.isBot || rushBuilder(game) !== null;
+  return (game.currentPlayer.isBot && !awaitsPick(game)) || rushBuilder(game) !== null;
 }
 
 /**
@@ -806,6 +809,7 @@ export function botStep(game: Game): boolean {
   const pid = game.current;
   const p = game.players[pid];
   if (!p.isBot) return false;
+  if (awaitsPick(game)) return false;
 
   const budget = actionBudget.get(game);
   if (!budget || budget.turn !== game.turn) actionBudget.set(game, { turn: game.turn, count: 0 });
@@ -862,6 +866,10 @@ export function forceMove(game: Game, pid: number): void {
   const setupAt = game.phase === 'setup' ? game.setupIndex : null;
   for (let i = 0; i < 12 && game.phase !== 'over' && game.waitingOn().includes(pid); i++) {
     if (setupAt !== null && (game.phase !== 'setup' || game.setupIndex !== setupAt)) break;
+    if (game.players[pid].goldOwed > 0) {
+      game.autoPick(pid);
+      continue;
+    }
     switch (game.phase) {
       case 'discard': {
         const d = chooseDiscard(game, pid);
@@ -885,6 +893,8 @@ export function forceMove(game: Game, pid: number): void {
         break;
       default:
         if (game.tradeOffer?.from === pid) game.cancelTrade(pid);
+        // The turn is up: whatever is still unpicked is picked for its owner.
+        for (const o of game.players) if (o.goldOwed > 0) game.autoPick(o.id);
         game.endTurn();
     }
   }

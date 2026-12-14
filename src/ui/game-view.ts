@@ -853,7 +853,7 @@ export class GameView {
     } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !this.byHand && !this.modal) {
       e.preventDefault();
       this.act({ type: 'roll' });
-    } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal) {
+    } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal && !this.othersPicking().length) {
       this.act({ type: 'endTurn' });
     } else if (e.key === '+' || e.key === '=') this.camera.zoomBy(1.25);
     else if (e.key === '-' || e.key === '_') this.camera.zoomBy(0.8);
@@ -1321,6 +1321,11 @@ export class GameView {
     return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
   }
 
+  /** The other players still picking what this turn paid them: the turn cannot end before they have. */
+  private othersPicking(): string[] {
+    return this.g.players.filter((p) => p.id !== this.meId && p.goldOwed > 0).map((p) => p.name);
+  }
+
   private prompt(): string {
     const g = this.g;
     const name = g.currentPlayer.name;
@@ -1346,6 +1351,8 @@ export class GameView {
       const rush = this.canBuild ? ` <small class="rush-note">${art('rush')} ${t('Rush: build, buy, trade and play cards any time.')}</small>` : '';
       return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
     }
+    const picking = this.othersPicking();
+    if (picking.length && g.phase === 'main') return t('Waiting for {names} to pick their resources: you can end your turn once they have.', { names: picking.join(', ') });
     switch (g.phase) {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
@@ -1785,7 +1792,7 @@ export class GameView {
     const noCards = g.rules.raiders ? t('No hall cards yet') : t('No development cards yet');
     let turnBtn: string;
     if (this.myTurn && g.phase === 'roll' && !this.byHand) turnBtn = `<button class="primary big roll-btn" data-action="roll">${art('dice')} ${t('Roll')}</button>`;
-    else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') ? '' : 'disabled'}>${t('End turn')}</button>`;
+    else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.othersPicking().length ? '' : 'disabled'}>${t('End turn')}</button>`;
     const offerOpen = g.tradeOffer && g.tradeOffer.from === this.meId;
     const tradeOk = main || (g.tradeOpen() && g.mayOffer(this.meId));
 
