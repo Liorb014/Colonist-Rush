@@ -325,6 +325,8 @@ export class GameView {
   /** Chat lines seen so far, and how many arrived while the sheet was closed. */
   private lastChat: ChatEntry | null = null;
   private unreadChat = 0;
+  /** Five or six players on a wide screen: whether the chat pop-up is open (see chatTucked). */
+  private chatOpen = false;
   private titleFlash: number | null = null;
   private readonly baseTitle = document.title;
   private readonly unsubs: Array<() => void> = [];
@@ -385,7 +387,7 @@ export class GameView {
           <div class="side-dynamic"></div>
           ${
             online
-              ? `<section class="panel chat"><h3 data-i18n="Chat"></h3><ul class="chat-list"></ul>
+              ? `<section class="panel chat"><h3><span class="chat-title"></span><button type="button" class="ghost chat-close" data-action="chat">✕</button></h3><ul class="chat-list"></ul>
                  <form class="chat-form"><input maxlength="200" autocomplete="off" /><button type="submit"></button></form></section>`
               : ''
           }
@@ -1005,6 +1007,9 @@ export class GameView {
       case 'sheet':
         this.setSheet(!this.sheetOpen);
         break;
+      case 'chat':
+        this.setChatOpen(!this.chatOpen);
+        break;
       case 'sheet-close':
         this.setSheet(false);
         break;
@@ -1485,7 +1490,12 @@ export class GameView {
     if (newLog && atBottom) newLog.scrollTop = newLog.scrollHeight;
     // Updated in place, so a window does not flash or lose its scroll each time it changes.
     morphHtml(this.el.modal, this.renderModal());
-    this.root.querySelector('.chat h3')?.replaceChildren(t('Chat'));
+    const tucked = this.chatTucked;
+    const game = this.root.querySelector('.game');
+    game?.classList.toggle('chat-tucked', tucked);
+    game?.classList.toggle('chat-open', tucked && this.chatOpen);
+    this.root.querySelector('.chat-title')?.replaceChildren(t('Chat'));
+    this.root.querySelector('.chat-close')?.setAttribute('aria-label', t('Close'));
     const chatInput = this.root.querySelector<HTMLInputElement>('.chat-form input');
     if (chatInput) chatInput.placeholder = t('Say something…');
     this.root.querySelector('.chat-form button')?.replaceChildren(t('Send'));
@@ -1500,14 +1510,22 @@ export class GameView {
     // A reconnect replaces the whole list; only lines after the last one seen are new.
     const fresh = at >= 0 ? list.slice(at + 1) : this.lastChat ? [] : list;
     this.lastChat = list.at(-1) ?? null;
-    if (!this.sheetOpen && isPhone()) {
+    // Lines that come while the chat is out of sight are counted and shown as toasts.
+    const phoneHidden = !this.sheetOpen && isPhone();
+    if (phoneHidden || (this.chatTucked && !this.chatOpen)) {
       const myName = this.me.name;
+      let added = 0;
       for (const c of fresh) {
         if (c.name === myName) continue;
-        this.unreadChat++;
+        added++;
         this.toast(`${art('chat')} <b>${esc(c.name)}</b>: ${esc(c.text)}`, 'info');
       }
-      setHtml(this.el.topActions, this.renderTopActions());
+      this.unreadChat += added;
+      if (phoneHidden) setHtml(this.el.topActions, this.renderTopActions());
+      else if (added) {
+        const toggle = this.root.querySelector('.log .chat-toggle');
+        if (toggle) toggle.outerHTML = this.chatToggle();
+      }
     }
     this.el.chat.innerHTML = list
       .map((c) => `<li><span class="dot" style="background:${esc(c.color)}"></span><b>${esc(c.name)}</b> ${esc(c.text)}</li>`)
@@ -1722,6 +1740,27 @@ export class GameView {
           <span class="strip-vp">${vp}</span></button>`;
       })
       .join('');
+  }
+
+  /** Five or six players on a wide screen: the chat folds away into a pop-up, so the log keeps its room. */
+  private get chatTucked(): boolean {
+    return !!this.session.online && this.g.players.length >= 5 && !isPhone();
+  }
+
+  /** The log's button that pops the chat up, with the count of lines not seen yet. */
+  private chatToggle(): string {
+    const unread = this.unreadChat ? `<span class="unread">${this.unreadChat}</span>` : '';
+    return `<button type="button" class="ghost chat-toggle${this.chatOpen ? ' sel' : ''}" data-action="chat" aria-expanded="${this.chatOpen}">${art('chat')} ${t('Chat')}${unread}</button>`;
+  }
+
+  /** Opens or closes the chat pop-up (see chatTucked). */
+  private setChatOpen(open: boolean): void {
+    this.chatOpen = open;
+    if (open) this.unreadChat = 0;
+    this.render();
+    if (!open) return;
+    if (this.el.chat) this.el.chat.scrollTop = this.el.chat.scrollHeight;
+    this.root.querySelector<HTMLInputElement>('.chat-form input')?.focus();
   }
 
   /** Phones: opens or closes the sheet with the players, log and chat. */
@@ -1940,7 +1979,7 @@ export class GameView {
           </div>`;
       })
       .join('');
-    return `<section class="panel"><h3>${t('Players')}</h3>${rows}</section>`;
+    return `<section class="panel players-panel"><h3>${t('Players')}</h3>${rows}</section>`;
   }
 
   /**
@@ -2008,7 +2047,8 @@ export class GameView {
         return `${head}<li class="log-${e.kind}${quiet}">${die}${logHtml(e, this.meId, players)}</li>`;
       })
       .join('');
-    return `<section class="panel log"><h3>${t('Log')}</h3><ul class="log-list">${items}</ul></section>`;
+    const head = this.chatTucked ? `<h3 class="log-head">${t('Log')}${this.chatToggle()}</h3>` : `<h3>${t('Log')}</h3>`;
+    return `<section class="panel log">${head}<ul class="log-list">${items}</ul></section>`;
   }
 
   /** The line that opens a turn in the log, on the color of the player whose turn it is. */

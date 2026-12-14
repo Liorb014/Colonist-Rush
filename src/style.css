@@ -2989,6 +2989,84 @@ svg.board {
   flex: 1;
   min-width: 0;
 }
+/* Five or six players on a wide screen: the chat folds away so the log keeps the room, and a button on the log's
+   header pops it up over the foot of the sidebar, with a count of the lines not seen yet. */
+.chat-close {
+  display: none;
+}
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chat-toggle {
+  position: relative;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  letter-spacing: 0;
+  text-transform: none;
+  border-color: var(--line);
+}
+.chat-toggle.sel {
+  color: var(--ink);
+  background: var(--panel3);
+}
+.chat-toggle .unread {
+  position: absolute;
+  top: -7px;
+  inset-inline-end: -7px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 0.64rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+@media (min-width: 901px) and (min-height: 521px) {
+  .chat-tucked .sidebar {
+    position: relative;
+  }
+  .chat-tucked .panel.chat {
+    display: none;
+  }
+  /* The log keeps a share of the height; the player list scrolls when it needs more. */
+  .chat-tucked .players-panel {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .chat-tucked .log {
+    min-height: min(30vh, 280px);
+  }
+  .chat-tucked.chat-open .panel.chat {
+    display: flex;
+    position: absolute;
+    bottom: 10px;
+    inset-inline-start: 0;
+    inset-inline-end: 12px;
+    height: min(48vh, 440px);
+    max-height: none;
+    z-index: 20;
+    background: linear-gradient(180deg, #172748, #0f1a33);
+    box-shadow: var(--shadow);
+    animation: pop 0.15s ease-out;
+  }
+  .chat-tucked .chat h3 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .chat-tucked .chat-close {
+    display: inline-grid;
+    place-items: center;
+    padding: 0 6px;
+    font-size: 0.9rem;
+  }
+}
 
 /* ---------------------------------------------------------------- toasts */
 
