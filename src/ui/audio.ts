@@ -146,11 +146,16 @@ class SoundEngine {
   /** A die knocking on the board or on the other die: `hard` from a tap (0) to a crack (1). */
   knock(hard: number): void {
     if (!this.ctx || levels().sfx <= 0) return;
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
-    const t = this.ctx.currentTime + 0.005;
-    const g = Math.max(0.15, Math.min(1, hard));
-    this.burst(t, 0.04, { freq: 1600 + Math.random() * 1800, q: 3, gain: 0.3 * g });
-    this.tone(180 + Math.random() * 140, t, 0.06, { type: 'triangle', gain: 0.16 * g });
+    // A knock that can't be played is just not heard: it must never stop the dice.
+    try {
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      const t = this.ctx.currentTime + 0.005;
+      const g = Number.isFinite(hard) ? Math.max(0.15, Math.min(1, hard)) : 0.5;
+      this.burst(t, 0.04, { freq: 1600 + Math.random() * 1800, q: 3, gain: 0.3 * g });
+      this.tone(180 + Math.random() * 140, t, 0.06, { type: 'triangle', gain: 0.16 * g });
+    } catch {
+      // Not heard.
+    }
   }
 
   play(name: Sfx): void {

@@ -124,6 +124,8 @@ const REST_MS = 1200;
 const FADE_MS = 400;
 /** Dice let go with no throw coming back go back to the board after this. */
 const THROWN_MS = 5000;
+/** The longest a throw may take to show, start to finish: past that the board clears it, whatever happened. */
+const MAX_SHOW_MS = 12000;
 
 type State = 'idle' | 'waiting' | 'held' | 'thrown' | 'replay' | 'throw' | 'rest';
 
@@ -189,6 +191,8 @@ export class DiceStage {
   private releasedAt = 0;
   private knockAt = 0;
   private thrownTimer: number | null = null;
+  /** Clears a throw that is taking too long to show (an animation that stalled or failed). */
+  private showTimer: number | null = null;
   private clickTimer: number | null = null;
   private readonly hopTimer: number;
   private hopAt = -Infinity;
@@ -252,7 +256,7 @@ export class DiceStage {
 
   destroy(): void {
     this.endGrab();
-    for (const t of [this.thrownTimer, this.clickTimer]) if (t !== null) clearTimeout(t);
+    for (const t of [this.thrownTimer, this.clickTimer, this.showTimer]) if (t !== null) clearTimeout(t);
     clearInterval(this.hopTimer);
     this.renderer.setAnimationLoop(null);
     this.sizeWatch.disconnect();
@@ -491,6 +495,7 @@ export class DiceStage {
     if (this.state === 'held') this.endGrab();
     this.th = th;
     this.opts = opts;
+    this.armShowTimer(th);
     this.settled = false;
     this.hitAt = 0;
     this.raiders = opts.raiders;
@@ -535,7 +540,7 @@ export class DiceStage {
     this.settled = true;
     this.setState('rest');
     this.showBadge();
-    this.opts?.onSettled();
+    this.callSettled();
   }
 
   private skip(): void {
@@ -583,6 +588,15 @@ export class DiceStage {
   // ---------------------------------------------------------------- drawing
 
   private frame = (now: number): void => {
+    try {
+      this.step(now);
+    } catch (err) {
+      console.error('3D dice:', err);
+      this.recover();
+    }
+  };
+
+  private step(now: number): void {
     const t = now - this.stateStart;
     switch (this.state) {
       case 'waiting': {
@@ -670,14 +684,60 @@ export class DiceStage {
         return;
     }
     this.renderer.render(this.scene, this.camera);
-  };
+  }
 
   /** Done showing the roll: the dice go until the next turn's (or straight back, if it has come). */
   private finish(): void {
+    if (this.showTimer !== null) clearTimeout(this.showTimer);
+    this.showTimer = null;
     this.badge.className = 'dice-result';
     this.badge.style.opacity = '';
     this.th = null;
     this.putBack();
+  }
+
+  /** Tells the board the roll has shown; a failure there must not hold up the dice. */
+  private callSettled(): void {
+    try {
+      this.opts?.onSettled();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  /** Starts the clock on a throw being shown: if it is still on the board well after it should have gone, the board clears it. */
+  private armShowTimer(th: DiceThrow): void {
+    if (this.showTimer !== null) clearTimeout(this.showTimer);
+    const heldMs = PICKUP_MS + ((th.held.length / (7 * (th.n ?? 2))) * 1000) / THROW_FPS;
+    const due = Math.min(MAX_SHOW_MS, heldMs + th.ms + BLEND_MS + REST_MS + FADE_MS + 1500);
+    this.showTimer = window.setTimeout(() => {
+      this.showTimer = null;
+      if (this.state === 'replay' || this.state === 'throw' || this.state === 'rest') {
+        console.warn('3D dice: the throw took too long to show, so the board cleared it');
+        this.clearThrow();
+      }
+    }, due);
+  }
+
+  /** Ends the throw being shown at once: the dice go, and the board hears that the roll has shown. */
+  private clearThrow(): void {
+    const settled = this.settled;
+    this.settled = true;
+    this.finish();
+    if (!settled) this.callSettled();
+  }
+
+  /** Drawing failed: whatever was on the board ends here, so that nothing waits on it. */
+  private recover(): void {
+    try {
+      this.endGrab();
+      if (this.th) this.clearThrow();
+      else this.toIdle();
+    } catch (err) {
+      console.error(err);
+      this.renderer.setAnimationLoop(null);
+      this.canvas.classList.remove('on');
+    }
   }
 
   /** The dice go where the board wants them: waiting for this turn's roll, or away. */

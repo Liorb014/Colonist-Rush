@@ -296,6 +296,8 @@ export class GameView {
   private dice3d: DiceStage | null = null;
   private throwShown = 0;
   private throwPlaying = false;
+  /** Lets the board catch up if a throw never reports that it has shown. */
+  private throwGuard: number | null = null;
   private shook = false;
   private gone = false;
   /** 3D rolling with the dice on the board: players throw them by hand, with no Roll button. */
@@ -453,6 +455,7 @@ export class GameView {
     this.gone = true;
     for (const u of this.unsubs) u();
     this.root.removeEventListener('click', this.onClick);
+    if (this.throwGuard !== null) clearTimeout(this.throwGuard);
     this.dice3d?.destroy();
     this.dice3d = null;
     this.cardTips?.destroy();
@@ -548,6 +551,15 @@ export class GameView {
       .catch((err) => console.warn('3D dice are not available', err));
   }
 
+  /** The throw on the board has shown (or was given up on): the board catches up with the game. */
+  private throwShownDone(): void {
+    if (this.throwGuard !== null) clearTimeout(this.throwGuard);
+    this.throwGuard = null;
+    if (!this.throwPlaying) return;
+    this.throwPlaying = false;
+    if (!this.gone) this.onGameChange();
+  }
+
   private onGameChange(): void {
     // A throw is on the board: the rest waits until the dice settle, so that they don't give the roll away.
     if (this.throwPlaying) return;
@@ -558,16 +570,15 @@ export class GameView {
       this.throwPlaying = true;
       const live = this.shook && th.roller === this.meId;
       this.shook = false;
-      this.dice3d.play(th, {
-        live,
-        raiders: g.rules.raiders,
-        sum: g.dice ? g.dice[0] + g.dice[1] : 0,
-        onSettled: () => {
-          this.throwPlaying = false;
-          if (!this.gone) this.onGameChange();
-        },
-      });
-      return;
+      this.throwGuard = window.setTimeout(() => this.throwShownDone(), 15000);
+      try {
+        this.dice3d.play(th, { live, raiders: g.rules.raiders, sum: g.dice ? g.dice[0] + g.dice[1] : 0, onSettled: () => this.throwShownDone() });
+        return;
+      } catch (err) {
+        // The roll shows without its throw rather than not at all.
+        console.error('3D dice:', err);
+        this.throwPlaying = false;
+      }
     }
     const myName = this.me.name;
     const sounds = new Set<Sfx>();
