@@ -260,8 +260,9 @@ describe('online rooms', () => {
     expect(s.players[1].handCount).toBe(0);
     expect(s.players[0].handCount).toBeUndefined();
 
-    // Moving out of turn is refused.
-    const notMe = s.current === 0 ? di : cy;
+    // Moving out of turn is refused. (Checked once a person is on the move: bots could otherwise pass the turn to the player sending.)
+    const waiting = await cy.waitFor('state', (m) => m.state.current === 0 || m.state.current === 1);
+    const notMe = waiting.state.current === 0 ? di : cy;
     notMe.send({ t: 'action', action: { type: 'placeSetupOutpost', vertex: 0 } });
     expect((await notMe.waitFor('error')).message).toMatch(/turn/i);
 
