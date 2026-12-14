@@ -99,7 +99,7 @@ Maps are kept in your browser; as host, your map goes to everyone in the room. T
 
 ## Rules in short
 
-- **Setup:** everyone places a settlement and a road, then again in reverse order. Your second settlement pays out immediately.
+- **Setup:** everyone places a settlement and a road, then again in reverse order. Your second settlement pays out immediately. On a sea map, a settlement or city on the coast may take a ship instead of its road.
 - **Rolling:** every tile showing the dice total pays its resource to each settlement (1) and city (2) touching it.
 - **Lucky doubles:** doubles make every producing tile pay out twice (can be turned off).
 - **A 7 brings the Robber:** anyone over the discard limit (7 by default) discards half; the roller moves the Robber to a land tile (it stops producing) and robs a neighbor.

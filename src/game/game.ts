@@ -686,6 +686,8 @@ export class Game {
         return this.placeSetupOutpost(corner(a.vertex));
       case 'placeSetupRoad':
         return this.placeSetupRoad(indexArg(a.edge, edges.length, 'edge'));
+      case 'placeSetupShip':
+        return this.placeSetupShip(indexArg(a.edge, edges.length, 'edge'));
       case 'roll':
         this.roll(undefined, cleanShake(a.shake), cleanHand(a.hand, diceThrown(this.rules.raiders)));
         return;
@@ -921,6 +923,7 @@ export class Game {
     if (!this.board.seafaring || this.edgeTaken(e) || !this.edgeOnSea(e)) return false;
     const edge = this.board.edges[e];
     if (this.maelstrom !== null && edge.hexes.includes(this.maelstrom)) return false; // the Maelstrom blocks its waters
+    if (this.phase === 'setup') return edge.a === this.setupVertex || edge.b === this.setupVertex; // beside the building just placed
     for (const v of [edge.a, edge.b]) {
       const b = this.buildings[v];
       if (b && b.owner === pid) return true;
@@ -1357,6 +1360,23 @@ export class Game {
     const p = this.currentPlayer;
     this.roads[e] = p.id;
     p.roadsLeft--;
+    this.endSetupPlacement(e, p);
+  }
+
+  /** Sea maps: a building on the coast may take a ship instead of its road, on the water beside it. */
+  placeSetupShip(e: number): void {
+    check(this.phase === 'setup' && this.setupStage === 'road', 'Not time to place a ship');
+    check(this.board.seafaring, 'There are no ships on this map');
+    const p = this.currentPlayer;
+    check(p.shipsLeft > 0, 'No ships left');
+    check(this.canPlaceShip(p.id, e), this.maelstrom !== null && this.board.edges[e].hexes.includes(this.maelstrom) ? 'The Sea Robber blocks those waters' : 'The ship must touch the settlement you just placed, on the water');
+    this.ships[e] = p.id;
+    p.shipsLeft--;
+    this.endSetupPlacement(e, p);
+  }
+
+  /** The road or ship of a setup placement is down: on to the next placement, or to the first roll. */
+  private endSetupPlacement(e: number, p: Player): void {
     this.explore(e, p);
     this.setupIndex++;
     this.setupStage = 'outpost';

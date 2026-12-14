@@ -828,6 +828,7 @@ export type CardParams = { resources?: [Resource, Resource]; resource?: Resource
 export type Action =
   | { type: 'placeSetupOutpost'; vertex: number }
   | { type: 'placeSetupRoad'; edge: number }
+  | { type: 'placeSetupShip'; edge: number }
   | { type: 'roll'; shake?: number[]; hand?: HandThrow }
   | { type: 'discard'; resources: Partial<ResourceMap>; goods?: Partial<GoodsMap> }
   | { type: 'moveStorm'; hex: number }

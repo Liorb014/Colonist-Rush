@@ -752,7 +752,11 @@ function setupStep(game: Game, pid: number): void {
       game.placeSetupOutpost(ranked[Math.floor(whim(game, pid, 13) * ranked.length)]);
     } else game.placeSetupOutpost(argmax(spots, (v) => spotValue(game, pid, v, ctx))!);
   } else {
-    game.placeSetupRoad(argmax(game.validRoadSpots(pid), (e) => prospect(game, pid, e, 'road', ctx))!);
+    const roads = game.validRoadSpots(pid);
+    const ships = roads.length ? [] : game.validShipSpots(pid);
+    // On a sea map a building may stand where no road fits: then it takes a ship.
+    if (ships.length) game.placeSetupShip(argmax(ships, (e) => prospect(game, pid, e, 'ship', ctx))!);
+    else game.placeSetupRoad(argmax(roads, (e) => prospect(game, pid, e, 'road', ctx))!);
   }
 }
 

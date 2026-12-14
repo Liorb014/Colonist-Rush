@@ -453,3 +453,34 @@ describe('turn clock', () => {
     clock.stop();
   });
 });
+
+describe('setup on a sea map', () => {
+  it('lets a building on the coast take a ship instead of its road', () => {
+    const game = new Game({ players: people(3), map: 'outer-isles', seed: 5 });
+    const pid = game.current;
+    const sea = (e: number) => game.edgeOnSea(e) && (game.maelstrom === null || !game.board.edges[e].hexes.includes(game.maelstrom));
+    const v = game.setupSpots().find((s) => game.board.vertices[s].edges.some(sea))!;
+    expect(v).toBeDefined();
+    expect(game.validShipSpots(pid)).toEqual([]);
+    game.apply(pid, { type: 'placeSetupOutpost', vertex: v });
+    const ships = game.validShipSpots(pid);
+    expect(ships.length).toBeGreaterThan(0);
+    expect(ships.every((e) => game.board.edges[e].a === v || game.board.edges[e].b === v)).toBe(true);
+    // Only beside the building just placed.
+    const far = game.board.edges.find((e) => e.a !== v && e.b !== v && sea(e.id))!;
+    expect(() => game.apply(pid, { type: 'placeSetupShip', edge: far.id })).toThrow('The ship must touch the settlement you just placed');
+    const left = game.players[pid].shipsLeft;
+    game.apply(pid, { type: 'placeSetupShip', edge: ships[0] });
+    expect(game.ships[ships[0]]).toBe(pid);
+    expect(game.players[pid].shipsLeft).toBe(left - 1);
+    expect(game.setupStage).toBe('outpost');
+    expect(game.current).not.toBe(pid);
+  });
+
+  it('offers no ships in setup on a land map', () => {
+    const game = new Game({ players: people(3), seed: 5 });
+    game.apply(game.current, { type: 'placeSetupOutpost', vertex: game.setupSpots()[0] });
+    expect(game.validShipSpots(game.current)).toEqual([]);
+    expect(() => game.apply(game.current, { type: 'placeSetupShip', edge: 0 })).toThrow('There are no ships on this map');
+  });
+});

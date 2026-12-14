@@ -614,7 +614,7 @@ export class GameView {
     const pick = this.hallPick;
     if (this.modal === 'hallPick' && (!pick || !this.me.hallCards.includes(pick) || !g.mayPlayHallCard(this.meId, pick))) this.modal = null;
     if (this.modal === 'halls' && !g.rules.raiders) this.modal = null;
-    if (g.phase !== 'trailblazer') this.trailShips = false;
+    if (g.phase !== 'trailblazer' && !(g.phase === 'setup' && g.setupStage === 'road')) this.trailShips = false;
     if (g.phase !== 'discard') {
       this.discardSel = emptyRes();
       this.discardGoods = emptyGoods();
@@ -931,7 +931,7 @@ export class GameView {
 
   private clickEdge(e: number): void {
     const g = this.g;
-    if (this.myTurn && g.phase === 'setup' && g.setupStage === 'road') this.act({ type: 'placeSetupRoad', edge: e });
+    if (this.myTurn && g.phase === 'setup' && g.setupStage === 'road') this.act({ type: this.trailKind() === 'ship' ? 'placeSetupShip' : 'placeSetupRoad', edge: e });
     else if (this.myTurn && g.phase === 'trailblazer') this.act({ type: this.trailKind() === 'ship' ? 'buildShip' : 'buildRoad', edge: e });
     else if (this.mode === 'road' || this.mode === 'ship') {
       const type = this.mode === 'ship' ? 'buildShip' : 'buildRoad';
@@ -944,6 +944,14 @@ export class GameView {
   }
 
   /** What a Trailblazer card lays next: ships only when chosen, or when no road fits. */
+  /** Road or ship: the choice offered when both fit (free roads from a card, or setup on a sea map). */
+  private edgeKindPick(): string {
+    const g = this.g;
+    if (g.validRoadSpots(this.meId).length === 0 || g.validShipSpots(this.meId).length === 0) return '';
+    const kind = this.trailKind();
+    return ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">${art('road')} ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">${art('ship')} ${t('Ship')}</button></span>`;
+  }
+
   private trailKind(): 'road' | 'ship' {
     const g = this.g;
     if (!g.board.seafaring || g.validShipSpots(this.meId).length === 0) return 'road';
@@ -1298,7 +1306,7 @@ export class GameView {
     if (!this.myTurn) return this.buildHighlight();
     switch (g.phase) {
       case 'setup':
-        if (g.setupStage !== 'outpost') return { kind: 'roads', ids: g.validRoadSpots(me) };
+        if (g.setupStage !== 'outpost') return this.trailKind() === 'ship' ? { kind: 'ships', ids: g.validShipSpots(me) } : { kind: 'roads', ids: g.validRoadSpots(me) };
         // The second placement of Guards & Raiders is a city.
         return { kind: g.setupIndex >= g.players.length && g.isCitySetup() ? 'strongholds' : 'outposts', ids: g.validOutpostSpots(me) };
       case 'storm':
@@ -1357,7 +1365,12 @@ export class GameView {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
         const home = g.board.map !== 'heartland' && g.board.map !== 'classic';
-        if (g.setupStage === 'road') return second && g.isCitySetup() ? t('Now place a road touching that city.') : t('Now place a road touching that settlement.');
+        if (g.setupStage === 'road') {
+          const city = second && g.isCitySetup();
+          // Sea maps: a building on the coast may take a ship instead.
+          if (g.validShipSpots(this.meId).length > 0) return (city ? t('Now place a road or a ship touching that city.') : t('Now place a road or a ship touching that settlement.')) + this.edgeKindPick();
+          return city ? t('Now place a road touching that city.') : t('Now place a road touching that settlement.');
+        }
         if (second && g.isCitySetup()) return home ? t('Place your city on a home island (it pays out right away).') : t('Place your city (it pays out right away).');
         if (second) return home ? t('Place your second settlement on a home island (it pays out right away).') : t('Place your second settlement (it pays out right away).');
         return home ? t('Place your first settlement on a home island.') : t('Place your first settlement.');
@@ -1386,11 +1399,7 @@ export class GameView {
         const by = g.freeRoadsBy;
         const card = by === 'envoy' || by === 'scholar' ? hallCardName(by) : g.rules.raiders ? hallCardName('scholar') : cardName('trailblazer');
         if (!g.board.seafaring) return tn('{card}: place {n} free road.', '{card}: place {n} free roads.', n, { card });
-        const kind = this.trailKind();
-        const both = g.validRoadSpots(this.meId).length > 0 && g.validShipSpots(this.meId).length > 0;
-        const pick = both
-          ? ` <span class="seg inline"><button data-action="trail" data-arg="road" class="${kind === 'road' ? 'sel' : ''}">${art('road')} ${t('Road')}</button><button data-action="trail" data-arg="ship" class="${kind === 'ship' ? 'sel' : ''}">${art('ship')} ${t('Ship')}</button></span>`
-          : '';
+        const pick = this.edgeKindPick();
         return tn('{card}: place {n} free road or ship.', '{card}: place {n} free roads or ships.', n, { card }) + pick;
       }
       case 'main':
