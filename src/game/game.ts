@@ -491,7 +491,7 @@ export class Game {
 
   private emit(): void {
     // Rush mode: the players who could be robbed may spend their last cards first. With nobody left to rob, the turn moves on.
-    if (this.phase === 'steal' && this.stealTargets().length === 0) this.robberDone();
+    if (this.phase === 'steal' && !this.stealTargets().some((o) => handSize(this.players[o]) > 0)) this.robberDone();
     for (const fn of this.listeners) fn();
   }
 
@@ -1285,7 +1285,11 @@ export class Game {
     return (allowed.length ? allowed : sea).map((h) => h.id);
   }
 
-  /** Players the current player may rob: next to the Storm's buildings, or with ships beside the Maelstrom. */
+  /**
+   * Players whoever moved the Robber may rob: those with a building beside it (a ship beside the Sea Robber),
+   * not counting the mover or a sheltered player. With two or more the mover chooses, even one with no cards
+   * (who has nothing to give).
+   */
   stealTargets(): number[] {
     const owners = new Set<number>();
     if (this.raider === 'maelstrom' && this.maelstrom !== null) {
@@ -1299,7 +1303,7 @@ export class Game {
         if (b) owners.add(b.owner);
       }
     }
-    return [...owners].filter((o) => o !== this.mover && handSize(this.players[o]) > 0 && !this.sheltered(o));
+    return [...owners].filter((o) => o !== this.mover && !this.sheltered(o));
   }
 
   playableCards(pid: number): CardType[] {
@@ -1804,16 +1808,19 @@ export class Game {
     }
     this.chasing = false;
     const targets = this.stealTargets();
+    const withCards = targets.filter((o) => handSize(this.players[o]) > 0);
     if (this.sweep) {
       this.sweep = false;
-      for (const t of targets) this.stealFrom(t);
+      for (const t of withCards) this.stealFrom(t);
+      this.robberDone();
+    } else if (withCards.length === 0) {
+      // Nobody beside it has a card to give.
       this.robberDone();
     } else if (targets.length === 1) {
       this.doSteal(targets[0]);
-    } else if (targets.length > 1) {
-      this.phase = 'steal';
     } else {
-      this.robberDone();
+      // Two or more beside it: the mover picks who to rob.
+      this.phase = 'steal';
     }
     this.emit();
   }

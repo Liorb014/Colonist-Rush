@@ -600,7 +600,10 @@ const dropBot = (game: Game) => game.players.find((p) => p.isBot && p.hallDrop >
 const awaitsPick = (game: Game) => (game.phase === 'main' || game.phase === 'trailblazer') && game.players.some((p) => !p.isBot && (p.goldOwed > 0 || p.hallDrop > 0));
 
 function chooseVictim(game: Game): number {
-  const targets = game.stealTargets();
+  // Someone with a card to give, when anyone beside the Robber has one.
+  const all = game.stealTargets();
+  const rich = all.filter((t) => handSize(game.players[t]) > 0);
+  const targets = rich.length ? rich : all;
   if (isEasy(game, game.current)) return targets[Math.floor(whim(game, game.current, 7) * targets.length)];
   return argmax(targets, (t) => game.publicVp(t) * 10 + handSize(game.players[t]))!;
 }

@@ -101,6 +101,26 @@ describe('Rush mode', () => {
     expect(game.mayBuild(2)).toBe(true);
   });
 
+  it('lets the one who moved the Robber choose among two or more neighbors, even one with no cards', () => {
+    const game = pastSetup({ seed: 3 });
+    const hex = game.stormSpots()[0];
+    const vs = game.board.hexes[hex].vertices;
+    for (const v of vs) game.buildings[v] = null;
+    game.buildings[vs[0]] = { owner: 1, type: 'outpost' };
+    game.buildings[vs[3]] = { owner: 2, type: 'outpost' };
+    for (const r of RESOURCES) game.players[2].hand[r] = 0;
+    give(game, 1, { timber: 2 });
+    game.phase = 'storm';
+    const mine = resCount(game.players[0].hand);
+    game.apply(0, { type: 'moveStorm', hex });
+    expect(game.phase).toBe('steal');
+    expect([...game.stealTargets()].sort()).toEqual([1, 2]);
+    // Player 2 has nothing to give.
+    game.apply(0, { type: 'steal', target: 2 });
+    expect(resCount(game.players[0].hand)).toBe(mine);
+    expect(game.phase).toBe('main');
+  });
+
   it('moves on from a steal once nobody who could be robbed has a card left', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     game.phase = 'steal';
