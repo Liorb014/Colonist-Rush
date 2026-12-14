@@ -623,7 +623,7 @@ export class GameView {
     for (const s of sounds) sound.play(s);
 
     if (!this.canBuild || (this.mode === 'chase' && !this.myTurn)) this.mode = null;
-    if (isCardMode(this.mode) && (!g.mayPlayHallCards(this.meId) || !this.me.hallCards.includes(this.mode))) this.mode = null;
+    if (isCardMode(this.mode) && (!g.mayPlayHallCard(this.meId, this.mode) || !this.me.hallCards.includes(this.mode))) this.mode = null;
     if (this.mode !== 'turncoat' && this.mode !== 'tinkerer') this.cardSel = null;
     const pick = this.hallPick;
     if (this.modal === 'hallPick' && (!pick || !this.me.hallCards.includes(pick) || !g.mayPlayHallCard(this.meId, pick))) this.modal = null;
@@ -1801,7 +1801,7 @@ export class GameView {
       })
       .join('');
 
-    // Hall cards: played on my own turn after the roll (an Alchemist before it, and any of them in Rush mode); the ones played on the board light it up first.
+    // Hall cards: played on my own turn after the roll (an Alchemist before it; in Rush mode most of them at any moment); the ones played on the board light it up first.
     const hallCounts = new Map<HallCard, number>();
     for (const c of me.hallCards) hallCounts.set(c, (hallCounts.get(c) ?? 0) + 1);
     const hallCards = [...hallCounts.entries()]

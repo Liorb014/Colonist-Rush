@@ -1018,6 +1018,23 @@ describe('a card played before the roll, in Rush mode', () => {
     expect(game.hasRolled).toBe(false);
   });
 
+  it('lets most cards be played on other players’ turns', () => {
+    const game = raidGame();
+    const b = game.players[1];
+    b.hallCards = ['caravan', 'scholar'];
+    expect(game.mayPlayHallCard(1, 'caravan')).toBe(false);
+    expect(() => game.apply(1, { type: 'playHallCard', card: 'caravan' })).toThrow('Wait for your turn');
+    game.rules.rushMode = true;
+    const before = { ...b.goods };
+    game.apply(1, { type: 'playHallCard', card: 'caravan' });
+    expect(b.goods).toEqual({ cloth: before.cloth + 1, steel: before.steel + 1, charts: before.charts + 1 });
+    expect(b.hallCards).toEqual(['scholar']);
+    expect(game.current).toBe(0);
+    // A card that hands the game a step of its own (here free roads) waits for its holder's turn.
+    expect(game.mayPlayHallCard(1, 'scholar')).toBe(false);
+    expect(() => game.apply(1, { type: 'playHallCard', card: 'scholar' })).toThrow(GameError);
+  });
+
   it('holds back the dice that would roll by themselves, so it can be played first', () => {
     const game = raidGame();
     game.rules.rushMode = true;

@@ -135,7 +135,14 @@ const RUSH_ACTIONS = new Set<Action['type']>([
   'activateGuard',
   'buildPalisade',
   'raiseHall',
+  'playHallCard',
 ]);
+
+/**
+ * Hall cards played only on their holder's own turn, even in Rush mode: they hand the game a step of
+ * its own (Plunder's Robber, free roads, a rival's cards to choose from, discards) or set the dice.
+ */
+const TURN_HALL_CARDS: ReadonlySet<HallCard> = new Set<HallCard>(['stormcaller', 'envoy', 'unrest', 'informer', 'scholar', 'omen']);
 
 /** Development cards a Rush-mode player may play outside their own turn. */
 const OFF_TURN_CARDS = new Set<CardType>(['windfall', 'embargo']);
@@ -743,6 +750,7 @@ export class Game {
           hallCardArg(a.card),
           a.vertex === undefined ? undefined : corner(a.vertex),
           hallParamsArg(a.params, { vertices: vertices.length, edges: edges.length, hexes: hexes.length, players: n }),
+          pid,
         );
       case 'takeInformerCard':
         return this.takeInformerCard(hallCardArg(a.card));
@@ -1061,15 +1069,21 @@ export class Game {
     return this.rules.raiders && level < HALL.max && this.cityCount(pid) > 0 && p.goods[HALL_INFO[hall].good] >= level + 1 - discount;
   }
 
-  /** Hall cards are played on your own turn, after the roll (in Rush mode before it too). */
+  /** May this player play hall cards now? On their own turn after the roll; in Rush mode at any moment (some cards only on their turn). */
   mayPlayHallCards(pid: number): boolean {
-    return this.rules.raiders && pid === this.current && (this.phase === 'main' || (this.rules.rushMode && this.phase === 'roll'));
+    return this.rules.raiders && ((pid === this.current && this.phase === 'main') || (this.rules.rushMode && this.mayBuild(pid)));
   }
 
-  /** May this player play this hall card now? After the roll, or before it for a card played then (an Omen). */
+  /**
+   * May this player play this hall card now? On their own turn after the roll (an Alchemist before it).
+   * Rush mode: any moment, except the cards of TURN_HALL_CARDS, which wait for their own turn (before or after the roll).
+   */
   mayPlayHallCard(pid: number, card: HallCard): boolean {
-    if (this.mayPlayHallCards(pid)) return true;
-    return this.rules.raiders && pid === this.current && this.phase === 'roll' && !!HALL_CARD_INFO[card].beforeRoll;
+    if (!this.rules.raiders) return false;
+    const mine = pid === this.current;
+    if (mine && (this.phase === 'main' || (this.phase === 'roll' && HALL_CARD_INFO[card].beforeRoll))) return true;
+    if (!this.rules.rushMode || !this.mayBuild(pid)) return false;
+    return TURN_HALL_CARDS.has(card) ? mine && this.phase === 'roll' : true;
   }
 
   /** All the cards a player holds, resources and goods (on the server, where nothing is hidden). */
@@ -2069,13 +2083,13 @@ export class Game {
   }
 
   /**
-   * Plays a hall card on your own turn, after the roll (an Omen before it).
+   * Plays a hall card for `pid`: on their own turn, after the roll (an Alchemist before it; in Rush mode
+   * most cards at any moment, see mayPlayHallCard).
    * Cards that need a spot or a choice take it in `vertex` and `params`; a
    * card that would do nothing can still be played, if only to make room in
    * your hand, and does nothing.
    */
-  playHallCard(card: HallCard, vertex?: number, params: HallParams = {}): void {
-    const pid = this.current;
+  playHallCard(card: HallCard, vertex?: number, params: HallParams = {}, pid = this.current): void {
     const p = this.players[pid];
     check(this.mayPlayHallCard(pid, card), 'Hall cards are played on your turn, after the roll');
     check(p.hallCards.includes(card), 'You do not have that card');
