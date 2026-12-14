@@ -176,6 +176,19 @@ describe('Rush mode', () => {
     expect(game.bank[r]).toBe(0);
   });
 
+  it('leaves out the Nice Robber’s 2 VP shelter in Knights & Raiders, so after the first attack anyone can be robbed', () => {
+    const game = pastSetup({ seed: 3, raiders: true, gentleStorm: true });
+    game.raids = 1;
+    // Player 1 loses their city and is down to 2 VP, which the Nice Robber would shelter in a normal game.
+    game.buildings.forEach((b, v) => {
+      if (b?.owner === 1 && b.type === 'stronghold') game.buildings[v] = { owner: 1, type: 'outpost' };
+    });
+    expect(game.publicVp(1)).toBeLessThanOrEqual(2);
+    expect(game.niceRobber).toBe(false);
+    const hex = game.board.hexes.find((h) => h.kind === 'land' && h.id !== game.storm && h.vertices.some((v) => game.buildings[v]?.owner === 1))!;
+    expect(game.stormSpots()).toContain(hex.id);
+  });
+
   it('moves on from a steal once nobody who could be robbed has a card left', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     game.phase = 'steal';

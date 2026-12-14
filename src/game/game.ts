@@ -1294,10 +1294,15 @@ export class Game {
     return this.rules.raiders && this.raids === 0;
   }
 
+  /** The Nice Robber's shelter for players with 2 VP or less. Never in Knights & Raiders, whose Robber has its own rule (robberSparesAll). */
+  get niceRobber(): boolean {
+    return this.rules.gentleStorm && !this.rules.raiders;
+  }
+
   /** Players the Robber leaves alone: everyone before the first raid (see robberSparesAll), and under the Nice Robber rule players with few points. */
   private sheltered(pid: number): boolean {
     if (pid === this.mover) return false;
-    return this.robberSparesAll || (this.rules.gentleStorm && this.publicVp(pid) <= GENTLE_STORM_VP);
+    return this.robberSparesAll || (this.niceRobber && this.publicVp(pid) <= GENTLE_STORM_VP);
   }
 
   /** Land tiles the Storm may move to. */
@@ -1840,7 +1845,7 @@ export class Game {
     } else {
       check(this.stormSpots().includes(hex), this.robberSparesAll
           ? 'Pick another land tile: until the raiders first attack, the Robber spares everyone'
-          : this.rules.gentleStorm
+          : this.niceRobber
             ? 'Pick another land tile: the Robber spares players with 2 VP or less' : 'The Robber must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
