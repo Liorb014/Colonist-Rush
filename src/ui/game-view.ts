@@ -1,4 +1,4 @@
-import { GENTLE_STORM_VP, GameError, cardTotal, goodsCount, handSize, hallCardTotal, isGood, resCount } from '../game/game';
+import { GENTLE_STORM_VP, GameError, cardTotal, dealCount, goodsCount, handSize, hallCardTotal, isGood, resCount } from '../game/game';
 import {
   CARD_INFO,
   CARD_TYPES,
@@ -29,6 +29,9 @@ import {
   type Resource,
   type ResourceMap,
   type TradeCard,
+  type TradeMap,
+  TRADE_CARDS,
+  emptyDeal,
  guardLimit } from '../game/types';
 import { art } from './art';
 import { CardTips } from './card-tip';
@@ -105,10 +108,10 @@ const costChips = (kind: BuildKind) =>
     .map((r) => `<span class="cost" style="--c:${RESOURCE_INFO[r].color}">${COSTS[kind][r]}${icon(r)}</span>`)
     .join('');
 
-/** Resource cards drawn as a row of little cards, such as the two sides of a deal. */
-const resCards = (m: Partial<ResourceMap>) =>
-  RESOURCES.filter((r) => (m[r] ?? 0) > 0)
-    .map((r) => `<span class="mini-card" style="--c:${RESOURCE_INFO[r].color}" title="${resName(r)}">${icon(r)}<b>${m[r]}</b></span>`)
+/** One side of a deal, resources then goods, as a row of little cards. */
+const dealCards = (m: Partial<TradeMap>) =>
+  TRADE_CARDS.filter((x) => (m[x] ?? 0) > 0)
+    .map((x) => tradeCards(x, m[x]!))
     .join('');
 
 /** One kind of card, resource or good, as a little card with a count. */
@@ -281,8 +284,8 @@ export class GameView {
   private trailShips = false;
   private timerTick: number | null = null;
   private draft = {
-    give: emptyRes(),
-    get: emptyRes(),
+    give: emptyDeal(),
+    get: emptyDeal(),
     bankGive: null as TradeCard | null,
     bankGet: null as TradeCard | null,
     bankQty: 1,
@@ -1200,11 +1203,11 @@ export class GameView {
         this.tradeTab = arg as TradeTab;
         break;
       case 'trade-step': {
-        const [side, dir, r] = arg.split(':') as ['give' | 'get', '+' | '-', Resource];
+        const [side, dir, r] = arg.split(':') as ['give' | 'get', '+' | '-', TradeCard];
         const map = d[side];
         const other = d[side === 'give' ? 'get' : 'give'];
         if (dir === '+') {
-          const cap = side === 'give' ? this.me.hand[r] : 19;
+          const cap = side === 'give' ? (isGood(r) ? this.me.goods[r] : this.me.hand[r]) : 19;
           if (map[r] < cap) {
             map[r]++;
             other[r] = 0;
@@ -1213,8 +1216,8 @@ export class GameView {
         break;
       }
       case 'trade-clear':
-        d.give = emptyRes();
-        d.get = emptyRes();
+        d.give = emptyDeal();
+        d.get = emptyDeal();
         break;
       case 'bank-give':
         d.bankGive = arg as TradeCard;
@@ -1237,13 +1240,13 @@ export class GameView {
         break;
       }
       case 'offer':
-        if (resCount(d.give) === 0 || resCount(d.get) === 0) this.toast(t('Pick what you give and what you want.'), 'bad');
+        if (dealCount(d.give) === 0 || dealCount(d.get) === 0) this.toast(t('Pick what you give and what you want.'), 'bad');
         else this.act({ type: 'offerTrade', give: { ...d.give }, get: { ...d.get } });
         break;
       case 'confirm-trade':
         if (this.act({ type: 'confirmTrade', with: +arg })) {
-          d.give = emptyRes();
-          d.get = emptyRes();
+          d.give = emptyDeal();
+          d.get = emptyDeal();
         }
         break;
       case 'cancel-offer':
@@ -1796,14 +1799,14 @@ export class GameView {
       const text = reply === 'accept' ? t('You accepted {name}’s offer. Waiting for them…', { name: from.name }) : t('You declined {name}’s offer.', { name: from.name });
       return `<div class="offer-banner quiet" style="--pc:${from.color}"><span class="swatch"></span>${text}</div>`;
     }
-    const canAccept = RESOURCES.every((r) => o.get[r] <= this.me.hand[r]);
+    const canAccept = TRADE_CARDS.every((x) => (o.get[x] ?? 0) <= (isGood(x) ? this.me.goods[x] : this.me.hand[x]));
     return `
       <div class="offer-banner" style="--pc:${from.color}">
         <div class="offer-who"><span class="swatch"></span><b>${esc(from.name)}</b> ${t('offers a deal')}</div>
         <div class="offer-deal">
-          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards res-row">${resCards(o.give)}</div></div>
+          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards res-row">${dealCards(o.give)}</div></div>
           <span class="offer-arrow">⇄</span>
-          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards res-row">${resCards(o.get)}</div></div>
+          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards res-row">${dealCards(o.get)}</div></div>
         </div>
         <div class="offer-actions">
           <button class="primary" data-action="respond" data-arg="yes" ${canAccept ? '' : `disabled title="${t('You do not have the cards they want')}"`}>✓ ${t('Accept')}</button>
@@ -2452,9 +2455,9 @@ export class GameView {
         .join('');
       return `
         <div class="offer-summary">
-          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards res-row">${resCards(own.give)}</div></div>
+          <div class="offer-side"><small>${t('You give')}</small><div class="mini-cards res-row">${dealCards(own.give)}</div></div>
           <span class="offer-arrow">⇄</span>
-          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards res-row">${resCards(own.get)}</div></div>
+          <div class="offer-side"><small>${t('You get')}</small><div class="mini-cards res-row">${dealCards(own.get)}</div></div>
         </div>
         <ul class="offer-responses">${rows}</ul>
         <div class="modal-actions"><button data-action="cancel-offer">${t('Withdraw offer')}</button></div>`;
@@ -2465,26 +2468,28 @@ export class GameView {
     if (other) note = t('{name}’s offer is on the table. Answer it first.', { name: other.name });
     else if (!canOffer) note = g.rules.rushMode ? t('Deals can be made once the dice are rolled.') : t('Deals with other players happen on your own turn, after the roll.');
 
+    // Guards & Raiders: goods can be part of a deal too, on a row after the five resources.
+    const kinds: TradeCard[] = g.rules.raiders ? [...TRADE_CARDS] : [...RESOURCES];
     const side = (which: 'give' | 'get') =>
-      RESOURCES.map((r) => {
+      kinds.map((r) => {
         const n = d[which][r];
-        const have = this.me.hand[r];
+        const have = isGood(r) ? this.me.goods[r] : this.me.hand[r];
         const off = which === 'give' && have === 0;
-        return `<div class="trade-card ${n ? 'picked' : ''} ${off ? 'off' : ''}" style="--c:${RESOURCE_INFO[r].color}">
-          <button class="tc-face" data-action="trade-step" data-arg="${which}:+:${r}" ${off ? 'disabled' : ''} title="${resName(r)}">
-            <span class="icon">${icon(r)}</span>${which === 'give' ? `<small>${t('have {n}', { n: have })}</small>` : `<small>${resName(r)}</small>`}
+        return `<div class="trade-card ${n ? 'picked' : ''} ${off ? 'off' : ''} ${isGood(r) ? 'good' : ''} ${r === GOODS[0] ? 'first-good' : ''}" style="--c:${tradeInfo(r).color}">
+          <button class="tc-face" data-action="trade-step" data-arg="${which}:+:${r}" ${off ? 'disabled' : ''} title="${tradeName(r)}">
+            <span class="icon">${tradeIcon(r)}</span>${which === 'give' ? `<small>${t('have {n}', { n: have })}</small>` : `<small>${tradeName(r)}</small>`}
           </button>
           ${n ? `<span class="tc-count">${n}</span><button class="tc-minus" data-action="trade-step" data-arg="${which}:-:${r}" aria-label="−">−</button>` : ''}
         </div>`;
       }).join('');
-    const ready = resCount(d.give) > 0 && resCount(d.get) > 0;
+    const ready = dealCount(d.give) > 0 && dealCount(d.get) > 0;
     return `
       <p class="muted">${t('Click cards to add them to the deal. Everyone sees your offer; you choose who to trade with.')}</p>
       <div class="trade-row"><h4>${t('You give')}</h4><div class="trade-cards res-row">${side('give')}</div></div>
       <div class="trade-row"><h4>${t('You get')}</h4><div class="trade-cards res-row">${side('get')}</div></div>
       ${note ? `<p class="hint">${note}</p>` : ''}
       <div class="modal-actions">
-        <button data-action="trade-clear" ${resCount(d.give) + resCount(d.get) ? '' : 'disabled'}>${t('Clear')}</button>
+        <button data-action="trade-clear" ${dealCount(d.give) + dealCount(d.get) ? '' : 'disabled'}>${t('Clear')}</button>
         <button class="primary" data-action="offer" ${ready && canOffer ? '' : 'disabled'}>${art('trade')} ${t('Offer to everyone')}</button>
       </div>`;
   }

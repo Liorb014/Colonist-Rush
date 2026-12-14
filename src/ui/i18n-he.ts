@@ -1,4 +1,4 @@
-import { describeAll, describeRes, tradeIcon } from '../game/log-text';
+import { describeAll, tradeIcon } from '../game/log-text';
 import {
   CARD_INFO,
   GOOD_INFO,
@@ -727,7 +727,7 @@ const heCard = (c: CardType) => HE[CARD_INFO[c].label] ?? CARD_INFO[c].label;
 const name = (p: LogParams, k = 'name') => `<b>${esc(String(p[k] ?? ''))}</b>`;
 const num = (p: LogParams, k: string) => Number(p[k] ?? 0);
 /** Icons and numbers read left to right even inside Hebrew text. */
-const bundle = (p: LogParams, k: string) => `<bdi dir="ltr">${describeRes(p[k] as Partial<ResourceMap>, 'כלום')}</bdi>`;
+const bundle = (p: LogParams, k: string) => `<bdi dir="ltr">${describeAll(p[k] as Partial<ResourceMap>, p[k] as Partial<GoodsMap>, 'כלום')}</bdi>`;
 const icon = (r: unknown) => RESOURCE_INFO[r as Resource]?.icon ?? '';
 /** Resources and goods gained, as icons. */
 const gains = (p: LogParams) => `<bdi dir="ltr">${describeAll(p.res as Partial<ResourceMap>, p.goods as Partial<GoodsMap>, 'כלום')}</bdi>`;

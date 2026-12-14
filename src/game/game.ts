@@ -61,7 +61,10 @@ import {
   type ResourceMap,
   type Snapshot,
   type TradeCard,
+  type TradeMap,
   type TradeOffer,
+  TRADE_CARDS,
+  emptyDeal,
 } from './types';
 
 export { describeRes };
@@ -204,6 +207,25 @@ function cardArg(c: unknown): CardType {
   check(typeof c === 'string' && Object.hasOwn(CARD_INFO, c), 'Unknown card');
   return c as CardType;
 }
+
+/** A side of a deal sent by a client: whole numbers from 0 to 99 for each resource and good. */
+function dealArg(m: unknown): TradeMap {
+  const out = emptyDeal();
+  if (!m || typeof m !== 'object') return out;
+  for (const x of TRADE_CARDS) {
+    const v = (m as Record<string, unknown>)[x];
+    if (v === undefined) continue;
+    check(isInt(v) && v >= 0 && v <= 99, 'Bad resource amount');
+    out[x] = v;
+  }
+  return out;
+}
+
+/** How many cards one side of a deal holds, goods included. */
+export const dealCount = (m: Partial<TradeMap>) => TRADE_CARDS.reduce((s, x) => s + (m[x] ?? 0), 0);
+
+/** How many of a resource or good a player holds. */
+const held = (p: Player, x: TradeCard) => (isGood(x) ? p.goods[x] : p.hand[x]);
 
 function resMapArg(m: unknown): ResourceMap {
   const out = emptyRes();
@@ -737,7 +759,7 @@ export class Game {
       case 'bankTrade':
         return this.bankTrade(this.tradeArg(a.give), this.tradeArg(a.get), pid);
       case 'offerTrade':
-        return this.offerTrade(resMapArg(a.give), resMapArg(a.get), pid);
+        return this.offerTrade(dealArg(a.give), dealArg(a.get), pid);
       case 'respondTrade':
         return this.respondTrade(pid, a.accept === true);
       case 'confirmTrade':
@@ -2631,24 +2653,28 @@ export class Game {
 
   // ---------------------------------------------------- trading with players
 
-  /** A player offers a deal to everyone; others accept or decline, then the proposer picks a partner. */
-  offerTrade(give: Partial<ResourceMap>, get: Partial<ResourceMap>, pid = this.current): void {
+  /** A player offers a deal to everyone; others accept or decline, then the proposer picks a partner. With Knights & Raiders goods can be part of it. */
+  offerTrade(give: Partial<TradeMap>, get: Partial<TradeMap>, pid = this.current): void {
     check(this.mayOffer(pid), pid === this.current ? 'You can only trade after rolling' : 'Wait for your turn');
     const open = this.tradeOffer;
     check(!open || open.from === pid, `${open ? this.players[open.from].name : 'Someone'} has an offer open. Wait for it to close.`);
     const p = this.players[pid];
-    check(resCount(give) > 0 && resCount(get) > 0, 'Both sides must offer something');
-    check(RESOURCES.every((r) => (give[r] ?? 0) <= p.hand[r]), 'You do not have those cards');
-    check(RESOURCES.every((r) => !((give[r] ?? 0) > 0 && (get[r] ?? 0) > 0)), 'Do not trade a resource for itself');
-    const full = (m: Partial<ResourceMap>) => ({ ...emptyRes(), ...Object.fromEntries(RESOURCES.map((r) => [r, m[r] ?? 0])) });
+    const full = (m: Partial<TradeMap>): TradeMap => ({ ...emptyDeal(), ...Object.fromEntries(TRADE_CARDS.map((x) => [x, m[x] ?? 0])) });
+    const gives = full(give);
+    const gets = full(get);
+    // Goods change hands only in a Knights & Raiders game.
+    check(this.rules.raiders || GOODS.every((x) => gives[x] === 0 && gets[x] === 0), 'Pick what you give and what you want.');
+    check(dealCount(gives) > 0 && dealCount(gets) > 0, 'Both sides must offer something');
+    check(TRADE_CARDS.every((x) => gives[x] <= held(p, x)), 'You do not have those cards');
+    check(TRADE_CARDS.every((x) => !(gives[x] > 0 && gets[x] > 0)), 'Do not trade a resource for itself');
     this.tradeOffer = {
       id: ++this.tradeSeq,
       from: p.id,
-      give: full(give),
-      get: full(get),
+      give: gives,
+      get: gets,
       responses: this.players.map(() => null),
     };
-    this.addLog('trade', 'offer', { name: p.name, give: full(give), get: full(get) }, p.id);
+    this.addLog('trade', 'offer', { name: p.name, give: { ...gives }, get: { ...gets } }, p.id);
     this.emit();
   }
 
@@ -2657,7 +2683,8 @@ export class Game {
     check(o && this.tradeOpen(), 'There is no open offer');
     check(pid !== o.from, 'That is your own offer');
     if (accept) {
-      check(RESOURCES.every((r) => o.get[r] <= this.players[pid].hand[r]), 'You do not have the cards they want');
+      const me = this.players[pid];
+      check(TRADE_CARDS.every((x) => (o.get[x] ?? 0) <= held(me, x)), 'You do not have the cards they want');
     }
     o.responses[pid] = accept ? 'accept' : 'decline';
     this.emit();
@@ -2680,20 +2707,24 @@ export class Game {
     this.emit();
   }
 
-  private executeTrade(from: number, to: number, give: ResourceMap, get: ResourceMap): void {
+  private executeTrade(from: number, to: number, give: Partial<TradeMap>, get: Partial<TradeMap>): void {
     check(to !== from, 'Pick another player');
     const a = this.players[from];
     const b = this.players[to];
-    check(RESOURCES.every((r) => give[r] <= a.hand[r]), 'You no longer have those cards');
-    check(RESOURCES.every((r) => get[r] <= b.hand[r]), `${b.name} no longer has those cards`);
+    check(TRADE_CARDS.every((x) => (give[x] ?? 0) <= held(a, x)), 'You no longer have those cards');
+    check(TRADE_CARDS.every((x) => (get[x] ?? 0) <= held(b, x)), `${b.name} no longer has those cards`);
     for (const r of RESOURCES) {
-      a.hand[r] += get[r] - give[r];
-      b.hand[r] += give[r] - get[r];
+      a.hand[r] += (get[r] ?? 0) - (give[r] ?? 0);
+      b.hand[r] += (give[r] ?? 0) - (get[r] ?? 0);
+    }
+    for (const g of GOODS) {
+      a.goods[g] += (get[g] ?? 0) - (give[g] ?? 0);
+      b.goods[g] += (give[g] ?? 0) - (get[g] ?? 0);
     }
     this.stats[from].playerTrades++;
     this.stats[to].playerTrades++;
-    this.stats[from].received += resCount(get);
-    this.stats[to].received += resCount(give);
+    this.stats[from].received += dealCount(get);
+    this.stats[to].received += dealCount(give);
     this.addLog('trade', 'trade', { name: a.name, other: b.name, give: { ...give }, get: { ...get } }, a.id);
   }
 

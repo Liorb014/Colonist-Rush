@@ -4186,8 +4186,12 @@ svg.board {
 .bank-card.good {
   border-style: dashed;
 }
-.bank-card.first-good {
+.bank-card.first-good,
+.trade-card.first-good {
   grid-column-start: 1;
+}
+.trade-card.good .tc-face {
+  border-style: dashed;
 }
 
 /* The halls window */

@@ -20,6 +20,7 @@ import {
   type Resource,
   type ResourceMap,
   type TradeCard,
+  type TradeMap,
 } from './types';
 
 const RES_WEIGHT: Record<Resource, number> = { timber: 1, clay: 1, fiber: 0.9, grain: 1, iron: 0.95 };
@@ -945,12 +946,14 @@ export function timeOut(game: Game, late: number[]): void {
 export function botAcceptsTrade(
   game: Game,
   botId: number,
-  botGives: Partial<ResourceMap>,
-  botGets: Partial<ResourceMap>,
+  botGives: Partial<TradeMap>,
+  botGets: Partial<TradeMap>,
   from = game.current,
 ): boolean {
-  const hand = game.players[botId].hand;
+  const p = game.players[botId];
+  const hand = p.hand;
   if (RESOURCES.some((r) => (botGives[r] ?? 0) > hand[r])) return false;
+  if (GOODS.some((g) => (botGives[g] ?? 0) > p.goods[g])) return false;
   const level = levelOf(game, botId);
   // Don't feed the leader (easy bots don't watch the score).
   if (level !== 'easy' && game.publicVp(from) >= game.targetVp - (level === 'hard' ? 3 : 2)) return false;
@@ -964,6 +967,12 @@ export function botAcceptsTrade(
       const left = hand[r] - i - 1;
       loss += left < need ? 2.2 : left >= 2 ? 0.6 : 1;
     }
+  }
+  // Goods raise the halls: one still needed for the next level counts like a needed resource.
+  for (const g of GOODS) {
+    const need = goodNeed(game, botId, g);
+    for (let i = 0; i < (botGets[g] ?? 0); i++) gain += p.goods[g] + i < need ? 2 : 0.6;
+    for (let i = 0; i < (botGives[g] ?? 0); i++) loss += p.goods[g] - i - 1 < need ? 2.2 : 0.8;
   }
   return gain - loss >= (level === 'easy' ? -0.6 : level === 'hard' ? 0.8 : 0.3);
 }

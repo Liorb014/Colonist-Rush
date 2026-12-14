@@ -479,6 +479,12 @@ export const GOOD_FROM: Partial<Record<Resource, Good>> = { fiber: 'cloth', iron
 
 /** Anything that trades at the bank: a resource, or (with Guards & Raiders) a good. */
 export type TradeCard = Resource | Good;
+/** Every kind of card that can change hands in a trade: the five resources, then the goods. */
+export const TRADE_CARDS: readonly TradeCard[] = [...RESOURCES, ...GOODS];
+/** One side of a deal between players: resources, and with Knights & Raiders goods too. */
+export type TradeMap = Record<TradeCard, number>;
+/** A side of a deal with nothing on it. */
+export const emptyDeal = (): TradeMap => Object.fromEntries(TRADE_CARDS.map((x) => [x, 0])) as TradeMap;
 
 export const HALLS = ['harbor', 'watch', 'lore'] as const;
 export type Hall = (typeof HALLS)[number];
@@ -845,7 +851,7 @@ export type Action =
   | { type: 'takeGold'; resources: Partial<ResourceMap> }
   | { type: 'playCard'; card: CardType; params?: CardParams }
   | { type: 'bankTrade'; give: TradeCard; get: TradeCard }
-  | { type: 'offerTrade'; give: Partial<ResourceMap>; get: Partial<ResourceMap> }
+  | { type: 'offerTrade'; give: Partial<TradeMap>; get: Partial<TradeMap> }
   | { type: 'respondTrade'; accept: boolean }
   | { type: 'confirmTrade'; with: number }
   | { type: 'cancelTrade' }
@@ -863,10 +869,10 @@ export type TradeResponse = 'accept' | 'decline' | null;
 export interface TradeOffer {
   id: number;
   from: number;
-  /** What the proposer hands over. */
-  give: ResourceMap;
+  /** What the proposer hands over: resources, and goods with Knights & Raiders (missing from older offers: none). */
+  give: ResourceMap & Partial<GoodsMap>;
   /** What the proposer asks for. */
-  get: ResourceMap;
+  get: ResourceMap & Partial<GoodsMap>;
   /** One entry per player; the proposer's own entry stays null. */
   responses: TradeResponse[];
 }

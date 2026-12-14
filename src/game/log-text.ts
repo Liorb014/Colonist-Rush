@@ -38,7 +38,8 @@ export const tradeIcon = (x: unknown): string => RESOURCE_INFO[x as Resource]?.i
 
 const str = (p: LogParams, k: string) => String(p[k] ?? '');
 const num = (p: LogParams, k: string) => Number(p[k] ?? 0);
-const bundle = (p: LogParams, k: string) => describeRes(p[k] as Partial<ResourceMap>);
+/** One side of a deal: resources, then any goods. */
+const bundle = (p: LogParams, k: string) => describeAll(p[k] as Partial<ResourceMap>, p[k] as Partial<GoodsMap>);
 const gains = (p: LogParams) => describeAll(p.res as Partial<ResourceMap>, p.goods as Partial<GoodsMap>);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hall = (p: LogParams) => `${HALL_INFO[p.hall as Hall].icon} ${HALL_INFO[p.hall as Hall].label}`;

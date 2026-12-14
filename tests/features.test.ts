@@ -134,6 +134,27 @@ describe('Rush mode', () => {
     expect(game.stormSpots()).toContain(hex.id);
   });
 
+  it('lets players trade goods with each other in Knights & Raiders', () => {
+    const game = pastSetup({ seed: 3, raiders: true });
+    const [a, b] = game.players;
+    a.goods.cloth = 2;
+    b.goods.cloth = 0;
+    give(game, 1, { timber: 1 });
+    const timber = a.hand.timber;
+    game.apply(0, { type: 'offerTrade', give: { cloth: 2 }, get: { timber: 1 } });
+    game.apply(1, { type: 'respondTrade', accept: true });
+    game.apply(0, { type: 'confirmTrade', with: 1 });
+    expect(a.goods.cloth).toBe(0);
+    expect(b.goods.cloth).toBe(2);
+    expect(a.hand.timber).toBe(timber + 1);
+  });
+
+  it('keeps goods out of trades without Knights & Raiders', () => {
+    const game = pastSetup({ seed: 3 });
+    give(game, 0, { timber: 1 });
+    expect(() => game.apply(0, { type: 'offerTrade', give: { timber: 1 }, get: { cloth: 1 } })).toThrow();
+  });
+
   it('moves on from a steal once nobody who could be robbed has a card left', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     game.phase = 'steal';
