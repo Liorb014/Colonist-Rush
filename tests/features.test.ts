@@ -121,6 +121,19 @@ describe('Rush mode', () => {
     expect(game.phase).toBe('main');
   });
 
+  it('spares everyone in Knights & Raiders until the raiders first attack', () => {
+    const game = pastSetup({ seed: 3, raiders: true });
+    const hex = game.board.hexes.find((h) => h.kind === 'land' && h.id !== game.storm && h.vertices.some((v) => (game.buildings[v]?.owner ?? 0) !== 0))!;
+    game.phase = 'storm';
+    expect(game.robberSparesAll).toBe(true);
+    expect(game.stormSpots()).not.toContain(hex.id);
+    expect(() => game.apply(0, { type: 'moveStorm', hex: hex.id })).toThrow('until the raiders first attack');
+    // From the first attack on, it works as usual.
+    game.raids = 1;
+    expect(game.robberSparesAll).toBe(false);
+    expect(game.stormSpots()).toContain(hex.id);
+  });
+
   it('moves on from a steal once nobody who could be robbed has a card left', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     game.phase = 'steal';

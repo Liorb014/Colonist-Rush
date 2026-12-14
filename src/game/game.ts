@@ -308,6 +308,8 @@ export class Game {
   palisades: boolean[];
   /** Guards & Raiders: how close the raider fleet is (it strikes at RAID.track). */
   raidTrack = 0;
+  /** Guards & Raiders: how many times the raiders have attacked. Until the first attack the Robber spares everyone. */
+  raids = 0;
   /** The last event die: true when it showed a ship. Null before the first roll, or without raiders. */
   eventShip: boolean | null = null;
   /** The hall the last event die showed, when it showed one. */
@@ -543,6 +545,7 @@ export class Game {
       guards: this.guards,
       palisades: this.palisades,
       raidTrack: this.raidTrack,
+      raids: this.raids,
       eventShip: this.eventShip,
       eventHall: this.eventHall,
       crowns: this.crowns,
@@ -602,6 +605,7 @@ export class Game {
     this.guards = s.guards ?? this.guards;
     this.palisades = s.palisades ?? this.palisades;
     this.raidTrack = s.raidTrack ?? 0;
+    this.raids = s.raids ?? 0;
     this.eventShip = s.eventShip ?? null;
     this.eventHall = s.eventHall ?? null;
     this.crowns = s.crowns ?? noCrowns();
@@ -1224,7 +1228,8 @@ export class Game {
       case 'convoy':
         return RESOURCES.some((r) => p.hand[r] >= 2) || GOODS.some((g) => p.goods[g] >= 2);
       case 'stormcaller':
-        return this.stormSpots().length > 0;
+        // Before the first raid it would take nothing.
+        return !this.robberSparesAll && this.stormSpots().length > 0;
       case 'unrest':
         return others.some((o) => this.publicVp(o.id) >= mine && handSize(o) >= 2);
       case 'feast':
@@ -1262,9 +1267,15 @@ export class Game {
     return this.board.vertices.filter((v, id) => v.harbor && this.buildings[id]?.owner === pid).length;
   }
 
-  /** Under the Nice Robber rule, players with few points are left alone. */
+  /** Knights & Raiders: until the raiders first attack, the Robber spares everyone (but whoever moves it). */
+  get robberSparesAll(): boolean {
+    return this.rules.raiders && this.raids === 0;
+  }
+
+  /** Players the Robber leaves alone: everyone before the first raid (see robberSparesAll), and under the Nice Robber rule players with few points. */
   private sheltered(pid: number): boolean {
-    return this.rules.gentleStorm && pid !== this.mover && this.publicVp(pid) <= GENTLE_STORM_VP;
+    if (pid === this.mover) return false;
+    return this.robberSparesAll || (this.rules.gentleStorm && this.publicVp(pid) <= GENTLE_STORM_VP);
   }
 
   /** Land tiles the Storm may move to. */
@@ -1579,6 +1590,7 @@ export class Game {
   }
 
   private resolveRaid(): void {
+    this.raids++;
     const strength = this.raidStrength();
     const defense = this.players.map((p) => this.defenseOf(p.id));
     const total = defense.reduce((s, d) => s + d, 0);
@@ -1801,7 +1813,10 @@ export class Game {
       this.raider = 'maelstrom';
       this.addLog('storm', 'maelstrom', { name: this.players[this.mover].name }, this.mover);
     } else {
-      check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Robber spares players with 2 VP or less' : 'The Robber must move to a new land tile');
+      check(this.stormSpots().includes(hex), this.robberSparesAll
+          ? 'Pick another land tile: until the raiders first attack, the Robber spares everyone'
+          : this.rules.gentleStorm
+            ? 'Pick another land tile: the Robber spares players with 2 VP or less' : 'The Robber must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
       this.addLog('storm', 'stormTo', { name: this.players[this.mover].name, num: h.number === null ? 0 : tokenLabel(h.number), dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.mover);

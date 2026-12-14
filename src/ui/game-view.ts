@@ -1429,7 +1429,11 @@ export class GameView {
         const base = sea
           ? `<span>${tHtml('Move the Robber: click a land tile to block it, or a sea tile to send the {icon} Sea Robber there.', { icon: art('maelstrom') })}</span>`
           : t('Move the Robber: click a land tile to block it.');
-        const gentle = g.rules.gentleStorm ? ` <small>${t('Nice Robber: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>` : '';
+        const gentle = g.robberSparesAll
+          ? ` <small>${t('Until the raiders first attack, the Robber spares everyone.')}</small>`
+          : g.rules.gentleStorm
+            ? ` <small>${t('Nice Robber: players with {n} VP or less are sheltered.', { n: GENTLE_STORM_VP })}</small>`
+            : '';
         return base + gentle;
       }
       case 'steal':
@@ -2585,6 +2589,7 @@ export class GameView {
           ? `<h3>${art('guard')} ${t('Knights & Raiders')}</h3><ul class="rules-list">
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
           ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready knights.'))}
+          ${li(t('A quiet start:'), t('until the raiders first attack, the Robber spares everyone: it can only be moved to a tile with no other player’s buildings beside it, and nobody can be robbed. A 7 still makes players discard.'))}
           ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: nobody gets the point; each top defender picks 1 resource of their choice instead.'))}
           ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.'))}
           ${li(t('Knights:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every knight must be readied again.'))}

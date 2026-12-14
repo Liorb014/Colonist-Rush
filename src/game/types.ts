@@ -882,6 +882,8 @@ export interface Snapshot {
   palisades: boolean[];
   /** Guards & Raiders: how close the raider fleet is, and the last event die (true: a ship). */
   raidTrack: number;
+  /** How many times the raiders have attacked (missing from games saved before it was kept). */
+  raids?: number;
   eventShip: boolean | null;
   /** The hall the last event die showed, when it showed one. */
   eventHall?: Hall | null;

@@ -718,6 +718,7 @@ describe('the rest of the hall cards', () => {
 
   it('Stormcaller robs everyone beside the Storm', () => {
     const game = raidGame();
+    game.raids = 1; // the Robber spares everyone until the first raid
     clearHands(game);
     const owners = (h: number) => new Set(game.board.hexes[h].vertices.flatMap((v) => (game.buildings[v] ? [game.buildings[v]!.owner] : [])));
     const hex = game.stormSpots().find((h) => [...owners(h)].some((o) => o !== 0))!;
@@ -897,6 +898,7 @@ describe('goods in hand', () => {
 
   it('can be stolen, and stay hidden from the other players', () => {
     const game = raidGame();
+    game.raids = 1; // the Robber spares everyone until the first raid
     for (const p of game.players) {
       p.hand = emptyRes();
       p.goods = emptyGoods();
