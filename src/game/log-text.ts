@@ -101,15 +101,15 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   away: (p) => `${str(p, 'name')} is away. A bot plays for them until they return.`,
   back: (p) => `${str(p, 'name')} is back.`,
   timeUp: (p) => `Time's up for ${str(p, 'names')}.`,
-  guard: (p) => `${str(p, 'name')} recruits a guard${p.free ? ` (${HALL_CARD_INFO.muster.label})` : ''}.`,
-  promote: (p) => `${str(p, 'name')} promotes a guard to rank ${num(p, 'rank')}${p.free ? ` (${HALL_CARD_INFO.drill.label})` : ''}.`,
-  activate: (p) => `${str(p, 'name')} readies a guard.`,
-  chase: (p) => `${str(p, 'name')}'s guard chases the Robber away.`,
+  guard: (p) => `${str(p, 'name')} recruits a knight${p.free ? ` (${HALL_CARD_INFO.muster.label})` : ''}.`,
+  promote: (p) => `${str(p, 'name')} promotes a knight to rank ${num(p, 'rank')}${p.free ? ` (${HALL_CARD_INFO.drill.label})` : ''}.`,
+  activate: (p) => `${str(p, 'name')} readies a knight.`,
+  chase: (p) => `${str(p, 'name')}'s knight chases the Robber away.`,
   palisade: (p) => `${str(p, 'name')} builds a wall${p.free ? ` (${HALL_CARD_INFO.masonry.label})` : ''}.`,
   raidNear: (p) => `The raider fleet draws closer (${num(p, 'track')}/${num(p, 'max')}).`,
   raidNothing: () => 'The raiders land, find no cities worth sacking and sail away.',
-  raidWon: (p) => `The guards (${num(p, 'defense')}) drive off the raiders (${num(p, 'strength')})!`,
-  raidLost: (p) => `The raiders (${num(p, 'strength')}) overwhelm the guards (${num(p, 'defense')})!`,
+  raidWon: (p) => `The knights (${num(p, 'defense')}) drive off the raiders (${num(p, 'strength')})!`,
+  raidLost: (p) => `The raiders (${num(p, 'strength')}) overwhelm the knights (${num(p, 'defense')})!`,
   defender: (p) => `${str(p, 'name')} is Defender of the Isle (+1 VP).`,
   defenderTie: (p) => `${str(p, 'name')} ties for the strongest defence: no point, a resource of their choice instead.`,
   sacked: (p) => `${str(p, 'name')}'s city is sacked and falls back to a settlement${p.wall ? ', and its wall comes down with it' : ''}.`,
@@ -129,7 +129,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   // `res` or `good` is there only for the two players.
   tribute: (p) => `${str(p, 'victim')} pays ${str(p, 'name')} ${oneCard(p) ?? 'a card'} in tribute.`,
   hallGain: (p) => `${str(p, 'name')} plays ${hallCard(p)} and collects ${gains(p)}.`,
-  hallRally: (p) => `${str(p, 'name')} plays ${hallCard(p)} and readies ${plural(num(p, 'n'), 'guard')}.`,
+  hallRally: (p) => `${str(p, 'name')} plays ${hallCard(p)} and readies ${plural(num(p, 'n'), 'knight')}.`,
   hallSignal: (p) => `${str(p, 'name')} plays ${hallCard(p)}: the raider fleet falls back (${num(p, 'track')}/${num(p, 'max')}).`,
   // Logged by the Lore Hall card this one replaced, which drew a development card; kept for games saved then.
   hallScholar: (p) => `${str(p, 'name')} plays ${hallCard(p)} and draws a development card.`,
@@ -151,10 +151,10 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   // `res` and `goods` are there only for the two players.
   broker: (p) => `${str(p, 'name')} plays ${hallCard(p)} and takes ${p.res ? gains(p) : plural(num(p, 'n'), 'card')} from ${str(p, 'victim')}.`,
   convoy: (p) => `${str(p, 'name')} plays ${hallCard(p)}: the bank takes ${tradeIcon(p.x)} 2:1 from them this turn.`,
-  turncoat: (p) => `${str(p, 'name')} plays ${hallCard(p)}: a guard of ${str(p, 'other')}'s ${p.joins ? 'changes sides' : 'leaves'}.`,
+  turncoat: (p) => `${str(p, 'name')} plays ${hallCard(p)}: a knight of ${str(p, 'other')}'s ${p.joins ? 'changes sides' : 'leaves'}.`,
   envoy: (p) =>
     `${str(p, 'name')} plays ${hallCard(p)} and removes ${str(p, 'other') === str(p, 'name') ? 'one of their own roads' : `a road of ${str(p, 'other')}'s`}.`,
-  ambush: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${str(p, 'other')}'s guard ${p.fled ? 'flees' : 'goes home'}.`,
+  ambush: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${str(p, 'other')}'s knight ${p.fled ? 'flees' : 'goes home'}.`,
   unrest: (p) =>
     p.names
       ? `${str(p, 'name')} plays ${hallCard(p)}: ${str(p, 'names')} must discard half their cards.`
@@ -165,7 +165,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   // `res` and `goods` are there only for the two players.
   feast: (p) => `${str(p, 'other')} brings ${str(p, 'name')} ${p.res ? gains(p) : plural(num(p, 'n'), 'card')} for the feast.`,
   tinker: (p) => `${str(p, 'name')} plays ${hallCard(p)} and swaps the ${str(p, 'a')} and the ${str(p, 'b')}.`,
-  hallForge: (p) => `${str(p, 'name')} plays ${hallCard(p)} and promotes ${plural(num(p, 'n'), 'guard')}.`,
+  hallForge: (p) => `${str(p, 'name')} plays ${hallCard(p)} and promotes ${plural(num(p, 'n'), 'knight')}.`,
 };
 
 export function logTextEn(k: string, p: LogParams): string {

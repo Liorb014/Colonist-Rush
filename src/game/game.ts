@@ -480,6 +480,8 @@ export class Game {
   }
 
   private emit(): void {
+    // Rush mode: the players who could be robbed may spend their last cards first. With nobody left to rob, the turn moves on.
+    if (this.phase === 'steal' && this.stealTargets().length === 0) this.phase = this.hasRolled ? 'main' : 'roll';
     for (const fn of this.listeners) fn();
   }
 
@@ -817,17 +819,24 @@ export class Game {
 
   /**
    * May this player build, buy a card or trade with the bank right now? On
-   * your own turn that is after rolling; in Rush mode everyone else may too,
-   * whenever the game is not waiting on discards or a robber.
+   * your own turn that is after rolling. In Rush mode everyone may, at any
+   * moment of the game: on anyone's turn, before or after the roll, while the
+   * dice fly or the Robber moves. Only a discard they owe comes first.
    */
   mayBuild(pid: number): boolean {
-    if (pid === this.current) return this.phase === 'main';
-    return this.rules.rushMode && (this.phase === 'roll' || this.phase === 'main' || this.phase === 'trailblazer');
+    if (this.rules.rushMode) return this.phase !== 'setup' && this.phase !== 'over' && !(this.phase === 'discard' && this.pendingDiscard[pid] > 0);
+    return pid === this.current && this.phase === 'main';
   }
 
-  /** Rush mode: the dice roll by themselves, except that in 3D rolling players throw their own (bots still roll by themselves). */
+  /**
+   * Rush mode: the dice roll by themselves, except that in 3D rolling players
+   * throw their own (bots still roll by themselves), and that a player holding
+   * a card played before the roll (an Omen) gets the chance to play it.
+   */
   private rollsAlone(): boolean {
-    return this.rules.rushMode && (this.rules.dice !== 'physics' || this.currentPlayer.isBot);
+    const p = this.currentPlayer;
+    if (this.rules.raiders && p.hallCards.some((c) => HALL_CARD_INFO[c].beforeRoll)) return false;
+    return this.rules.rushMode && (this.rules.dice !== 'physics' || p.isBot);
   }
 
   /** Can deals between players happen now? On the current player's turn after the roll, or any time in Rush mode. */
@@ -1059,7 +1068,7 @@ export class Game {
   /** May this player play this hall card now? After the roll, or before it for a card played then (an Omen). */
   mayPlayHallCard(pid: number, card: HallCard): boolean {
     if (this.mayPlayHallCards(pid)) return true;
-    return this.rules.raiders && pid === this.current && this.phase === 'roll' && !this.rules.rushMode && !!HALL_CARD_INFO[card].beforeRoll;
+    return this.rules.raiders && pid === this.current && this.phase === 'roll' && !!HALL_CARD_INFO[card].beforeRoll;
   }
 
   /** All the cards a player holds, resources and goods (on the server, where nothing is hidden). */
@@ -1627,8 +1636,8 @@ export class Game {
   }
 
   /**
-   * A raid hits this player: one of their strongholds falls back to an outpost
-   * (razed when no outposts are left). Palisades don't hold off the raiders,
+   * A raid hits this player: one of their strongholds falls back to an outpost,
+   * even with no outposts left in the supply (the next one freed pays that back). Palisades don't hold off the raiders,
    * they only raise their owner's discard limit: a stronghold without one goes
    * first, and a palisade falls with its stronghold, back to the supply.
    */
@@ -1644,14 +1653,9 @@ export class Game {
     }
     const lost = { name: p.name, ...(wall ? { wall: 1 } : {}) };
     p.strongholdsLeft++;
-    if (p.outpostsLeft > 0) {
-      p.outpostsLeft--;
-      this.buildings[v] = { owner: p.id, type: 'outpost' };
-      this.addLog('raid', 'sacked', lost, p.id);
-    } else {
-      this.buildings[v] = null;
-      this.addLog('raid', 'razed', lost, p.id);
-    }
+    p.outpostsLeft--;
+    this.buildings[v] = { owner: p.id, type: 'outpost' };
+    this.addLog('raid', 'sacked', lost, p.id);
   }
 
   // ------------------------------------------------------------------ gold
@@ -1757,7 +1761,7 @@ export class Game {
     check(this.phase === 'storm', 'You cannot move the Robber now');
     const h = this.board.hexes[hex];
     if (h.kind === 'sea') {
-      check(!this.chasing, 'Your guard chases the Robber: pick a land tile');
+      check(!this.chasing, 'Your knight chases the Robber: pick a land tile');
       check(this.maelstromSpots().includes(hex), this.board.seafaring ? 'Pick another sea tile for the Sea Robber' : 'There is no Sea Robber on this map');
       this.maelstrom = hex;
       this.raider = 'maelstrom';
@@ -1966,11 +1970,11 @@ export class Game {
   // ---------------------------------------------------------------- guards
 
   recruitGuard(v: number, pid = this.current): void {
-    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.rules.raiders, 'Knights are not in this game');
     check(this.mayBuild(pid), 'You cannot build now');
-    check(this.players[pid].guardsLeft > 0, 'No guards left');
-    check(this.guardRoom(pid, 1) > 0, 'No rank 1 guards left');
-    check(this.validGuardSpots(pid).includes(v), 'Guards need a free corner your road or ship reaches');
+    check(this.players[pid].guardsLeft > 0, 'No knights left');
+    check(this.guardRoom(pid, 1) > 0, 'No rank 1 knights left');
+    check(this.validGuardSpots(pid).includes(v), 'Knights need a free corner your road or ship reaches');
     this.pay(pid, 'guard');
     const p = this.players[pid];
     this.guards[v] = { owner: pid, rank: 1, active: false };
@@ -1982,12 +1986,12 @@ export class Game {
   }
 
   promoteGuard(v: number, pid = this.current): void {
-    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.rules.raiders, 'Knights are not in this game');
     check(this.mayBuild(pid), 'You cannot build now');
     const mine = this.guards[v]?.owner === pid ? this.guards[v] : null;
     check(
       this.validPromoteSpots(pid).includes(v),
-      mine && mine.rank < this.maxGuardRank(pid) ? 'No guards of the next rank left' : mine?.rank === 2 ? 'Rank 3 guards need Watch Hall level 3' : 'Pick one of your guards below the top rank',
+      mine && mine.rank < this.maxGuardRank(pid) ? 'No knights of the next rank left' : mine?.rank === 2 ? 'Rank 3 knights need Watch Hall level 3' : 'Pick one of your knights below the top rank',
     );
     this.pay(pid, 'promote');
     const g = this.guards[v]!;
@@ -1997,9 +2001,9 @@ export class Game {
   }
 
   activateGuard(v: number, pid = this.current): void {
-    check(this.rules.raiders, 'Guards are not in this game');
+    check(this.rules.raiders, 'Knights are not in this game');
     check(this.mayBuild(pid), 'You cannot build now');
-    check(this.validActivateSpots(pid).includes(v), 'Pick one of your guards that is not ready yet');
+    check(this.validActivateSpots(pid).includes(v), 'Pick one of your knights that is not ready yet');
     this.pay(pid, 'activate');
     this.guards[v]!.active = true;
     this.addLog('build', 'activate', { name: this.players[pid].name }, pid);
@@ -2008,8 +2012,8 @@ export class Game {
 
   /** An active guard next to the Storm drives it off: the player moves it (and robs as usual); the guard stands down. */
   chaseStorm(v: number): void {
-    check(this.rules.raiders, 'Guards are not in this game');
-    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready guards next to the Robber');
+    check(this.rules.raiders, 'Knights are not in this game');
+    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready knights next to the Robber');
     this.guards[v]!.active = false;
     this.chasing = true;
     this.phase = 'storm';
@@ -2453,15 +2457,15 @@ export class Game {
     }
     if (card === 'turncoat') {
       const free = this.turncoatSpots(pid, vertex!);
-      if (free.length) check(params.vertex2 !== undefined && free.includes(params.vertex2), 'Pick a corner for your new guard');
-      else check(params.vertex2 === undefined, 'You have no corner for a new guard');
+      if (free.length) check(params.vertex2 !== undefined && free.includes(params.vertex2), 'Pick a corner for your new knight');
+      else check(params.vertex2 === undefined, 'You have no corner for a new knight');
     }
   }
 
   // ----------------------------------------------------------------- cards
 
   buyCard(pid = this.current): CardType {
-    check(!this.rules.raiders, 'Guards & Raiders has no development cards');
+    check(!this.rules.raiders, 'Knights & Raiders has no development cards');
     check(this.mayBuild(pid), 'You cannot buy now');
     check(this.deck.length > 0, 'The development deck is empty');
     const p = this.players[pid];

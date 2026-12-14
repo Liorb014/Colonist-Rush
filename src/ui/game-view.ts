@@ -40,6 +40,7 @@ import { fitFleet } from './fleet';
 import { buzz, esc, isPhone, morphHtml, setHtml, showToast } from './html';
 import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, markNames, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
 import { onPrefs, prefs } from './prefs';
+import { panelStyle } from './panels';
 import type { Session } from './session';
 import type { ChatEntry } from '../net/protocol';
 import { openSettings } from './settings';
@@ -173,18 +174,18 @@ const MODE_TEXT: Record<Exclude<Mode, null>, string> = {
   ship: 'build a ship',
   outpost: 'build a settlement',
   stronghold: 'build a city',
-  guard: 'recruit a guard',
-  promote: 'promote a guard',
-  activate: 'ready a guard',
+  guard: 'recruit a knight',
+  promote: 'promote a knight',
+  activate: 'ready a knight',
   palisade: 'build a wall',
   chase: 'chase the Robber away',
-  muster: 'recruit a free guard',
-  drill: 'promote a guard for free',
+  muster: 'recruit a free knight',
+  drill: 'promote a knight for free',
   harvest: 'harvest around that city',
   masonry: 'build a free wall',
   blueprints: 'turn that settlement into a city',
-  turncoat: 'win that guard over',
-  ambush: 'drive that guard off',
+  turncoat: 'win that knight over',
+  ambush: 'drive that knight off',
   envoy: 'remove that road',
   peddler: 'set up the peddler there',
   tinkerer: 'pick a number to swap',
@@ -1335,7 +1336,7 @@ export class GameView {
   private modePrompt(): string {
     let what = MODE_TEXT[this.mode!];
     // The second pick of a two-step card.
-    if (this.cardSel !== null && this.mode === 'turncoat') what = 'place the guard that joins you';
+    if (this.cardSel !== null && this.mode === 'turncoat') what = 'place the knight that joins you';
     if (this.cardSel !== null && this.mode === 'tinkerer') what = 'pick the number to swap it with';
     const card = isCardMode(this.mode) ? `${art(this.mode)} <b>${hallCardName(this.mode)}</b>: ` : '';
     return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
@@ -1391,7 +1392,7 @@ export class GameView {
         // 3D rolling: only the player's own hand throws.
         return this.byHand ? t('Your turn: grab the dice on the board, shake them and let go to throw') : `${t('Your turn: roll the dice')} <kbd>Space</kbd>`;
       case 'storm': {
-        if (g.chasing) return t('Your guard chases the Robber: pick a new land tile for it.');
+        if (g.chasing) return t('Your knight chases the Robber: pick a new land tile for it.');
         if (g.sweep) return `${art('stormcaller')} <b>${hallCardName('stormcaller')}</b>: ${t('move the Robber, then take 1 card at random from everyone beside it.')}`;
         const sea = g.maelstromSpots().length > 0;
         // One span keeps the sentence and its drawing together in the prompt's flex row.
@@ -1530,7 +1531,7 @@ export class GameView {
     const ship = `<span class="fleet-ship${near ? ' near' : ''}${this.fleetHome ? ' home' : ''}" style="--step:${step}">${wake}<span class="fleet-hull">${art('raiders')}</span></span>`;
     const strength = g.raidStrength();
     const defense = g.players.reduce((s, p) => s + g.defenseOf(p.id), 0);
-    const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready guards.');
+    const title = t('Raiders: when the fleet reaches the island it attacks. Strength: one per city. Defense: the ranks of all ready knights.');
     // The pill: which sea tile the fleet is on, over the cities it would attack against the guards' defense.
     const at = Math.min(step, RAID.track);
     return `<div class="fleet${raiding ? ' raiding' : ''}">
@@ -1792,7 +1793,7 @@ export class GameView {
     const piecesLeft: Partial<Record<BuildMode, number>> = {
       road: me.roadsLeft,
       ship: me.shipsLeft,
-      outpost: me.outpostsLeft,
+      outpost: Math.max(0, me.outpostsLeft),
       stronghold: me.strongholdsLeft,
       ...(g.rules.raiders ? { guard: Math.max(0, Math.min(me.guardsLeft, g.guardRoom(this.meId, 1))), palisade: me.palisadesLeft } : {}),
     };
@@ -1824,7 +1825,7 @@ export class GameView {
       const levels = HALLS.map((h) => `<span class="hall-lv" style="--c:${HALL_INFO[h].color}">${art(h)}${me.halls[h]}</span>`).join('');
       guards = `<div class="action-group guards">
         <button class="build halls ${this.modal === 'halls' ? 'active' : ''} ${raisable ? 'ready' : ''}" data-action="halls" title="${t('Halls: raise them with goods for abilities, hall cards and crowns')}"><span class="b-name">${art('halls')} ${t('Halls')}</span><span class="costs">${levels}</span></button>
-        ${btn('guard', t('Guard'))}
+        ${btn('guard', t('Knight'))}
         ${btn('promote', t('Promote'))}
         ${btn('activate', t('Ready'))}
         ${btn('palisade', t('Wall'))}
@@ -1896,7 +1897,7 @@ export class GameView {
               <span title="${g.board.seafaring ? t('Longest route (roads and ships)') : t('Longest road')}">${art('road')} ${p.longestRoad}</span>
               ${g.rules.raiders ? '' : `<span class="nowrap" title="${t('Knights played')}">${art('scout')} ${p.scoutsPlayed}</span>`}
               ${g.board.seafaring ? `<span title="${t('Landfalls: new islands settled, +1 VP each')}">${art('island')} ${p.landfalls.length}</span>` : ''}
-              ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready guards')}">${art('guard')} ${g.defenseOf(p.id)}</span>` : ''}
+              ${g.rules.raiders ? `<span title="${t('Defense: ranks of ready knights')}">${art('guard')} ${g.defenseOf(p.id)}</span>` : ''}
             </div>
             ${halls}
             ${badges ? `<div class="badges">${badges}</div>` : ''}
@@ -2199,7 +2200,7 @@ export class GameView {
 
   /** A window over the game. `key` names it, so a redraw of the same window updates it in place (see morphHtml) and another one opens afresh. */
   private wrapModal(key: string, body: string, cls = ''): string {
-    return `<div class="overlay" data-key="${key}"><div class="modal ${cls}">${body}</div></div>`;
+    return `<div class="overlay" data-key="${key}"><div class="modal ${cls}"${panelStyle(key)}>${body}</div></div>`;
   }
 
   /** Cards picked to discard so far, resources and goods. */
@@ -2492,7 +2493,7 @@ export class GameView {
     const chips = [
       this.mapLabel(),
       r.rushMode ? `${art('rush')} ${t('Rush mode')}` : '',
-      r.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
+      r.raiders ? `${art('guard')} ${t('Knights & Raiders')}` : '',
       t('{n} VP to win', { n: r.targetVp }),
       t('Discard limit: {n}', { n: r.discardLimit }),
       r.dice === 'balanced' ? t('Balanced dice') : r.dice === 'physics' ? t('3D rolling') : t('Random dice'),
@@ -2539,7 +2540,7 @@ export class GameView {
         ${r.gentleStorm ? li(t('Nice Robber:'), t('players with {n} VP or less can’t be targeted or robbed.', { n: GENTLE_STORM_VP })) : ''}
         ${gold ? li(`${art('gold')} ${t('Gold Vein:')}`, t('pays out like any tile, but you pick which resource each card is.')) : ''}
         ${r.dice === 'balanced' ? li(t('Balanced dice:'), t('rolls are drawn from a shuffled deck of all 36 outcomes, so every number shows up close to its odds.')) : ''}
-        ${r.dice === 'physics' ? li(t('3D rolling:'), t('when it is your turn to roll, the dice wait on the board for you. Grab them with the mouse or a finger and shake them: they knock about in your hand. Let go and they fly onto the board; how they bounce and land decides the roll (with Guards & Raiders the event die is thrown with them). Once they have shown the roll they go. Nobody throws for you, except the turn timer when time runs out.')) : ''}
+        ${r.dice === 'physics' ? li(t('3D rolling:'), t('when it is your turn to roll, the dice wait on the board for you. Grab them with the mouse or a finger and shake them: they knock about in your hand. Let go and they fly onto the board; how they bounce and land decides the roll (with Knights & Raiders the event die is thrown with them). Once they have shown the roll they go. Nobody throws for you, except the turn timer when time runs out.')) : ''}
         ${li(t('Building:'), sea ? t('settlements need a free corner on your road or ship, at least two steps from any other building.') : t('settlements need a free corner on your road, at least two steps from any other building.'))}
         ${li(t('Trading:'), t('4:1 with the bank, 3:1 or 2:1 at harbors you’ve settled, or offer a deal to everyone and pick who to trade with.'))}
         ${li(t('Bonuses:'), r.raiders ? t('Longest Road (5+ in a chain) is worth 2 VP.') : t('Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.'))}
@@ -2550,14 +2551,14 @@ export class GameView {
       </ul>
       ${
         r.raiders
-          ? `<h3>${art('guard')} ${t('Guards & Raiders')}</h3><ul class="rules-list">
+          ? `<h3>${art('guard')} ${t('Knights & Raiders')}</h3><ul class="rules-list">
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
-          ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready guards.'))}
+          ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready knights.'))}
           ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: nobody gets the point; each top defender picks 1 resource of their choice instead.'))}
           ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.'))}
-          ${li(t('Guards:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every guard must be readied again.'))}
-          ${li(t('Guard limits:'), t('each player may have up to {a} guards of rank 1, {b} of rank 2 and {c} of rank 3 at a time.', { a: guardLimit(r.pieces, 1), b: guardLimit(r.pieces, 2), c: guardLimit(r.pieces, 3) }))}
-          ${li(t('Chase:'), t('on your turn a ready guard next to the Robber can drive it to another tile, robbing as usual.'))}
+          ${li(t('Knights:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every knight must be readied again.'))}
+          ${li(t('Knight limits:'), t('each player may have up to {a} knights of rank 1, {b} of rank 2 and {c} of rank 3 at a time.', { a: guardLimit(r.pieces, 1), b: guardLimit(r.pieces, 2), c: guardLimit(r.pieces, 3) }))}
+          ${li(t('Chase:'), t('on your turn a ready knight next to the Robber can drive it to another tile, robbing as usual.'))}
           ${li(t('Walls:'), t('each one around a city of yours raises your own discard limit by {n} (up to {max} walls). They do not hold off the raiders.', { n: RAID.palisadeLimit, max: RAID.palisades }))}
           </ul>
           <h3>${art('crown')} ${t('Goods & Halls')}</h3><ul class="rules-list">
@@ -2581,7 +2582,7 @@ export class GameView {
         ${row('outpost', t('Settlement'), t('1 VP'))}
         ${row('stronghold', t('City'), t('Upgrades a settlement: 2 VP, double yield'))}
         ${r.raiders ? '' : row('card', t('Development card'), t('Draw from the development deck'))}
-        ${r.raiders ? row('guard', t('Guard'), t('Rank 1 guard on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a guard one rank')) + row('activate', t('Ready'), t('A ready guard defends and can chase the Robber')) + row('palisade', t('Wall'), t('Around a city: +{n} to your discard limit', { n: RAID.palisadeLimit })) : ''}
+        ${r.raiders ? row('guard', t('Knight'), t('Rank 1 knight on a corner your road reaches')) + row('promote', t('Promote'), t('Raise a knight one rank')) + row('activate', t('Ready'), t('A ready knight defends and can chase the Robber')) + row('palisade', t('Wall'), t('Around a city: +{n} to your discard limit', { n: RAID.palisadeLimit })) : ''}
       </table>
       ${r.raiders ? '' : `<h3>${t('Development cards')}</h3><ul class="rules-list">${cards}</ul>`}
       <div class="modal-actions"><button class="primary" data-action="close">${t('Got it')}</button></div>`,
@@ -2676,7 +2677,7 @@ export class GameView {
       [`${art('stronghold')} ${t('Cities built')}`, (p) => String(s(p).built.stronghold)],
       ...(g.rules.raiders
         ? ([
-            [`${art('guard')} ${t('Guards recruited')}`, (p) => String(s(p).built.guard)],
+            [`${art('guard')} ${t('Knights recruited')}`, (p) => String(s(p).built.guard)],
             [`${art('crate')} ${t('Goods made')}`, (p) => String(s(p).goods ?? 0)],
             [`${art('halls')} ${t('Hall levels')}`, (p) => String(HALLS.reduce((n, h) => n + p.halls[h], 0))],
           ] as Array<[string, (p: (typeof players)[number]) => string]>)

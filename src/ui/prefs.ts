@@ -20,6 +20,8 @@ export interface Prefs {
   alerts: boolean;
   /** Warning signs: the raider fleet glows red two steps from the island, and my card count while a 7 would cost me half. */
   warnings: boolean;
+  /** Blur the game behind pop-up panels (it only dims otherwise). */
+  blurPanels: boolean;
   /** Opponents in an offline game. */
   bots: number;
   /** How well bots play, offline and when added to a room. */
@@ -45,6 +47,7 @@ export function loadPrefs(): Prefs {
     view3d: true,
     alerts: true,
     warnings: true,
+    blurPanels: false,
     bots: 3,
     botLevel: 'normal',
     options: DEFAULT_ROOM_OPTIONS,
@@ -62,6 +65,7 @@ export function loadPrefs(): Prefs {
       view3d: typeof saved.view3d === 'boolean' ? saved.view3d : defaults.view3d,
       alerts: typeof saved.alerts === 'boolean' ? saved.alerts : defaults.alerts,
       warnings: typeof saved.warnings === 'boolean' ? saved.warnings : defaults.warnings,
+      blurPanels: typeof saved.blurPanels === 'boolean' ? saved.blurPanels : defaults.blurPanels,
       bots: Number.isInteger(saved.bots) ? Math.min(MAX_BOTS, Math.max(1, saved.bots as number)) : defaults.bots,
       botLevel: isBotLevel(saved.botLevel) ? saved.botLevel : defaults.botLevel,
       // Older saves kept targetVp and rushRolls (now luckyDoubles) at the top level.

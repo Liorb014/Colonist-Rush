@@ -14,6 +14,7 @@ import { JOINED_KEY, runOnline } from './ui/online';
 import { onPrefs, playerName, prefs, savePrefs, type Lang } from './ui/prefs';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './ui/rules-form';
 import { LocalSession } from './ui/session';
+import { initPanels } from './ui/panels';
 import { openSettings } from './ui/settings';
 
 const MAX_BOTS = MAX_SEATS - 1;
@@ -24,6 +25,7 @@ let cleanup: (() => void) | null = null;
 
 applyLang();
 ensureArt();
+initPanels();
 
 function clearScreen(): void {
   cleanup?.();

@@ -796,10 +796,11 @@ export class DiceStage {
       [0, 0, Math.PI / 2],
       [0, 0, -Math.PI / 2],
     ];
+    // Side by side right at the near edge, below the island (the corners hold the zoom buttons and the raider fleet).
     this.active.forEach((d, i) => {
-      const side = (i - (this.count - 1) / 2) * 1.6;
-      if (this.portrait) d.position.set(TRAY_W / 2 - 1.8, 0.5, side);
-      else d.position.set(side, 0.5, TRAY_D / 2 - 1.8);
+      const side = (i - (this.count - 1) / 2) * 1.35;
+      if (this.portrait) d.position.set(TRAY_W / 2 - 0.75, 0.5, side);
+      else d.position.set(side, 0.5, TRAY_D / 2 - 0.75);
       const [rx, ry, rz] = ups[Math.floor(Math.random() * 6)];
       d.rotation.set(rx, ry, rz);
       this.qa.setFromAxisAngle(new Vector3(0, 1, 0), Math.random() * Math.PI * 2);

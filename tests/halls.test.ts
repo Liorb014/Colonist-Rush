@@ -47,7 +47,7 @@ function rollEventDie(game: Game, dice: [number, number], face: number): void {
 }
 const cityOf = (game: Game, pid: number) => game.buildings.findIndex((b) => b?.owner === pid && b.type === 'stronghold');
 
-describe('Guards & Raiders setup', () => {
+describe('Knights & Raiders setup', () => {
   it('gives everyone a settlement, then a city that pays out at once', () => {
     const game = new Game({ players: bots(3), seed: 9, raiders: true });
     while (game.phase === 'setup') if (!botStep(game)) forceMove(game, game.current);
@@ -223,7 +223,7 @@ describe('halls', () => {
     expect(() => game.apply(0, { type: 'raiseHall', hall: 'lore' })).toThrow(GameError);
   });
 
-  it('unlocks rank 3 guards with Watch Hall level 3', () => {
+  it('unlocks rank 3 knights with Watch Hall level 3', () => {
     const game = raidGame();
     const spot = game.validGuardSpots(0)[0];
     game.guards[spot] = { owner: 0, rank: 2, active: false };
@@ -547,14 +547,14 @@ describe('hall cards', () => {
   });
 });
 
-describe('Guards & Raiders without development cards', () => {
+describe('Knights & Raiders without development cards', () => {
   const resolveRaid = (game: Game) => (game as unknown as { resolveRaid(): void }).resolveRaid();
 
   it('has no deck to buy from', () => {
     const game = raidGame();
     expect(game.deckSize).toBe(0);
     Object.assign(game.players[0].hand, { fiber: 1, grain: 1, iron: 1 });
-    expect(() => game.apply(0, { type: 'buyCard' })).toThrow('Guards & Raiders has no development cards');
+    expect(() => game.apply(0, { type: 'buyCard' })).toThrow('Knights & Raiders has no development cards');
   });
 
   it('draws the same first player from a seed as the game without raiders', () => {
@@ -622,7 +622,7 @@ describe('the rest of the hall cards', () => {
     expect(game.log.at(-1)!.text).toMatch(/leaving P1/);
   });
 
-  it('Levy and Busy Wharf take from every opponent', () => {
+  it('Monopoly and Busy Wharf take from every opponent', () => {
     const game = raidGame();
     clearHands(game);
     const [me, a, b] = game.players;
@@ -729,14 +729,14 @@ describe('the rest of the hall cards', () => {
     expect(game.players[0].hand.grain).toBe(victims.length);
   });
 
-  it('Turncoat takes a rival guard; Ambush drives one off', () => {
+  it('Turncoat takes a rival knight; Ambush drives one off', () => {
     const game = raidGame();
     const foe = game.validGuardSpots(1)[0];
     game.guards[foe] = { owner: 1, rank: 2, active: true };
     game.players[1].guardsLeft--;
     const mine = game.turncoatSpots(0, foe);
     expect(mine.length).toBeGreaterThan(0);
-    expect(() => play(game, 'turncoat', foe)).toThrow('Pick a corner for your new guard');
+    expect(() => play(game, 'turncoat', foe)).toThrow('Pick a corner for your new knight');
     game.apply(0, { type: 'playHallCard', card: 'turncoat', vertex: foe, params: { vertex2: mine[0] } });
     expect(game.guards[foe]).toBeNull();
     expect(game.guards[mine[0]]).toEqual({ owner: 0, rank: 2, active: true });
@@ -768,7 +768,7 @@ describe('the rest of the hall cards', () => {
     expect(game.freeRoadsBy).toBe('envoy');
   });
 
-  it('Envoy leaves a road whose open end has a guard of its owner', () => {
+  it('Envoy leaves a road whose open end has a knight of its owner', () => {
     const game = raidGame();
     const { edges, vertices } = game.board;
     const e = game.openRoads().find((x) => game.roads[x] === 1)!;
@@ -813,7 +813,7 @@ describe('the rest of the hall cards', () => {
     expect(b.hand.iron).toBe(4);
   });
 
-  it('Omen sets the dice before the roll', () => {
+  it('Alchemist sets the dice before the roll', () => {
     const game = raidGame();
     game.phase = 'roll';
     game.hasRolled = false;
@@ -856,7 +856,7 @@ describe('the rest of the hall cards', () => {
     expect([copy.board.hexes[a].number, copy.board.hexes[b].number]).toEqual([nb, na]);
   });
 
-  it('Canals and Deep Shafts pay 2 for each field or ridge beside your buildings; Forge promotes 2 guards', () => {
+  it('Canals and Deep Shafts pay 2 for each field or ridge beside your buildings; Forge promotes 2 knights', () => {
     const game = raidGame();
     const me = game.players[0];
     const fields = game.board.hexes.filter((h) => h.terrain === 'grain' && h.vertices.some((v) => game.buildings[v]?.owner === 0)).length;
@@ -913,7 +913,7 @@ describe('goods in hand', () => {
   });
 });
 
-describe('Guards & Raiders bot games', () => {
+describe('Knights & Raiders bot games', () => {
   it('raise halls, draw and play hall cards, and lose no resource or good along the way', () => {
     let raised = 0;
     let played = 0;
@@ -982,5 +982,24 @@ describe('a full hand of hall cards', () => {
     timeOut(game, [0]);
     expect(a.hallDrop).toBe(0);
     expect(a.hallCards).toEqual(['caravan', 'rally', 'drill', 'muster']);
+  });
+});
+
+describe('a card played before the roll, in Rush mode', () => {
+  it('holds back the dice that would roll by themselves, so it can be played first', () => {
+    const game = raidGame();
+    game.rules.rushMode = true;
+    game.players[1].hallCards = ['omen'];
+    game.endTurn();
+    expect(game.current).toBe(1);
+    expect(game.phase).toBe('roll');
+    expect(game.mayPlayHallCard(1, 'omen')).toBe(true);
+    game.apply(1, { type: 'playHallCard', card: 'omen', params: { dice: [2, 3] } });
+    expect(game.dice).toEqual([2, 3]);
+    // Without one, the next player's dice roll by themselves.
+    while (game.phase !== 'main') forceMove(game, game.current);
+    game.endTurn();
+    expect(game.current).toBe(2);
+    expect(game.hasRolled).toBe(true);
   });
 });

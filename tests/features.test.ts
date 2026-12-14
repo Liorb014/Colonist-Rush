@@ -70,7 +70,7 @@ describe('Rush mode', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     game.phase = 'roll';
     game.hasRolled = false;
-    expect(game.mayBuild(0)).toBe(false); // the current player rolls first
+    expect(game.mayBuild(0)).toBe(true); // the current player too, before rolling
     expect(game.mayBuild(1)).toBe(true);
 
     give(game, 1, { iron: 1, fiber: 1, grain: 1, timber: 4 });
@@ -90,12 +90,25 @@ describe('Rush mode', () => {
     expect(() => game.apply(1, { type: 'endTurn' })).toThrow(GameError);
   });
 
-  it('waits while the Storm is being dealt with', () => {
+  it('goes on while the Storm is dealt with, except for a player who still owes a discard', () => {
     const game = pastSetup({ seed: 3, rushMode: true });
     for (const phase of ['storm', 'steal', 'discard'] as const) {
       game.phase = phase;
-      expect(game.mayBuild(1)).toBe(false);
+      expect(game.mayBuild(1)).toBe(true);
     }
+    (game as unknown as { pendingDiscard: number[] }).pendingDiscard[1] = 2;
+    expect(game.mayBuild(1)).toBe(false);
+    expect(game.mayBuild(2)).toBe(true);
+  });
+
+  it('moves on from a steal once nobody who could be robbed has a card left', () => {
+    const game = pastSetup({ seed: 3, rushMode: true });
+    game.phase = 'steal';
+    game.hasRolled = true;
+    (game as unknown as { stealTargets(): number[] }).stealTargets = () => [];
+    give(game, 1, { iron: 1, fiber: 1, grain: 1 });
+    game.apply(1, { type: 'buyCard' });
+    expect(game.phase).toBe('main');
   });
 
   it('makes bought cards playable at once, and Two Resources and Monopoly even off-turn', () => {

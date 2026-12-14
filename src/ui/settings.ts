@@ -4,6 +4,7 @@ import { sound } from './audio';
 import { esc } from './html';
 import { setLang, t } from './i18n';
 import { prefs, savePrefs, type Lang } from './prefs';
+import { panelStyle } from './panels';
 
 export interface SettingsOptions {
   /** Show the player's name and color (the welcome page); in a game only sound, look and language. */
@@ -28,6 +29,7 @@ export function openSettings(opts: SettingsOptions): void {
   document.querySelector('.settings-overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.className = 'overlay settings-overlay';
+  overlay.dataset.key = 'settings';
   document.body.append(overlay);
 
   const render = () => {
@@ -44,7 +46,7 @@ export function openSettings(opts: SettingsOptions): void {
           <input id="set-${key}" type="range" min="0" max="100" value="${pct(p[key])}" data-set="${key}" ${off ? 'disabled' : ''} /></div>`;
     };
     overlay.innerHTML = `
-      <div class="modal settings" role="dialog" aria-label="${t('Settings')}">
+      <div class="modal settings"${panelStyle('settings')} role="dialog" aria-label="${t('Settings')}">
         <div class="modal-head"><h2>${art('gear')} ${t('Settings')}</h2><button class="ghost icon-btn" data-set="close" aria-label="${t('Close')}">✕</button></div>
         ${
           opts.profile
@@ -75,6 +77,10 @@ export function openSettings(opts: SettingsOptions): void {
           <label class="toggle"><input type="checkbox" data-set="warnings" ${p.warnings ? 'checked' : ''} />
             <span>${t('Light up dangers in red')}
             <small>${t('The raider fleet glows when it is two steps from the island, and your card count when a 7 would cost you half your cards.')}</small></span></label></section>
+        <section class="set-group"><h3>${t('Panels')}</h3>
+          <label class="toggle"><input type="checkbox" data-set="blurPanels" ${p.blurPanels ? 'checked' : ''} />
+            <span>${t('Blur the game behind pop-up panels')}
+            <small>${t('Drag a panel by its title to see the board behind it. The game waits until you choose.')}</small></span></label></section>
         <div class="modal-actions"><button class="primary" data-set="close">${t('Done')}</button></div>
       </div>`;
   };
@@ -147,6 +153,7 @@ export function openSettings(opts: SettingsOptions): void {
       } else render();
     }
     if (el.dataset.set === 'warnings') savePrefs({ warnings: el.checked });
+    if (el.dataset.set === 'blurPanels') savePrefs({ blurPanels: el.checked });
     if (el.dataset.set === 'name') {
       savePrefs({ name: el.value.trim().slice(0, 16) });
     }

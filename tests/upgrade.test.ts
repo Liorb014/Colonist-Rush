@@ -238,11 +238,11 @@ describe('game statistics', () => {
   });
 });
 
-describe('Guards & Raiders', () => {
+describe('Knights & Raiders', () => {
   /** A raiders game past setup, with player 0 on the move. */
   const raidGame = (seed = 4) => pastSetup({ seed, raiders: true, players: people(3) });
 
-  it('recruits, promotes and readies guards on corners your roads reach', () => {
+  it('recruits, promotes and readies knights on corners your roads reach', () => {
     const game = raidGame();
     expect(game.players[0].guardsLeft).toBe(6);
     const spot = game.validGuardSpots(0)[0];
@@ -257,7 +257,7 @@ describe('Guards & Raiders', () => {
     expect(game.guards[spot]!.rank).toBe(2);
     // Rank 3 needs the Watch Hall at level 2.
     expect(game.validPromoteSpots(0)).not.toContain(spot);
-    expect(() => game.apply(0, { type: 'promoteGuard', vertex: spot })).toThrow('Rank 3 guards need Watch Hall level 3');
+    expect(() => game.apply(0, { type: 'promoteGuard', vertex: spot })).toThrow('Rank 3 knights need Watch Hall level 3');
     game.apply(0, { type: 'activateGuard', vertex: spot });
     expect(game.guards[spot]!.active).toBe(true);
     expect(game.defenseOf(0)).toBe(2);
@@ -270,7 +270,7 @@ describe('Guards & Raiders', () => {
     game.players[pid].guardsLeft--;
   };
 
-  it('holds every player to the guards of each rank the room allows', () => {
+  it('holds every player to the knights of each rank the room allows', () => {
     const game = raidGame();
     expect(game.rules.pieces).toMatchObject({ guards1: 2, guards2: 2, guards3: 2 });
     const spot = game.validGuardSpots(0)[0];
@@ -280,7 +280,7 @@ describe('Guards & Raiders', () => {
     expect(game.guardRoom(0, 1)).toBe(0);
     expect(game.validGuardSpots(0)).toEqual([]);
     give(game, 0, { fiber: 4, iron: 4, grain: 4 });
-    expect(() => game.apply(0, { type: 'recruitGuard', vertex: spot })).toThrow('No rank 1 guards left');
+    expect(() => game.apply(0, { type: 'recruitGuard', vertex: spot })).toThrow('No rank 1 knights left');
     const first = game.guards.findIndex((g) => g?.owner === 0);
     game.apply(0, { type: 'promoteGuard', vertex: first });
     expect(game.guards[first]!.rank).toBe(2);
@@ -290,12 +290,12 @@ describe('Guards & Raiders', () => {
     expect(game.guardRoom(0, 2)).toBe(0);
     expect(game.validPromoteSpots(0)).toEqual([]);
     const second = game.guards.findIndex((g) => g?.owner === 0 && g.rank === 1);
-    expect(() => game.apply(0, { type: 'promoteGuard', vertex: second })).toThrow('No guards of the next rank left');
+    expect(() => game.apply(0, { type: 'promoteGuard', vertex: second })).toThrow('No knights of the next rank left');
     // Another player's guards don't count against them.
     expect(game.guardRoom(1, 1)).toBe(2);
   });
 
-  it('lets the host change the guards of each rank, within limits', () => {
+  it('lets the host change the knights of each rank, within limits', () => {
     expect(cleanRules({ pieces: { guards1: 4, guards2: 0, guards3: 1 } }).pieces).toMatchObject({ guards1: 4, guards2: 0, guards3: 1 });
     expect(cleanRules({ pieces: { guards1: 0, guards2: 7, guards3: -1 } }).pieces).toMatchObject({ guards1: 2, guards2: 2, guards3: 2 });
     const game = pastSetup({ seed: 4, raiders: true, players: people(3), pieces: { ...DEFAULT_PIECES, guards1: 3, guards2: 0 } });
@@ -336,7 +336,7 @@ describe('Guards & Raiders', () => {
 
   const cities = (game: Game, pid: number) => game.buildings.filter((b) => b?.owner === pid && b.type === 'stronghold').length;
 
-  it('sacks a city of every weakest defender when the guards are too few', () => {
+  it('sacks a city of every weakest defender when the knights are too few', () => {
     const game = raidGame(6);
     // Everyone starts with one city; a guard keeps player 2 out of the weakest.
     expect([0, 1, 2].map((p) => cities(game, p))).toEqual([1, 1, 1]);
@@ -346,6 +346,15 @@ describe('Guards & Raiders', () => {
     expect(game.log.some((e) => e.k === 'raidLost')).toBe(true);
     expect(game.log.filter((e) => e.k === 'sacked').map((e) => e.player)).toEqual([0, 1]);
     expect([0, 1, 2].map((p) => cities(game, p))).toEqual([0, 0, 1]);
+  });
+
+  it('turns a sacked city into a settlement even with no settlement pieces left', () => {
+    const game = raidGame(6);
+    const v = game.buildings.findIndex((b) => b?.owner === 0 && b.type === 'stronghold');
+    game.players[0].outpostsLeft = 0;
+    rollIntoRaid(game);
+    expect(game.buildings[v]).toEqual({ owner: 0, type: 'outpost' });
+    expect(game.players[0].outpostsLeft).toBe(-1);
   });
 
   it("raises only its owner's discard limit, and does not hold off the raiders", () => {
@@ -372,7 +381,7 @@ describe('Guards & Raiders', () => {
     expect(game.log.some((e) => e.k === 'sacked' && e.player === 0 && e.p?.wall === 1)).toBe(true);
   });
 
-  it('rewards the strongest defender with a victory point and stands every guard down', () => {
+  it('rewards the strongest defender with a victory point and stands every knight down', () => {
     const game = raidGame(6);
     // The three cities from setup make the raiders 3 strong.
     expect(game.raidStrength()).toBe(3);
@@ -390,7 +399,7 @@ describe('Guards & Raiders', () => {
     expect(game.buildings[city]?.type).toBe('stronghold');
   });
 
-  it('lets a ready guard chase the Storm away', () => {
+  it('lets a ready knight chase the Storm away', () => {
     const game = raidGame(8);
     const v = game.board.hexes[game.storm].vertices.find((c) => !game.buildings[c])!;
     game.guards[v] = { owner: 0, rank: 1, active: true };
@@ -405,7 +414,7 @@ describe('Guards & Raiders', () => {
     expect(['main', 'steal']).toContain(game.phase);
   });
 
-  it('cuts roads that would run through an opponent’s guard', () => {
+  it('cuts roads that would run through an opponent’s knight', () => {
     const game = raidGame(5);
     // A corner one of player 1's roads ends at, with no building.
     const v = game.board.vertices.find((c) => !game.buildings[c.id] && c.edges.some((e) => game.roads[e] === 1) && game.validRoadSpots(1).some((e) => c.edges.includes(e)))!;

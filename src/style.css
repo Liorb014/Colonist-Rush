@@ -3184,8 +3184,7 @@ svg.board {
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(3, 8, 18, 0.6);
-  backdrop-filter: blur(3px);
+  background: rgba(3, 8, 18, 0.42);
   display: grid;
   place-items: center;
   z-index: 50;
@@ -5409,4 +5408,21 @@ svg.board {
   .island-loader .hl-house {
     animation: none;
   }
+}
+
+/* Settings: blur the game behind pop-up panels (it only dims otherwise). */
+.blur-panels .overlay {
+  background: rgba(3, 8, 18, 0.6);
+  backdrop-filter: blur(3px);
+}
+/* A panel can be dragged aside by its title (with a mouse, by its background too). */
+.overlay > .modal h2,
+.overlay > .modal .modal-head {
+  cursor: grab;
+  touch-action: none;
+}
+.panel-dragging,
+.panel-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
 }

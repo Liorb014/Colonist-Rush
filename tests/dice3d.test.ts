@@ -199,7 +199,7 @@ describe('3D rolling', () => {
     expect(fastest).toBeLessThanOrEqual(30 / 120 + 1e-9);
   });
 
-  it('throws the event die with the dice for Guards & Raiders, each of its faces as often', { timeout: 30_000 }, () => {
+  it('throws the event die with the dice for Knights & Raiders, each of its faces as often', { timeout: 30_000 }, () => {
     const rng = makeRng(5);
     const hand = cleanHand(shaken(3).hand, 3)!;
     expect(hand.frames).toHaveLength(HELD_FRAMES * 21);
@@ -218,7 +218,7 @@ describe('3D rolling', () => {
     for (const c of counts) expect(c).toBeGreaterThan(15);
   });
 
-  it('reads the event in a Guards & Raiders game from the event die thrown', () => {
+  it('reads the event in a Knights & Raiders game from the event die thrown', () => {
     const game = new Game({ players: bots(3), dice: 'physics', raiders: true, seed: 8 });
     const phase = (): string => game.phase;
     while (phase() === 'setup') botStep(game);

@@ -90,7 +90,7 @@ function amountsHtml(o: RoomOptions, players: number): string {
 
 const PIECE_ART: Record<keyof PieceLimits, ArtId> = { outposts: 'outpost', strongholds: 'stronghold', roads: 'road', ships: 'ship', guards1: 'guard', guards2: 'guard', guards3: 'guard' };
 const pieceName = (k: keyof PieceLimits) =>
-  ({ outposts: t('Settlements'), strongholds: t('Cities'), roads: t('Roads'), ships: t('Ships'), guards1: t('Guards ★'), guards2: t('Guards ★★'), guards3: t('Guards ★★★') })[k];
+  ({ outposts: t('Settlements'), strongholds: t('Cities'), roads: t('Roads'), ships: t('Ships'), guards1: t('Knights ★'), guards2: t('Knights ★★'), guards3: t('Knights ★★★') })[k];
 /** A piece's mark in the rules summary: guards carry their rank's stars. */
 const pieceMark = (k: keyof PieceLimits) => (isGuardKind(k) ? `${art('guard')}<small class="rank-stars">${'★'.repeat(GUARD_KINDS.indexOf(k) + 1)}</small>` : art(PIECE_ART[k]));
 
@@ -139,7 +139,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
     const chips = [
       o.map === 'custom' ? '' : sizeName(size),
       o.rushMode ? `${art('rush')} ${t('Rush mode')}` : '',
-      o.raiders ? `${art('guard')} ${t('Guards & Raiders')}` : '',
+      o.raiders ? `${art('guard')} ${t('Knights & Raiders')}` : '',
       t('{n} VP to win', { n: o.targetVp }),
       t('Discard limit: {n}', { n: o.discardLimit }),
       o.dice === 'balanced' ? t('Balanced dice') : o.dice === 'physics' ? t('3D rolling') : t('Random dice'),
@@ -226,7 +226,7 @@ export function rulesFormHtml(o: RoomOptions, v: RulesFormView): string {
       ${mapDetail}
       <div class="mode-toggles">
         ${toggle('rushMode', `${art('rush')} ${t('Rush mode')}`, rushNote(o))}
-        ${toggle('raiders', `${art('guard')} ${t('Guards & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards (in place of development cards) and crowns; guards defend your cities from a raider fleet'))}
+        ${toggle('raiders', `${art('guard')} ${t('Knights & Raiders')}`, t('start with a city; cities make goods to raise halls, which bring hall cards (in place of development cards) and crowns; knights defend your cities from a raider fleet'))}
       </div>
       ${slider('targetVp', t('Victory points to win'), VP_RANGE)}
       ${tooBig ? `<p class="hint">${t('High targets play best on a Large or Huge map.')}</p>` : ''}
