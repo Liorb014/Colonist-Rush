@@ -2985,6 +2985,55 @@ svg.board {
   gap: 6px;
   margin-top: 6px;
 }
+/* Reactions: a row of emoji under the chat; a tap sends one, and it floats up from that player's box for everyone. */
+.chat-react {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 6px;
+}
+.chat-react button {
+  padding: 2px 4px;
+  font-size: 1.05rem;
+  line-height: 1.2;
+  min-width: 0;
+  border-radius: 6px;
+}
+.chat-react button:hover {
+  transform: scale(1.2);
+}
+.reaction-float {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  font-size: 2.2rem;
+  line-height: 1;
+  translate: -50% -50%;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+  animation: reaction-float 2.2s ease-out forwards;
+}
+@keyframes reaction-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 10px) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1.15);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 0px), -120px) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reaction-float {
+    animation-duration: 1.5s;
+  }
+}
 .chat-form input {
   flex: 1;
   min-width: 0;

@@ -17,6 +17,7 @@ import {
   cleanRoomOptions,
   freePaletteColor,
   tooClose,
+  REACTIONS,
   type ChatEntry,
   type ClientMsg,
   type RoomOptions,
@@ -57,6 +58,7 @@ interface Conn {
   room: Room | null;
   seat: Seat | null;
   lastChat: number;
+  lastReact: number;
   local: boolean;
 }
 
@@ -287,6 +289,11 @@ class Room {
     this.chat.push(entry);
     if (this.chat.length > CHAT_LIMIT) this.chat.shift();
     for (const s of this.seats) this.send(s, { t: 'chat', entries: [entry] });
+  }
+
+  react(seat: Seat, emoji: string): void {
+    const i = this.seats.indexOf(seat);
+    for (const s of this.seats) this.send(s, { t: 'react', seat: i, emoji });
   }
 
   start(): void {
@@ -870,7 +877,7 @@ export class GameServer {
   }
 
   private onConnection(ws: WebSocket, req: IncomingMessage): void {
-    const conn: Conn = { room: null, seat: null, lastChat: 0, local: isLocalRequest(req) };
+    const conn: Conn = { room: null, seat: null, lastChat: 0, lastReact: 0, local: isLocalRequest(req) };
     const reply = (msg: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
     ws.on('message', (data, isBinary) => {
       if (isBinary || this.closing) return;
@@ -1033,6 +1040,15 @@ export class GameServer {
         check(now - conn.lastChat > 400, 'Slow down a little');
         conn.lastChat = now;
         room.addChat(seat, text);
+        return;
+      }
+      case 'react': {
+        if (!(REACTIONS as readonly string[]).includes(msg.emoji)) return;
+        const now = Date.now();
+        // Too fast is dropped without a word: a reaction is not worth an error.
+        if (now - conn.lastReact < 300) return;
+        conn.lastReact = now;
+        room.react(seat, msg.emoji);
         return;
       }
       default:

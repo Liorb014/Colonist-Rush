@@ -84,6 +84,9 @@ export interface RoomView {
   lanHosts?: string[];
 }
 
+/** The emoji a player can send from the chat: everyone sees it float up from that player's seat. */
+export const REACTIONS = ['👍', '👎', '😂', '😮', '😢', '😡', '🎉', '🔥', '👏', '🙏', '🤔', '😎', '😱', '🤝', '💪', '❤️'] as const;
+
 export interface ChatEntry {
   name: string;
   color: string;
@@ -108,6 +111,8 @@ export type ClientMsg =
   | { t: 'reset' }
   | { t: 'action'; action: Action }
   | { t: 'chat'; text: string }
+  /** One of REACTIONS, shown to everyone and not kept. */
+  | { t: 'react'; emoji: string }
   /** Is the connection still alive? The server answers `pong`. */
   | { t: 'ping' };
 
@@ -118,6 +123,8 @@ export type ServerMsg =
   /** `throw`: 3D rolling, a new throw for the board to play, sent once with the state it led to. */
   | { t: 'state'; state: Snapshot; timerMs?: number; throw?: DiceThrow }
   | { t: 'chat'; entries: ChatEntry[]; replace?: boolean }
+  /** A reaction from the player in `seat`. */
+  | { t: 'react'; seat: number; emoji: string }
   /** `missing`: this server has no room with that code. Right after an update it may still be on its way from the last server. */
   | { t: 'error'; message: string; fatal?: boolean; missing?: boolean }
   | { t: 'left' }

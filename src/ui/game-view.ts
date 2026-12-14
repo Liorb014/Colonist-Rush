@@ -45,7 +45,7 @@ import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, 
 import { onPrefs, prefs } from './prefs';
 import { panelStyle } from './panels';
 import type { Session } from './session';
-import type { ChatEntry } from '../net/protocol';
+import { REACTIONS, type ChatEntry } from '../net/protocol';
 import { openSettings } from './settings';
 
 /** Hall cards that are played on the board: on a corner, a road or a tile. */
@@ -391,6 +391,7 @@ export class GameView {
           ${
             online
               ? `<section class="panel chat"><h3><span class="chat-title"></span><button type="button" class="ghost chat-close" data-action="chat">✕</button></h3><ul class="chat-list"></ul>
+                 <div class="chat-react">${REACTIONS.map((r) => `<button type="button" class="ghost" data-react="${r}">${r}</button>`).join('')}</div>
                  <form class="chat-form"><input maxlength="200" autocomplete="off" /><button type="submit"></button></form></section>`
               : ''
           }
@@ -442,6 +443,7 @@ export class GameView {
           this.renderChat();
         }),
       );
+      this.unsubs.push(session.online.onReaction((seat, emoji) => this.floatReaction(seat, emoji)));
       root.querySelector('.chat-form')!.addEventListener('submit', this.onChatSubmit);
     }
     root.addEventListener('click', this.onClick);
@@ -898,6 +900,11 @@ export class GameView {
   private onClick = (ev: MouseEvent): void => {
     const target = ev.target as Element;
     const attr = (sel: string, name: string) => target.closest(sel)?.getAttribute(name) ?? null;
+    const react = attr('[data-react]', 'data-react');
+    if (react !== null) {
+      this.session.online?.sendReaction(react);
+      return;
+    }
     const cam = attr('[data-cam]', 'data-cam');
     if (cam !== null) {
       if (cam === 'in') this.camera.zoomBy(1.3);
@@ -1503,6 +1510,30 @@ export class GameView {
     if (chatInput) chatInput.placeholder = t('Say something…');
     this.root.querySelector('.chat-form button')?.replaceChildren(t('Send'));
     this.updateTimer();
+  }
+
+  /** A reaction floats up from the player's box in the side panel, or from their chip on the strip when that is what shows. */
+  private floatReaction(seat: number, emoji: string): void {
+    if (this.gone || !(REACTIONS as readonly string[]).includes(emoji)) return;
+    const spots = [
+      this.el.side.querySelectorAll<HTMLElement>('.player')[seat],
+      this.el.strip.querySelectorAll<HTMLElement>('.strip-player')[seat],
+    ];
+    const box = spots
+      .map((el) => el?.getBoundingClientRect())
+      .find((r) => r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth);
+    const x = box ? box.left + box.width / 2 : window.innerWidth / 2;
+    const y = box ? box.top + Math.min(box.height / 2, 24) : window.innerHeight / 2;
+    const el = document.createElement('span');
+    el.className = 'reaction-float';
+    el.textContent = emoji;
+    // A little sideways drift, so a few at once don't sit on top of each other.
+    el.style.cssText = `left:${x}px;top:${y}px;--drift:${Math.round(Math.random() * 40 - 20)}px`;
+    const name = this.g.players[seat]?.name;
+    if (name) el.title = name;
+    this.root.appendChild(el);
+    el.addEventListener('animationend', () => el.remove());
+    window.setTimeout(() => el.remove(), 3000);
   }
 
   private renderChat(): void {

@@ -175,6 +175,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   let missingTimer: number | null = null;
   let slowTimer: number | null = null;
   const listeners = new Set<() => void>();
+  const reactionListeners = new Set<(seat: number, emoji: string) => void>();
   const notify = () => listeners.forEach((fn) => fn());
 
   /** The name and color I play under now (they can change in the lobby). */
@@ -207,6 +208,11 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
     updating: () => updating,
     deadline: () => deadline,
     sendChat: (text) => net.send({ t: 'chat', text }),
+    sendReaction: (emoji) => net.send({ t: 'react', emoji }),
+    onReaction: (fn) => {
+      reactionListeners.add(fn);
+      return () => reactionListeners.delete(fn);
+    },
     backToLobby: () => net.send({ t: 'reset' }),
     leave: () => (net.status === 'open' ? net.send({ t: 'leave' }) : finish()),
     subscribe: (fn) => {
@@ -329,6 +335,9 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
         chat = msg.replace ? msg.entries : [...chat, ...msg.entries].slice(-60);
         if (!msg.replace && msg.entries.some((c) => c.name !== myself().name)) sound.play('click');
         notify();
+        break;
+      case 'react':
+        reactionListeners.forEach((fn) => fn(msg.seat, msg.emoji));
         break;
       case 'error':
         if (msg.missing && (room || start.resume)) {

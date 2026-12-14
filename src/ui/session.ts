@@ -15,6 +15,9 @@ export interface OnlineHooks {
   /** When the turn timer runs out (Date.now() clock), or null when no timer is running. */
   deadline(): number | null;
   sendChat(text: string): void;
+  sendReaction(emoji: string): void;
+  /** Calls `fn` with each reaction as it comes: the seat (player index) and the emoji. */
+  onReaction(fn: (seat: number, emoji: string) => void): () => void;
   backToLobby(): void;
   leave(): void;
   /** Fires when the room, chat or connection changes. */

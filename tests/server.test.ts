@@ -240,6 +240,16 @@ describe('online rooms', () => {
     await Promise.all([ann.close(), ben.close(), stranger.close()]);
   });
 
+  it('passes reactions to everyone in the room, only from the set list', async () => {
+    const { clients } = await makeRoom(['Ann', 'Ben'], 0);
+    const [ann, ben] = clients;
+    ben.send({ t: 'react', emoji: 'not an emoji' });
+    ben.send({ t: 'react', emoji: '🎉' });
+    for (const c of [ann, ben]) expect(await c.waitFor('react')).toEqual({ t: 'react', seat: 1, emoji: '🎉' });
+    expect(ann.msgs.filter((m) => m.t === 'react')).toHaveLength(1);
+    await Promise.all([ann.close(), ben.close()]);
+  });
+
   it('says on connecting that it answers pings, and answers them, in a room or not', async () => {
     const c = await Client.open();
     await c.waitFor('pong');
