@@ -1061,9 +1061,9 @@ export class Game {
     return this.rules.raiders && level < HALL.max && this.cityCount(pid) > 0 && p.goods[HALL_INFO[hall].good] >= level + 1 - discount;
   }
 
-  /** Hall cards are played on your own turn, after the roll. */
+  /** Hall cards are played on your own turn, after the roll (in Rush mode before it too). */
   mayPlayHallCards(pid: number): boolean {
-    return this.rules.raiders && pid === this.current && this.phase === 'main';
+    return this.rules.raiders && pid === this.current && (this.phase === 'main' || (this.rules.rushMode && this.phase === 'roll'));
   }
 
   /** May this player play this hall card now? After the roll, or before it for a card played then (an Omen). */
@@ -1137,7 +1137,7 @@ export class Game {
     // Everyone sees that a card was taken; only the two players see which.
     this.addLog('card', 'informer', { name: p.name, card: 'informer', victim: o.name, vid: o.id }, p.id, { to: [p.id, o.id], p: { took: card } });
     this.informerFrom = null;
-    this.phase = 'main';
+    this.phase = this.hasRolled ? 'main' : 'roll';
     this.emit();
   }
 
@@ -1751,7 +1751,7 @@ export class Game {
     this.addLog('storm', 'discard', { name: p.name, res: { ...res }, goods: { ...goods }, ...(unrest ? { unrest: 1 } : {}) }, pid);
     this.pendingDiscard[pid] = 0;
     if (this.pendingDiscard.every((x) => x === 0)) {
-      this.phase = unrest ? 'main' : 'storm';
+      this.phase = !unrest ? 'storm' : this.hasRolled ? 'main' : 'roll';
       this.discardFor = 'storm';
     }
     this.emit();
@@ -1897,7 +1897,7 @@ export class Game {
       this.freeRoads--;
       if (this.freeRoads <= 0 || (this.validRoadSpots(p.id).length === 0 && this.validShipSpots(p.id).length === 0)) {
         this.freeRoads = 0;
-        this.phase = 'main';
+        this.phase = this.hasRolled ? 'main' : 'roll';
       }
     }
     this.updateLongestRoad();

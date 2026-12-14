@@ -1353,6 +1353,12 @@ export class GameView {
     return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
   }
 
+  /** When a hall card can be played: on my turn after the roll (an Alchemist before it; in Rush mode either). */
+  private hallWhen(card: HallCard): string {
+    if (HALL_CARD_INFO[card].beforeRoll) return t('(play on your turn, before the roll)');
+    return this.g.rules.rushMode ? t('(play on your turn)') : t('(play on your turn, after the roll)');
+  }
+
   /** Rush mode: a build picked on my own turn before the roll (or while the Robber moves) shows its spots. */
   private get rushPick(): boolean {
     const p = this.g.phase;
@@ -1795,14 +1801,14 @@ export class GameView {
       })
       .join('');
 
-    // Hall cards: played on my own turn after the roll (an Omen before it); the ones played on the board light it up first.
+    // Hall cards: played on my own turn after the roll (an Alchemist before it, and any of them in Rush mode); the ones played on the board light it up first.
     const hallCounts = new Map<HallCard, number>();
     for (const c of me.hallCards) hallCounts.set(c, (hallCounts.get(c) ?? 0) + 1);
     const hallCards = [...hallCounts.entries()]
       .map(([c, n]) => {
         const info = HALL_CARD_INFO[c];
         const mayPlayHall = g.mayPlayHallCard(this.meId, c);
-        const hint = mayPlayHall ? '' : ` ${info.beforeRoll ? t('(play on your turn, before the roll)') : t('(play on your turn, after the roll)')}`;
+        const hint = mayPlayHall ? '' : ` ${this.hallWhen(c)}`;
         return `<button class="dev-card hall-card ${mayPlayHall ? 'ready' : ''} ${this.mode === c ? 'active' : ''}" style="--hc:${HALL_INFO[info.hall].color}" ${mayPlayHall ? '' : 'disabled'} data-action="play-hall" data-arg="${c}" data-tip="hall:${c}" aria-label="${hallCardName(c)} · ${hallName(info.hall)}: ${hallCardText(c)}${hint}">
           <span class="icon">${art(c)}</span><span class="dev-name">${hallCardName(c)}</span>${n > 1 ? `<span class="n">×${n}</span>` : ''}
         </button>`;
@@ -1949,7 +1955,7 @@ export class GameView {
     if (kind === 'hall' && id in HALL_CARD_INFO) {
       const c = id as HallCard;
       const info = HALL_CARD_INFO[c];
-      const when = g.mayPlayHallCard(this.meId, c) ? '' : info.beforeRoll ? t('(play on your turn, before the roll)') : t('(play on your turn, after the roll)');
+      const when = g.mayPlayHallCard(this.meId, c) ? '' : this.hallWhen(c);
       return face(HALL_INFO[info.hall].color, hallName(info.hall), c, hallCardName(c), hallCardText(c), when);
     }
     return null;

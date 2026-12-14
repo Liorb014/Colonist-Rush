@@ -1002,6 +1002,22 @@ describe('a full hand of hall cards', () => {
 });
 
 describe('a card played before the roll, in Rush mode', () => {
+  it('lets any card be played before the roll, then hands the turn back to the roll', () => {
+    const game = raidGame();
+    game.phase = 'roll';
+    game.hasRolled = false;
+    game.players[0].hallCards = ['scholar'];
+    expect(game.mayPlayHallCard(0, 'scholar')).toBe(false);
+    game.rules.rushMode = true;
+    expect(game.mayPlayHallCard(0, 'scholar')).toBe(true);
+    // Surveyors: two free roads, then back to the roll.
+    game.apply(0, { type: 'playHallCard', card: 'scholar' });
+    expect(game.phase).toBe('trailblazer');
+    while ((game.phase as string) === 'trailblazer') game.apply(0, { type: 'buildRoad', edge: game.validRoadSpots(0)[0] });
+    expect(game.phase).toBe('roll');
+    expect(game.hasRolled).toBe(false);
+  });
+
   it('holds back the dice that would roll by themselves, so it can be played first', () => {
     const game = raidGame();
     game.rules.rushMode = true;

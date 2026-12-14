@@ -615,6 +615,7 @@ export const HE: Record<string, string> = {
   "build a free wall": "לבנות חומה בחינם",
   "(from level {n})": "(מרמה {n})",
   "(play on your turn, after the roll)": "(משחקים בתור שלכם, אחרי ההטלה)",
+  "(play on your turn)": "(משחקים בתור שלכם)",
   "A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:": "עיר ליד אחת מהמשבצות האלה מקבלת משאב אחד וסחורה אחת במקום 2 משאבים:",
   "Crown: first to level {n}, +2 VP": "כתר: למי שמגיע ראשון לרמה {n}, +2 נק׳",
   "Crown: {name}": "כתר: {name}",
