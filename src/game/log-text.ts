@@ -133,7 +133,11 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   hallScholar: (p) => `${str(p, 'name')} plays ${hallCard(p)} and draws a development card.`,
   hallPicks: (p) => `${str(p, 'name')} plays ${hallCard(p)}: ${plural(num(p, 'n'), 'resource')} of their choice.`,
   hallWasted: (p) => `${str(p, 'name')} plays ${hallCard(p)}, but it does nothing now.`,
-  eventHall: (p) => `${hall(p)} event: level ${num(p, 'n')} and up draw a hall card (red die ${num(p, 'red')}).`,
+  eventHall: (p) =>
+    p.names
+      ? `${hall(p)} event (red die ${num(p, 'red')}): ${str(p, 'names')} draw a hall card (level ${num(p, 'n')} and up).`
+      : `${hall(p)} event (red die ${num(p, 'red')}): nobody can take a card (hands full or the deck is empty).`,
+  eventHallNone: (p) => `${hall(p)} event (red die ${num(p, 'red')}): nobody has this hall at level ${num(p, 'n')} or higher yet, so nobody draws.`,
   peddler: (p) =>
     `${str(p, 'name')} plays ${hallCard(p)}: the peddler sets up on the ${TERRAIN_INFO[p.terrain as Terrain].label}${p.from ? `, leaving ${str(p, 'from')}` : ''} (+1 VP).`,
   levy: (p) => `${str(p, 'name')} plays ${hallCard(p)} on ${RESOURCE_INFO[p.res as Resource].label} and collects ${num(p, 'n')}.`,
@@ -154,7 +158,8 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
       ? `${str(p, 'name')} plays ${hallCard(p)}: ${str(p, 'names')} must discard half their cards.`
       : `${str(p, 'name')} plays ${hallCard(p)}, but nobody has cards to lose.`,
   // `took` is there only for the two players.
-  informer: (p) => `${str(p, 'name')} plays ${hallCard(p)} and takes ${p.took ? hallCardOf(p.took) : 'a hall card'} from ${str(p, 'victim')}.`,
+  informerLook: (p) => `${str(p, 'name')} plays ${hallCard(p)} and looks through ${str(p, 'victim')}'s hall cards.`,
+  informer: (p) => `${str(p, 'name')} takes ${p.took ? hallCardOf(p.took) : 'a hall card'} from ${str(p, 'victim')} (${hallCard(p)}).`,
   // `res` and `goods` are there only for the two players.
   feast: (p) => `${str(p, 'other')} brings ${str(p, 'name')} ${p.res ? gains(p) : plural(num(p, 'n'), 'card')} for the feast.`,
   tinker: (p) => `${str(p, 'name')} plays ${hallCard(p)} and swaps the ${str(p, 'a')} and the ${str(p, 'b')}.`,

@@ -303,6 +303,25 @@ describe('hall cards', () => {
     expect(game.hallDeckSize('harbor')).toBe(left);
   });
 
+  it('says in the log who draws, or that nobody has the level yet', () => {
+    const game = raidGame();
+    const [a, b, c] = game.players;
+    for (const p of game.players) p.hallCards = [];
+    drawHallCards(game, 'harbor', 1);
+    expect(game.log.at(-1)).toMatchObject({ k: 'eventHallNone', p: { hall: 'harbor', red: 1, n: 1 } });
+    expect(LOG_EN.eventHallNone(game.log.at(-1)!.p!)).toContain('nobody has this hall at level 1 or higher yet');
+    a.halls.harbor = 1;
+    c.halls.harbor = 2;
+    game.hallDecks.harbor = ['peddler', 'bazaar', 'levy'];
+    drawHallCards(game, 'harbor', 2);
+    const line = game.log.find((e) => e.k === 'eventHall')!;
+    expect(line.p).toMatchObject({ hall: 'harbor', red: 2, n: 1, names: `${a.name}, ${c.name}` });
+    expect(LOG_EN.eventHall(line.p!)).toContain(`${a.name}, ${c.name} draw a hall card`);
+    expect(a.hallCards).toHaveLength(1);
+    expect(b.hallCards).toEqual([]);
+    expect(c.hallCards).toHaveLength(1);
+  });
+
   it('reads the red die, not the lower one', () => {
     const game = raidGame();
     const me = game.players[0];
@@ -610,11 +629,39 @@ describe('the rest of the hall cards', () => {
     expect(resCount(me.hand) + goodsCount(me.goods)).toBe(2);
     expect(resCount(a.hand) + goodsCount(a.goods)).toBe(1);
 
-    a.hallCards = ['levy'];
+    // Informer: the player looks through the cards (only they see them), then takes the one they want.
+    a.hallCards = ['levy', 'rally'];
     play(game, 'informer', undefined, { player: 1 });
-    expect(me.hallCards).toEqual(['levy']);
-    expect(a.hallCards).toEqual([]);
-    expect(game.log.at(-1)!.secret).toEqual({ to: [0, 1], p: { took: 'levy' } });
+    expect(game.phase).toBe('informer');
+    expect(game.snapshot(0).players[1].hallCards).toEqual(['levy', 'rally']);
+    expect(game.snapshot(2).players[1].hallCards).toEqual([]);
+    expect(() => game.apply(0, { type: 'endTurn' })).toThrow();
+    expect(() => game.apply(0, { type: 'takeInformerCard', card: 'feast' })).toThrow('They do not have that card');
+    game.apply(0, { type: 'takeInformerCard', card: 'rally' });
+    expect(game.phase).toBe('main');
+    expect(me.hallCards).toEqual(['rally']);
+    expect(a.hallCards).toEqual(['levy']);
+    expect(game.snapshot(0).players[1].hallCards).toEqual([]);
+    expect(game.log.at(-1)!.secret).toEqual({ to: [0, 1], p: { took: 'rally' } });
+  });
+
+  it('Informer: the clock or a bot takes a card for the player looking', () => {
+    const game = raidGame();
+    const [me, a] = game.players;
+    a.hallCards = ['levy', 'rally'];
+    play(game, 'informer', undefined, { player: 1 });
+    forceMove(game, 0);
+    expect(game.current).not.toBe(0);
+    expect(me.hallCards).toHaveLength(1);
+    expect(a.hallCards).toHaveLength(1);
+
+    const g2 = raidGame();
+    g2.players[1].hallCards = ['levy'];
+    play(g2, 'informer', undefined, { player: 1 });
+    g2.players[0].isBot = true;
+    expect(botStep(g2)).toBe(true);
+    expect(g2.phase).toBe('main');
+    expect(g2.players[0].hallCards).toEqual(['levy']);
   });
 
   it('Convoy makes one card 2:1 until the turn ends', () => {
@@ -679,6 +726,21 @@ describe('the rest of the hall cards', () => {
     expect(game.phase).toBe('trailblazer');
     expect(game.freeRoads).toBe(1);
     expect(game.freeRoadsBy).toBe('envoy');
+  });
+
+  it('Envoy leaves a road whose open end has a guard of its owner', () => {
+    const game = raidGame();
+    const { edges, vertices } = game.board;
+    const e = game.openRoads().find((x) => game.roads[x] === 1)!;
+    const end = [edges[e].a, edges[e].b].find(
+      (v) => game.buildings[v]?.owner !== 1 && !vertices[v].edges.some((x) => x !== e && (game.roads[x] === 1 || game.ships[x] === 1)),
+    )!;
+    game.guards[end] = { owner: 1, rank: 1, active: false };
+    expect(game.openRoads()).not.toContain(e);
+    expect(() => play(game, 'envoy', undefined, { edge: e })).toThrow();
+    // Someone else's guard there does not close it.
+    game.guards[end] = { owner: 2, rank: 1, active: false };
+    expect(game.openRoads()).toContain(e);
   });
 
   it('Unrest makes players level or ahead discard half their cards, goods too, then the turn goes on', () => {

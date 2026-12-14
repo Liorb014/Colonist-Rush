@@ -71,9 +71,9 @@ function faceTexture(n: number, red: boolean): CanvasTexture {
   return tex;
 }
 
-/** Glossy dice, with a golden glow for the moment they show the roll. */
+/** Dice with a soft sheen: no glare or glow, so the number on top is easy to read. */
 const dieMaterials = (red: boolean) =>
-  FACE_ORDER.map((n) => new MeshPhysicalMaterial({ map: faceTexture(n, red), roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.15, emissive: 0xffd36b, emissiveIntensity: 0 }));
+  FACE_ORDER.map((n) => new MeshPhysicalMaterial({ map: faceTexture(n, red), roughness: 0.45, clearcoat: 0.3, clearcoatRoughness: 0.35 }));
 
 /** Guards & Raiders' event die: the raider ship on black on faces 1 to 3, and each hall's good on its colour on the others. */
 function eventTexture(face: number): CanvasTexture {
@@ -103,7 +103,7 @@ function eventTexture(face: number): CanvasTexture {
 }
 
 const eventMaterials = () =>
-  FACE_ORDER.map((n) => new MeshPhysicalMaterial({ map: eventTexture(n), roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.15, emissive: 0xffd36b, emissiveIntensity: 0 }));
+  FACE_ORDER.map((n) => new MeshPhysicalMaterial({ map: eventTexture(n), roughness: 0.45, clearcoat: 0.3, clearcoatRoughness: 0.35 }));
 
 const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
 const ease = (k: number) => 1 - (1 - k) * (1 - k);
@@ -496,7 +496,6 @@ export class DiceStage {
     this.raiders = opts.raiders;
     this.count = th.n ?? 2;
     this.dressDice();
-    this.glow(0);
     this.badge.className = 'dice-result';
     this.appear = !this.dice[0].visible;
     if (this.appear) this.placeAtRest();
@@ -655,8 +654,7 @@ export class DiceStage {
         break;
       }
       case 'rest': {
-        // A golden flash as the roll shows, then the dice wait a moment and fade away.
-        this.glow(t < 120 ? (t / 120) * 0.55 : Math.max(0, 0.55 * (1 - (t - 120) / 700)));
+        // The dice show the roll a moment, then fade away.
         if (t > REST_MS + FADE_MS) {
           this.finish();
           return;
@@ -704,7 +702,6 @@ export class DiceStage {
     this.placeAtRest();
     this.dressDice();
     this.diceOpacity(1);
-    this.glow(0);
     this.dice.forEach((d, i) => (d.visible = i < this.count));
     this.setState('waiting');
   }
@@ -725,7 +722,6 @@ export class DiceStage {
     this.sim = null;
     for (const d of this.dice) d.visible = false;
     this.diceOpacity(1);
-    this.glow(0);
     this.host.style.cursor = '';
     this.setState('idle');
   }
@@ -753,10 +749,6 @@ export class DiceStage {
 
   private keepFrom(): void {
     this.from = this.dice.map((d) => ({ p: d.position.clone(), q: d.quaternion.clone() }));
-  }
-
-  private glow(g: number): void {
-    for (const m of [...this.white, ...this.red, ...this.event]) m.emissiveIntensity = g;
   }
 
   private diceOpacity(o: number): void {

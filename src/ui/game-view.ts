@@ -1120,6 +1120,9 @@ export class GameView {
       case 'steal':
         this.act({ type: 'steal', target: +arg });
         break;
+      case 'informer-take':
+        this.act({ type: 'takeInformerCard', card: arg as HallCard });
+        break;
       case 'trade-open':
         d.bankGive = null;
         d.bankGet = null;
@@ -1312,6 +1315,7 @@ export class GameView {
         roll: '{name} is about to roll…',
         storm: g.board.seafaring ? '{name} is moving the Robber or the Sea Robber…' : '{name} is moving the Robber…',
         steal: '{name} is picking a victim…',
+        informer: '{name} is choosing which hall card to take…',
         main: '{name} is taking their turn…',
         trailblazer: '{name} is placing free roads…',
       };
@@ -1343,6 +1347,8 @@ export class GameView {
       }
       case 'steal':
         return t('Choose who to rob.');
+      case 'informer':
+        return t('Informer: take one of their hall cards.');
       case 'trailblazer': {
         const n = g.freeRoads;
         // In Guards & Raiders the free roads come from a hall card: Surveyors, or an Envoy that took back one of my roads.
@@ -1736,7 +1742,7 @@ export class GameView {
       ship: me.shipsLeft,
       outpost: me.outpostsLeft,
       stronghold: me.strongholdsLeft,
-      ...(g.rules.raiders ? { guard: Math.max(0, Math.min(me.guardsLeft, g.guardRoom(this.meId, 1))) } : {}),
+      ...(g.rules.raiders ? { guard: Math.max(0, Math.min(me.guardsLeft, g.guardRoom(this.meId, 1))), palisade: me.palisadesLeft } : {}),
     };
     const btn = (kind: BuildMode, label: string) => {
       const spots = main ? this.modeSpots(kind).length : 0;
@@ -1934,6 +1940,7 @@ export class GameView {
     if (g.phase === 'discard' && g.pendingDiscard[this.meId] > 0) return this.modalDiscard();
     if (this.me.goldOwed > 0) return this.modalGold();
     if (g.phase === 'steal' && this.myTurn) return this.modalSteal();
+    if (g.phase === 'informer' && this.myTurn) return this.modalInformer();
     switch (this.modal) {
       case 'trade':
         return this.modalTrade();
@@ -2217,6 +2224,24 @@ export class GameView {
     const sea = g.raider === 'maelstrom';
     return this.wrapModal('steal', 
       `<h2>${sea ? `${art('maelstrom')} ${t('Raid a ship')}` : `${art('storm')} ${t('Rob a neighbor')}`}</h2><p>${sea ? t('Take 1 random card from a player sailing beside the Sea Robber:') : t('Take 1 random card from:')}</p><div class="choices">${buttons}</div>`,
+    );
+  }
+
+  /** Informer: the other player's hall cards, face up for me alone, to take the one I want. */
+  private modalInformer(): string {
+    const g = this.g;
+    const o = g.informerFrom === null ? null : g.players[g.informerFrom];
+    if (!o) return '';
+    const cards = [...new Set(o.hallCards)]
+      .map((c) => {
+        const n = o.hallCards.filter((x) => x === c).length;
+        return `<button class="choice-card" data-action="informer-take" data-arg="${c}" style="border-color:${HALL_INFO[HALL_CARD_INFO[c].hall].color}">
+          <span class="choice-icon">${art(c)}</span><b>${hallCardName(c)}${n > 1 ? ` ×${n}` : ''}</b><small>${hallCardText(c)}</small></button>`;
+      })
+      .join('');
+    return this.wrapModal(
+      'informer',
+      `<h2>${art('informer')} ${hallCardName('informer')}</h2><p>${tHtml('{name}’s hall cards: take the one you want.', { name: `<b>${esc(o.name)}</b>` })}</p><div class="choice-cards informer-cards">${cards}</div>`,
     );
   }
 

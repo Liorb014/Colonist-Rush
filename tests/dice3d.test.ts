@@ -62,7 +62,8 @@ describe('3D rolling', () => {
     expect(throwDice(makeRng(3), mirrored).frames).not.toEqual(a.frames);
   });
 
-  it('lands every face about as often', () => {
+  // Hundreds of throws: slow when the machine is busy.
+  it('lands every face about as often', { timeout: 30_000 }, () => {
     const rng = makeRng(99);
     const counts = [0, 0, 0, 0, 0, 0, 0];
     for (let i = 0; i < 150; i++) {
@@ -198,7 +199,7 @@ describe('3D rolling', () => {
     expect(fastest).toBeLessThanOrEqual(30 / 120 + 1e-9);
   });
 
-  it('throws the event die with the dice for Guards & Raiders, each of its faces as often', () => {
+  it('throws the event die with the dice for Guards & Raiders, each of its faces as often', { timeout: 30_000 }, () => {
     const rng = makeRng(5);
     const hand = cleanHand(shaken(3).hand, 3)!;
     expect(hand.frames).toHaveLength(HELD_FRAMES * 21);

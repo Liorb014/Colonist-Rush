@@ -817,6 +817,9 @@ export function botStep(game: Game): boolean {
     case 'steal':
       game.steal(chooseVictim(game));
       return true;
+    case 'informer':
+      game.takeInformerCard(chooseInformerCard(game, pid));
+      return true;
     case 'trailblazer': {
       const next = bestExpansion(game, pid);
       if (!next || spent.count > MAX_ACTIONS_PER_TURN) game.endTurn();
@@ -837,6 +840,12 @@ export function botStep(game: Game): boolean {
  * legal ones (roll, place, discard, move the Storm), never building or trading
  * with their cards, then ends the turn.
  */
+/** Informer: the hall card to take from the player looked through, one this player could play now if there is one. */
+export function chooseInformerCard(game: Game, pid: number): HallCard {
+  const cards = game.players[game.informerFrom!].hallCards;
+  return cards.find((c) => game.hallCardUseful(pid, c)) ?? cards[0];
+}
+
 export function forceMove(game: Game, pid: number): void {
   // In setup one placement (outpost and road) is all that is owed, even when the snake order gives this player the next one too.
   const setupAt = game.phase === 'setup' ? game.setupIndex : null;
@@ -859,6 +868,9 @@ export function forceMove(game: Game, pid: number): void {
         break;
       case 'steal':
         game.steal(chooseVictim(game));
+        break;
+      case 'informer':
+        game.takeInformerCard(chooseInformerCard(game, pid));
         break;
       default:
         if (game.tradeOffer?.from === pid) game.cancelTrade(pid);

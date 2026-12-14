@@ -315,6 +315,8 @@ export class Game {
   numbers: Array<[number, NumberToken]> = [];
   /** The card the free roads being placed come from. */
   freeRoadsBy: string | null = null;
+  /** Informer: the player whose hall cards the current player is looking through, to take one. */
+  informerFrom: number | null = null;
   revealed: FogReveal[] = [];
   storm: number;
   /** The sea robber: blocks new ships on its tile's edges. Null until first summoned. */
@@ -510,7 +512,8 @@ export class Game {
               goods: emptyGoods(),
               cards: [],
               freshCards: [],
-              hallCards: [],
+              // An Informer card shows the player looked at's hall cards to the current player alone.
+              hallCards: this.phase === 'informer' && p.id === this.informerFrom && viewer === this.current ? p.hallCards : [],
               handCount: resCount(p.hand) + goodsCount(p.goods),
               cardCount: p.cards.length + p.freshCards.length,
               hallCardCount: p.hallCards.length,
@@ -532,6 +535,7 @@ export class Game {
       discardFor: this.discardFor,
       numbers: this.numbers,
       freeRoadsBy: this.freeRoadsBy,
+      informerFrom: this.informerFrom,
       revealed: this.revealed,
       storm: this.storm,
       maelstrom: this.maelstrom,
@@ -589,6 +593,7 @@ export class Game {
     this.sweep = s.sweep ?? false;
     this.discardFor = s.discardFor ?? 'storm';
     this.freeRoadsBy = s.freeRoadsBy ?? null;
+    this.informerFrom = s.informerFrom ?? null;
     this.numbers = s.numbers ?? [];
     for (const [h, n] of this.numbers) this.board.hexes[h].number = n;
     for (const r of s.revealed) revealOnBoard(this.board, r);
@@ -728,6 +733,8 @@ export class Game {
           a.vertex === undefined ? undefined : corner(a.vertex),
           hallParamsArg(a.params, { vertices: vertices.length, edges: edges.length, hexes: hexes.length, players: n }),
         );
+      case 'takeInformerCard':
+        return this.takeInformerCard(hallCardArg(a.card));
       case 'endTurn':
         return this.endTurn();
       default:
@@ -1049,11 +1056,13 @@ export class Game {
     return resCount(p.hand) + goodsCount(p.goods);
   }
 
-  /** Roads with an open end: no building, road or ship of their owner at one of their corners. */
+  /** Roads with an open end: no building, guard, road or ship of their owner at one of their corners. */
   openRoads(): number[] {
     const { edges, vertices } = this.board;
     const open = (e: number, v: number, owner: number) =>
-      this.buildings[v]?.owner !== owner && !vertices[v].edges.some((x) => x !== e && (this.roads[x] === owner || this.ships[x] === owner));
+      this.buildings[v]?.owner !== owner &&
+      this.guards[v]?.owner !== owner &&
+      !vertices[v].edges.some((x) => x !== e && (this.roads[x] === owner || this.ships[x] === owner));
     return this.roads.flatMap((owner, e) => (owner !== null && (open(e, edges[e].a, owner) || open(e, edges[e].b, owner)) ? [e] : []));
   }
 
@@ -1092,6 +1101,21 @@ export class Game {
     return this.players
       .filter((o) => o.id !== pid && (card === 'informer' ? hallCardTotal(o) > 0 : this.publicVp(o.id) > mine && handSize(o) > 0))
       .map((o) => o.id);
+  }
+
+  /** Informer: the current player takes the hall card they chose from the player they looked through. */
+  takeInformerCard(card: HallCard): void {
+    check(this.phase === 'informer' && this.informerFrom !== null, 'There is no Informer card in play');
+    const p = this.currentPlayer;
+    const o = this.players[this.informerFrom!];
+    check(o.hallCards.includes(card), 'They do not have that card');
+    o.hallCards.splice(o.hallCards.indexOf(card), 1);
+    p.hallCards.push(card);
+    // Everyone sees that a card was taken; only the two players see which.
+    this.addLog('card', 'informer', { name: p.name, card: 'informer', victim: o.name, vid: o.id }, p.id, { to: [p.id, o.id], p: { took: card } });
+    this.informerFrom = null;
+    this.phase = 'main';
+    this.emit();
   }
 
   /** Can this player pay a Blueprints card's price? */
@@ -1468,7 +1492,6 @@ export class Game {
     this.eventHall = ship ? null : HALLS[(face - RAID.shipFaces) % HALLS.length];
     if (!ship) {
       const red = d[1];
-      this.addLog('card', 'eventHall', { hall: this.eventHall!, red, n: Math.max(1, red - 1) });
       this.drawHallCards(this.eventHall!, red);
       return;
     }
@@ -1513,13 +1536,23 @@ export class Game {
     for (const g of this.guards) if (g) g.active = false;
   }
 
-  /** Hands out cards from a hall's deck to everyone whose level reaches the red die, starting with the player whose turn it is. */
+  /**
+   * Hands out cards from a hall's deck to everyone whose level reaches the red die, starting with the player whose turn it is.
+   * The log names who draws, or says that nobody has the level yet.
+   */
   private drawHallCards(hall: Hall, red: number): void {
     const n = this.players.length;
-    for (let i = 0; i < n; i++) {
-      const p = this.players[(this.current + i) % n];
-      if (red > hallDrawTop(p.halls[hall]) || p.hallCards.length >= HALL.hand) continue;
-      if (!this.giveHallCard(p, hall)) return;
+    const level = Math.max(1, red - 1);
+    const reach = Array.from({ length: n }, (_, i) => this.players[(this.current + i) % n]).filter((p) => red <= hallDrawTop(p.halls[hall]));
+    if (!reach.length) {
+      this.addLog('card', 'eventHallNone', { hall, red, n: level });
+      return;
+    }
+    // A full hand takes no card, and the deck may run out.
+    const drawers = reach.filter((p) => p.hallCards.length < HALL.hand).slice(0, this.hallDecks[hall].length);
+    this.addLog('card', 'eventHall', { hall, red, n: level, names: drawers.map((p) => p.name).join(', ') });
+    for (const p of drawers) {
+      this.giveHallCard(p, hall);
       if ((this.phase as Phase) === 'over') return;
     }
   }
@@ -2157,10 +2190,11 @@ export class Game {
         break;
       }
       case 'informer': {
+        // The player looks through the other's hall cards, then takes the one they choose.
         const o = this.players[params.player!];
-        const took = o.hallCards.splice(randInt(this.rng, o.hallCards.length), 1)[0];
-        p.hallCards.push(took);
-        this.addLog('card', 'informer', { name: p.name, card, victim: o.name, vid: o.id }, pid, { to: [pid, o.id], p: { took } });
+        this.addLog('card', 'informerLook', { name: p.name, card, victim: o.name, vid: o.id }, pid);
+        this.informerFrom = o.id;
+        this.phase = 'informer';
         break;
       }
       case 'rally': {

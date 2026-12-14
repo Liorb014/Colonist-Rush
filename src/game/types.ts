@@ -643,7 +643,7 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
     hall: 'watch',
     label: 'Envoy',
     icon: '🕊️',
-    text: 'Remove a road with an open end (nothing of its owner’s at one end). If it is yours, build it again for free.',
+    text: 'Remove a road with an open end (no building, guard, road or ship of its owner’s at one end). If it is yours, build it again for free.',
     count: 2,
     target: 'openRoad',
   },
@@ -656,7 +656,7 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
     target: 'foeGuardNear',
   },
   unrest: { hall: 'watch', label: 'Unrest', icon: '🔥', text: 'Every opponent with at least as many points as you discards half of their cards.', count: 2 },
-  informer: { hall: 'watch', label: 'Informer', icon: '🕵️', text: 'Pick an opponent: take one of their hall cards at random.', count: 3, pick: 'player' },
+  informer: { hall: 'watch', label: 'Informer', icon: '🕵️', text: 'Pick an opponent and look through their hall cards: take the one you want.', count: 3, pick: 'player' },
   rally: { hall: 'watch', label: 'Rally', icon: '📯', text: 'Ready all your guards for free.', count: 2 },
   feast: { hall: 'watch', label: 'Feast', icon: '🍷', text: 'Every opponent with more points than you gives you 2 cards (the ones they hold most of).', count: 2 },
   muster: { hall: 'watch', label: 'Muster', icon: '🪖', text: 'Recruit a guard for free.', count: 1, target: 'guardSpot' },
@@ -778,6 +778,8 @@ export type Phase =
   | 'discard'
   | 'storm'
   | 'steal'
+  /** Informer: the current player looks through another player's hall cards and takes one. */
+  | 'informer'
   | 'main'
   | 'trailblazer'
   | 'over';
@@ -827,6 +829,7 @@ export type Action =
   | { type: 'discard'; resources: Partial<ResourceMap>; goods?: Partial<GoodsMap> }
   | { type: 'moveStorm'; hex: number }
   | { type: 'steal'; target: number }
+  | { type: 'takeInformerCard'; card: HallCard }
   | { type: 'buildRoad'; edge: number }
   | { type: 'buildShip'; edge: number }
   | { type: 'buildOutpost'; vertex: number }
@@ -891,6 +894,8 @@ export interface Snapshot {
   numbers?: Array<[number, NumberToken]>;
   /** The card the free roads being placed come from. */
   freeRoadsBy?: string | null;
+  /** Informer: the player whose hall cards the current player is looking through. */
+  informerFrom?: number | null;
   /** Fog tiles explored so far, in order. */
   revealed: FogReveal[];
   storm: number;

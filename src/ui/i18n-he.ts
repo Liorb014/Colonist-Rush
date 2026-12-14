@@ -571,13 +571,16 @@ export const HE: Record<string, string> = {
   "Turncoat": "עריק",
   "Pick an opponent’s guard: it leaves them, and a guard of yours of the same rank joins you for free on a corner your roads reach.": "בחרו שומר של יריב: הוא עוזב אותו, ושומר שלכם באותה דרגה מצטרף אליכם בחינם בפינה שהדרכים שלכם מגיעות אליה.",
   "Envoy": "שליח",
-  "Remove a road with an open end (nothing of its owner’s at one end). If it is yours, build it again for free.": "הסירו דרך עם קצה פתוח (אין בקצה שלה שום דבר של הבעלים שלה). אם היא שלכם, בנו אותה מחדש בחינם.",
+  "Remove a road with an open end (no building, guard, road or ship of its owner’s at one end). If it is yours, build it again for free.": "הסירו דרך עם קצה פתוח (אין בקצה שלה מבנה, שומר, דרך או ספינה של הבעלים שלה). אם היא שלכם, בנו אותה מחדש בחינם.",
   "Ambush": "מארב",
   "Drive off an opponent’s guard standing on a corner your roads or ships touch: it flees down its owner’s roads, or goes home.": "גרשו שומר של יריב שעומד בפינה שהדרכים או הספינות שלכם נוגעות בה: הוא בורח לאורך הדרכים של בעליו, או חוזר הביתה.",
   "Unrest": "מהומות",
   "Every opponent with at least as many points as you discards half of their cards.": "כל יריב עם לפחות אותו מספר נקודות כמוכם זורק חצי מהקלפים שלו.",
   "Informer": "מודיע",
-  "Pick an opponent: take one of their hall cards at random.": "בחרו יריב: קחו ממנו קלף היכל אחד באקראי.",
+  "Pick an opponent and look through their hall cards: take the one you want.": "בחרו יריב ועיינו בקלפי ההיכל שלו: קחו את הקלף שתרצו.",
+  "{name} is choosing which hall card to take…": "{name} בוחר איזה קלף היכל לקחת…",
+  "Informer: take one of their hall cards.": "מודיע: קחו אחד מקלפי ההיכל שלו.",
+  "{name}’s hall cards: take the one you want.": "קלפי ההיכל של {name}: קחו את הקלף שתרצו.",
   "Feast": "משתה",
   "Every opponent with more points than you gives you 2 cards (the ones they hold most of).": "כל יריב עם יותר נקודות מכם נותן לכם 2 קלפים (אלה שיש לו הכי הרבה מהם).",
   "Omen": "אות מבשר",
@@ -798,7 +801,11 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
   hallScholar: (p) => `${name(p)}: ${hallCard(p)} — קלף פיתוח בחינם.`,
   hallPicks: (p) => `${name(p)}: ${hallCard(p)} — ${many(num(p, 'n'), 'משאב אחד', 'משאבים')} לבחירה.`,
   hallWasted: (p) => `${name(p)}: ${hallCard(p)}, אבל הוא לא עושה כלום עכשיו.`,
-  eventHall: (p) => `אירוע ${hallIcon(p)} ${heHall(p)}: רמה ${num(p, 'n')} ומעלה מקבלת קלף היכל (קובייה אדומה ${num(p, 'red')}).`,
+  eventHall: (p) =>
+    p.names
+      ? `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): קלף היכל ל־${esc(String(p.names))} (רמה ${num(p, 'n')} ומעלה).`
+      : `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): אף אחד לא יכול לקבל קלף (היד מלאה או שהחפיסה נגמרה).`,
+  eventHallNone: (p) => `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): לאף אחד עוד אין רמה ${num(p, 'n')} ומעלה בהיכל הזה, אז אף אחד לא מקבל קלף.`,
   peddler: (p) =>
     `${name(p)}: ${hallCard(p)} — הרוכל פותח דוכן ב${heTerrain(p.terrain as Terrain)}${p.from ? ` ועוזב את ${name(p, 'from')}` : ''} (+1 נק׳).`,
   levy: (p) => `${name(p)}: ${hallCard(p)} על ${heRes(p.res as Resource)} — נאספו ${num(p, 'n')}.`,
@@ -815,6 +822,7 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
     p.names
       ? `${name(p)}: ${hallCard(p)} — ${esc(String(p.names))} זורקים חצי מהקלפים.`
       : `${name(p)}: ${hallCard(p)} — לאף אחד אין קלפים להפסיד.`,
+  informerLook: (p) => `${name(p)}: ${hallCard(p)} — עיון בקלפי ההיכל של ${name(p, 'victim')}.`,
   informer: (p) => `${name(p)}: ${hallCard(p)} — ${p.took ? heHallCard(p.took as HallCard) : 'קלף היכל'} מ־${name(p, 'victim')}.`,
   feast: (p) => `${name(p, 'other')} מביא ל־${name(p)} ${p.res ? gains(p) : many(num(p, 'n'), 'קלף אחד', 'קלפים')} למשתה.`,
   tinker: (p) => `${name(p)}: ${hallCard(p)} — ה־${esc(String(p.a))} וה־${esc(String(p.b))} מתחלפים.`,
@@ -873,6 +881,8 @@ export const ERR_HE: Record<string, string> = {
   'Not time to place a road': 'זה לא הזמן להניח דרך',
   'Not time to place a settlement': 'זה לא הזמן להניח יישוב',
   'Nothing to steal now': 'אין מה לגנוב עכשיו',
+  'There is no Informer card in play': 'אין עכשיו קלף מודיע במשחק',
+  'They do not have that card': 'הקלף הזה לא נמצא אצלו',
   'Only bots can be removed': 'אפשר להסיר רק בוטים',
   'Only the host can do that': 'רק המארח יכול לעשות את זה',
   'Settlements need a free corner your road or ship reaches, two steps from any building': 'יישובים צריכים פינה פנויה שהדרך או הספינה שלכם מגיעה אליה, שני צעדים מכל מבנה',
