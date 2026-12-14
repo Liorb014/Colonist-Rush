@@ -2640,7 +2640,7 @@ export class GameView {
       <div class="tabs">${tabs}</div>
       <div class="over-body">${body}</div>
       <div class="modal-actions">${buttons}</div>`,
-      'wide over-modal',
+      `wide over-modal seats-${g.players.length}`,
     );
   }
 

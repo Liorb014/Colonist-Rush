@@ -3494,6 +3494,19 @@ svg.board {
   height: min(52vh, 460px);
   overflow-y: auto;
 }
+/* The results have a column per player: the window widens with the seats (and scrolls sideways only on a narrow screen;
+   small screens keep their full-width windows). */
+@media (min-width: 901px) and (min-height: 521px) {
+  .modal.over-modal.seats-4 {
+    width: min(880px, 96vw);
+  }
+  .modal.over-modal.seats-5 {
+    width: min(1040px, 96vw);
+  }
+  .modal.over-modal.seats-6 {
+    width: min(1200px, 96vw);
+  }
+}
 .table-scroll {
   overflow-x: auto;
 }
