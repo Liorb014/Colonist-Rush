@@ -2169,7 +2169,6 @@ export class GameView {
     let why = '';
     if (level < HALL.max && !canRaise) {
       if (!this.canBuild) why = t('You can raise halls on your turn after the roll (any time in Rush mode).');
-      else if (g.cityCount(this.meId) === 0) why = t('Raising a hall needs a city.');
       else if (me.goods[good] < level + 1) why = t('You need {n} {good}.', { n: level + 1, good: goodName(good) });
     }
     const boxes = C_SPOTS.map((spot, i) => {
@@ -2595,7 +2594,7 @@ export class GameView {
           </ul>
           <h3>${art('crown')} ${t('Goods & Halls')}</h3><ul class="rules-list">
           ${li(t('Goods:'), `${t('A city on one of these tiles makes 1 resource and 1 good instead of 2 resources:')} ${goodsSources()}.`)}
-          ${li(t('Halls:'), t('each player has three, each with {top} levels. Raising one to level n costs n of its good and needs a city. Level {a} unlocks its ability; the first player to reach level {c} takes its crown (+{vp} VP), and the first to reach level {top} takes the crown from a holder still below it.', { a: HALL.ability, c: HALL.crownAt, top: HALL.max, vp: HALL.crownVp }))}
+          ${li(t('Halls:'), t('each player has three, each with {top} levels. Raising one to level n costs n of its good. Level {a} unlocks its ability; the first player to reach level {c} takes its crown (+{vp} VP), and the first to reach level {top} takes the crown from a holder still below it.', { a: HALL.ability, c: HALL.crownAt, top: HALL.max, vp: HALL.crownVp }))}
           ${HALLS.map((h) => li(`${art(h)} ${hallName(h)}:`, `${art(HALL_INFO[h].good)} ${goodName(HALL_INFO[h].good)} · ${hallAbility(h)}`)).join('')}
           ${li(t('Hall cards:'), t('when the event die shows a hall, everyone whose level in it reaches the red die draws one of its cards: level n draws on a red 1 to n + 1 (at most {n} in hand). Victory point cards are shown at once. Play the others on your turn after the roll, as many as you like.', { n: HALL.hand }))}
           </ul>

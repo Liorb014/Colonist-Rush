@@ -208,13 +208,15 @@ describe('halls', () => {
     expect(line.text).toContain('from P1');
   });
 
-  it('needs a city', () => {
+  it('needs no city, only the goods', () => {
     const game = raidGame();
     const v = cityOf(game, 0);
     game.buildings[v] = { owner: 0, type: 'outpost' };
+    expect(game.cityCount(0)).toBe(0);
     game.players[0].goods.steel = 5;
-    expect(() => game.apply(0, { type: 'raiseHall', hall: 'watch' })).toThrow('Raising a hall needs a city');
-    expect(game.canRaiseHall(0, 'watch')).toBe(false);
+    expect(game.canRaiseHall(0, 'watch')).toBe(true);
+    game.apply(0, { type: 'raiseHall', hall: 'watch' });
+    expect(game.players[0].halls.watch).toBe(1);
   });
 
   it('is not in games without the mode', () => {

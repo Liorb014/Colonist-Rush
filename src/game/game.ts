@@ -1076,7 +1076,7 @@ export class Game {
   canRaiseHall(pid: number, hall: Hall, discount = 0): boolean {
     const p = this.players[pid];
     const level = p.halls[hall];
-    return this.rules.raiders && level < HALL.max && this.cityCount(pid) > 0 && p.goods[HALL_INFO[hall].good] >= level + 1 - discount;
+    return this.rules.raiders && level < HALL.max && p.goods[HALL_INFO[hall].good] >= level + 1 - discount;
   }
 
   /** May this player play hall cards now? On their own turn after the roll; in Rush mode at any moment (some cards only on their turn). */
@@ -2071,14 +2071,13 @@ export class Game {
 
   // ----------------------------------------------------------------- halls
 
-  /** Raises one of this player's halls a level: level n costs n goods of the hall's kind, and needs a city. */
+  /** Raises one of this player's halls a level: level n costs n goods of the hall's kind (no city needed: goods can be traded for). */
   raiseHall(hall: Hall, pid = this.current): void {
     check(this.rules.raiders, 'Halls are not in this game');
     check(this.mayBuild(pid), 'You cannot build now');
     const p = this.players[pid];
     const level = p.halls[hall];
     check(level < HALL.max, 'That hall is at the top level');
-    check(this.cityCount(pid) > 0, 'Raising a hall needs a city');
     const good = HALL_INFO[hall].good;
     check(p.goods[good] >= level + 1, `You need ${level + 1} ${GOOD_INFO[good].label}`);
     this.raise(pid, hall, level + 1);
