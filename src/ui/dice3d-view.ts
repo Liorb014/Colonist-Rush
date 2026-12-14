@@ -17,7 +17,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CUP_IN, CUP_RANGE_X, CUP_RANGE_Z, CUP_Y, DiceWorld, cleanHand, diceThrown, FACE_ORDER, HELD_FRAMES, PICKUP_MS, STEP, STEPS_PER_FRAME, THROW_FPS, TRAY_D, TRAY_W } from '../game/dice3d';
+import { BLEND_MS, CUP_IN, CUP_RANGE_X, CUP_RANGE_Z, CUP_Y, DiceWorld, cleanHand, diceThrown, FACE_ORDER, FADE_MS, HELD_FRAMES, PICKUP_MS, REST_MS, STEP, STEPS_PER_FRAME, THROW_FPS, TRAY_D, TRAY_W } from '../game/dice3d';
 import { HALL_INFO, HALLS, RAID, type DiceThrow, type HandThrow } from '../game/types';
 import { artSvg } from './art';
 import { sound } from './audio';
@@ -112,16 +112,11 @@ const ease = (k: number) => 1 - (1 - k) * (1 - k);
 const TILT = 0.3;
 /** The dice drop onto the board this long when a turn starts. */
 const DROP_MS = 380;
-/** The dice blend this long from where they are into the recorded throw. */
-const BLEND_MS = 200;
 /** The dice are lifted into the hand this long. */
 const LIFT_MS = 140;
 /** For the player whose throw it is, the waiting dice hop now and then, this long. */
 const HOP_MS = 320;
 const HOP_EVERY = 4000;
-/** Once they rest the dice show the roll this long, then fade out this long. */
-const REST_MS = 1200;
-const FADE_MS = 400;
 /** Dice let go with no throw coming back go back to the board after this. */
 const THROWN_MS = 5000;
 /** The longest a throw may take to show, start to finish: past that the board clears it, whatever happened. */
@@ -504,7 +499,9 @@ export class DiceStage {
     this.count = th.n ?? 2;
     this.dressDice();
     this.badge.className = 'dice-result';
-    this.appear = !this.dice[0].visible;
+    this.badge.style.opacity = '';
+    // A throw that comes while the last one still shows its roll starts afresh, so the two never run together.
+    this.appear = !this.dice[0].visible || this.state === 'rest';
     if (this.appear) this.placeAtRest();
     this.diceOpacity(this.appear ? 0 : 1);
     this.dice.forEach((d, i) => (d.visible = i < this.count));

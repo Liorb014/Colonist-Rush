@@ -507,7 +507,17 @@ export function throwDice(rng: Rng, shake: number[] | null, hand: HandThrow | nu
 /** How long the board takes to pick the dice up for a throw it plays back. */
 export const PICKUP_MS = 250;
 
-/** How long a board takes to show a throw: the dice picked up, shaken in the hand, tumbling, and a moment to see them. Bots wait this long before they go on. */
+/** The dice blend this long from where they are into a recorded throw. */
+export const BLEND_MS = 200;
+/** Once they rest the dice show the roll this long, then fade out this long. */
+export const REST_MS = 1200;
+export const FADE_MS = 400;
+
+/**
+ * How long a board takes to show a throw: the dice picked up, shaken in the hand, tumbling, a moment
+ * to see the roll, and fading away. Bots wait this long before they go on, so that the next throw
+ * never starts while the last one's dice are still on the board.
+ */
 export function throwShowMs(th: { held: number[]; ms: number; n?: number }): number {
-  return PICKUP_MS + Math.round(((th.held.length / (7 * (th.n ?? 2))) * 1000) / THROW_FPS) + th.ms + 600;
+  return PICKUP_MS + Math.round(((th.held.length / (7 * (th.n ?? 2))) * 1000) / THROW_FPS) + th.ms + BLEND_MS + REST_MS + FADE_MS + 200;
 }
