@@ -570,13 +570,24 @@ export class GameView {
     const th = g.lastThrow;
     if (th && this.dice3d && th.id > this.seenLog && th.id !== this.throwShown) {
       this.throwShown = th.id;
-      this.throwPlaying = true;
+      // Rush mode waits for nobody: the game goes on while the dice roll, and taps on the board reach it.
+      const rush = g.rules.rushMode;
+      this.throwPlaying = !rush;
       const live = this.shook && th.roller === this.meId;
       this.shook = false;
-      this.throwGuard = window.setTimeout(() => this.throwShownDone(), 15000);
+      if (!rush) this.throwGuard = window.setTimeout(() => this.throwShownDone(), 15000);
       try {
-        this.dice3d.play(th, { live, raiders: g.rules.raiders, sum: g.dice ? g.dice[0] + g.dice[1] : 0, onSettled: () => this.throwShownDone() });
-        return;
+        this.dice3d.play(th, {
+          live,
+          raiders: g.rules.raiders,
+          sum: g.dice ? g.dice[0] + g.dice[1] : 0,
+          passThrough: rush,
+          onSettled: () => {
+            if (!rush) this.throwShownDone();
+            else if (!this.gone) this.render();
+          },
+        });
+        if (!rush) return;
       } catch (err) {
         // The roll shows without its throw rather than not at all.
         console.error('3D dice:', err);
@@ -1316,7 +1327,7 @@ export class GameView {
   private highlight(): Highlight {
     const g = this.g;
     const me = this.meId;
-    if (!this.myTurn) return this.buildHighlight();
+    if (!this.myTurn || this.rushPick) return this.buildHighlight();
     switch (g.phase) {
       case 'setup':
         if (g.setupStage !== 'outpost') return this.trailKind() === 'ship' ? { kind: 'ships', ids: g.validShipSpots(me) } : { kind: 'roads', ids: g.validRoadSpots(me) };
@@ -1340,6 +1351,12 @@ export class GameView {
     if (this.cardSel !== null && this.mode === 'tinkerer') what = 'pick the number to swap it with';
     const card = isCardMode(this.mode) ? `${art(this.mode)} <b>${hallCardName(this.mode)}</b>: ` : '';
     return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
+  }
+
+  /** Rush mode: a build picked on my own turn before the roll (or while the Robber moves) shows its spots. */
+  private get rushPick(): boolean {
+    const p = this.g.phase;
+    return !!this.mode && this.canBuild && this.myTurn && p !== 'main' && p !== 'trailblazer';
   }
 
   /** The other players still choosing (resources the turn paid them, a hall card to give up): the turn cannot end before they have. */
@@ -1374,6 +1391,7 @@ export class GameView {
     }
     const picking = this.othersPicking();
     if (picking.length && g.phase === 'main') return t('Waiting for {names} to finish choosing: you can end your turn once they have.', { names: picking.join(', ') });
+    if (this.rushPick) return `${art('rush')} ${this.modePrompt()}`;
     switch (g.phase) {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
@@ -1607,6 +1625,8 @@ export class GameView {
   private renderDice(): string {
     const g = this.g;
     if (!g.dice || g.lastRoller === null) return `<div class="dice empty">${t('No roll yet')}</div>`;
+    // Rush mode: the game goes on while the dice roll on the board; the roll shows here once they rest.
+    if (g.rules.rushMode && this.dice3d?.busy) return `<div class="dice empty">${t('Rolling…')}</div>`;
     const [a, b] = g.dice;
     const lucky = g.luckyDoubles && a === b && a + b !== 7;
     const roller = g.players[g.lastRoller];

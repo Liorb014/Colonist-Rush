@@ -2691,7 +2691,7 @@ svg.board {
 .roll-btn {
   animation: glow 1.6s ease-in-out infinite;
 }
-/* 3D rolling: the dice over the board. Taps go through it except on the dice and while a throw plays (a tap then skips it). */
+/* 3D rolling: the dice over the board. Taps go through it except on the dice and while a throw plays (a tap then skips it; in Rush mode they go through then too). */
 .dice-stage {
   position: absolute;
   inset: 0;

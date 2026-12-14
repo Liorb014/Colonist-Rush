@@ -138,6 +138,8 @@ export interface PlayOptions {
   sum: number;
   /** The dice have come to rest (or the player skipped ahead). */
   onSettled: () => void;
+  /** Rush mode: the game goes on while the dice roll, so taps on the board reach it instead of skipping the throw. */
+  passThrough?: boolean;
 }
 
 /** The knocks in frames of the dice (where a die's motion turns sharply), for their sound: frame and how hard, in pairs. */
@@ -750,7 +752,7 @@ export class DiceStage {
     this.state = s;
     this.stateStart = performance.now();
     this.canvas.classList.toggle('on', s !== 'idle');
-    this.canvas.classList.toggle('skip', this.busy);
+    this.canvas.classList.toggle('skip', this.busy && !this.opts?.passThrough);
     this.host.style.cursor = s === 'held' ? 'grabbing' : '';
     this.renderer.setAnimationLoop(s === 'idle' ? null : this.frame);
   }

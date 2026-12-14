@@ -305,6 +305,7 @@ export const HE: Record<string, string> = {
   "Rob a neighbor": "שדידת שכן",
   "Roll": "הטלה",
   "Rolling:": "הטלה:",
+  "Rolling…": "מטילים…",
   "Real dice on the board: grab them, shake them and throw them with the mouse or a finger. How they bounce and land decides the roll": "קוביות אמיתיות על הלוח: תפסו אותן, נערו וזרקו בעכבר או באצבע. איך שהן קופצות ונוחתות קובע את התוצאה",
   "Rolls come from a shuffled deck of all 36 outcomes, so numbers land close to their odds": "ההטלות נשלפות מחפיסה מעורבבת של כל 36 התוצאות, כך שהמספרים יוצאים קרוב לסיכויים שלהם",
   "Room": "חדר",
