@@ -2140,67 +2140,54 @@ svg.board {
   fill: rgba(6, 14, 36, 0.55);
   pointer-events: none;
 }
-/* The Robber: a hooded bandit in a mask, with his sack of loot. */
+/* The Robber: a hooded figure in a long cloak on a stone plinth, eyes glinting under the hood. */
 .bandit {
-  filter: drop-shadow(0 0.03px 0.02px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 0.03px 0.025px rgba(0, 0, 0, 0.5));
+}
+.bandit-plinth-side {
+  fill: #3a3d46;
+  stroke: #0c0d10;
+  stroke-width: 0.014;
+}
+.bandit-plinth {
+  fill: url(#g-bandit-plinth);
+  stroke: #0c0d10;
+  stroke-width: 0.014;
+}
+.bandit-cloak,
+.bandit-hood {
+  stroke: #08090c;
+  stroke-width: 0.016;
+  stroke-linejoin: round;
 }
 .bandit-cloak {
-  fill: #3e3550;
-  stroke: #15111c;
-  stroke-width: 0.018;
-  stroke-linejoin: round;
+  fill: url(#g-bandit-cloak);
 }
 .bandit-hood {
-  fill: #2f283d;
-  stroke: #15111c;
-  stroke-width: 0.018;
-  stroke-linejoin: round;
+  fill: url(#g-bandit-hood);
+}
+.bandit-rim {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 0.012;
+  stroke-linecap: round;
 }
 .bandit-fold {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.16);
+  stroke: rgba(0, 0, 0, 0.5);
   stroke-width: 0.014;
   stroke-linecap: round;
 }
-.bandit-belt {
-  fill: none;
-  stroke: #17121f;
-  stroke-width: 0.03;
-  stroke-linecap: round;
-}
 .bandit-face {
-  fill: #e5b48a;
-  stroke: #6b4426;
+  fill: #050507;
+  stroke: rgba(255, 255, 255, 0.12);
   stroke-width: 0.01;
 }
-.bandit-mask {
-  fill: #111015;
+.bandit-glow {
+  fill: url(#g-bandit-glow);
 }
 .bandit-eye {
-  fill: #fff;
-}
-.bandit-scarf {
-  fill: #b8342a;
-  stroke: #5e1610;
-  stroke-width: 0.012;
-  stroke-linejoin: round;
-}
-.bandit-sack {
-  fill: #b78d55;
-  stroke: #5a4020;
-  stroke-width: 0.018;
-  stroke-linejoin: round;
-}
-.bandit-tie {
-  fill: none;
-  stroke: #5a4020;
-  stroke-width: 0.025;
-  stroke-linecap: round;
-}
-.bandit-coin {
-  fill: #f2c33c;
-  stroke: #8a6417;
-  stroke-width: 0.012;
+  fill: #ffd35a;
 }
 
 /* roads, ships, buildings, guards */

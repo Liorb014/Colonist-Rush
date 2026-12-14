@@ -65,6 +65,8 @@ const GRADIENTS = [
   grad('glass', [[0, '#f0fdff'], [1, '#a9dcec']]),
   grad('potion', [[0, '#b8f58c'], [1, '#3aa63c']]),
   grad('ink', [[0, '#4d5f9a'], [1, '#161c38']]),
+  grad('cloak', [[0, '#5d6479'], [0.45, '#2e3240'], [1, '#111217']], 1, 0.25),
+  grad('plinth', [[0, '#9a9eaa'], [1, '#4a4e58']], 1, 0),
   grad('brick', [[0, '#ee9467'], [1, '#a9482a']]),
   grad('burlap', [[0, '#ecd09b'], [1, '#a77b41']]),
   grad('night', [[0, '#4a5fa8'], [1, '#1c2556']]),
@@ -196,18 +198,17 @@ const SEA_ROBBER = `<path d="M30 43 V6" stroke-width="2.6"/>
     <circle cx="39.9" cy="27" r="1.2" fill="${INK}" stroke="none"/><circle cx="43.1" cy="27" r="1.2" fill="${INK}" stroke="none"/>
     <path d="M5 40 H59 C58 47 52 53 44 54 H20 C12 53 6 47 5 40 Z" fill="url(#ag-dark)"/>
     <path d="M8 45 H56" stroke="${GOLD}" stroke-width="1.8"/>`;
-/** The Robber: a hooded bandit in a black mask and a red scarf, his sack of loot behind him. */
-const BANDIT = `<path d="M22 27 C9 24 4 40 11 48 C16 54 26 51 26 42 Z" fill="url(#ag-burlap)"/>
-    <path d="M20 27 L16 20 M20 27 L25 21" stroke-width="2.4"/>
-    <circle cx="11.5" cy="41" r="3.6" fill="url(#ag-gold)" stroke-width="1.4"/>
-    <path d="M14 57 C14 43 18 33 25 29 H39 C46 33 50 43 50 57 C40 60 24 60 14 57 Z" fill="url(#ag-slate)"/>
-    <path d="M29 34 C27 42 27 50 28 57 M36 34 C38 42 38 50 37 57" fill="none" stroke-opacity=".3" stroke-width="1.4"/>
-    <path d="M15.5 45 Q32 49 48.5 45" fill="none" stroke-width="2.6"/>
-    <path d="M20 31 C18 19 24 8 32 5 C40 8 46 19 44 31 C38 35 26 35 20 31 Z" fill="url(#ag-ink)"/>
-    <ellipse cx="32" cy="22" rx="8" ry="9" fill="#e8b98f"/>
-    <path d="M23.5 17.5 Q32 15 40.5 17.5 V22.5 Q32 20.5 23.5 22.5 Z" fill="${INK}"/>
-    <circle cx="28.5" cy="19.8" r="1.8" fill="#fff" stroke="none"/><circle cx="35.5" cy="19.8" r="1.8" fill="#fff" stroke="none"/>
-    <path d="M24.5 24.5 H39.5 L32 31.5 Z" fill="url(#ag-red)" stroke-width="1.6"/>`;
+/** The Robber: a hooded figure in a long cloak on a stone plinth, eyes glinting in the dark of the hood. */
+const BANDIT = `<path d="M15 56.5 V59 A17 4.5 0 0 0 49 59 V56.5 Z" fill="#3a3d46" stroke-width="1.4"/>
+    <ellipse cx="32" cy="56.5" rx="17" ry="4.5" fill="url(#ag-plinth)" stroke-width="1.4"/>
+    <path d="M17.5 56 C18 44 21 33 26 26.5 H38 C43 33 46 44 46.5 56 C38 59 26 59 17.5 56 Z" fill="url(#ag-cloak)"/>
+    <path d="M32.5 29 C34 38 31.5 47 32.5 56.5" fill="none" stroke-opacity=".5" stroke-width="1.3"/>
+    <path d="M20.6 30 C19 39 18.5 46 18.8 53" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1.3"/>
+    <path d="M20.5 28.5 C17 18 22.5 7 32 4 C41.5 7 47 18 43.5 28.5 C38 32 26 32 20.5 28.5 Z" fill="url(#ag-cloak)"/>
+    <path d="M22.6 26 C20.6 18 24 10.5 30 7.2" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.4"/>
+    <path d="M25.6 19.5 C25.6 12.5 38.4 12.5 38.4 19.5 C38.4 25 34.2 28.6 32 29.3 C29.8 28.6 25.6 25 25.6 19.5 Z" fill="#06070a" stroke="none"/>
+    <ellipse cx="28.9" cy="19.6" rx="2.1" ry="1.35" fill="#ffd35a" stroke="none"/>
+    <ellipse cx="35.1" cy="19.6" rx="2.1" ry="1.35" fill="#ffd35a" stroke="none"/>`;
 const WAVES = `<path d="M4 54 C9 51 13 51 18 54 C23 57 27 57 32 54 C37 51 41 51 46 54 C51 57 55 57 60 54 V58.5 C55 61 9 61 4 58.5 Z" fill="url(#ag-sea)"/>`;
 
 /** An arrow curling back to the left: undo (mirrored, redo). */

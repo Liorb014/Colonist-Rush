@@ -189,27 +189,29 @@ class Painter {
 
   // ------------------------------------------------------------ robbers
 
-  /** The Robber: a hooded bandit in a mask, his sack of loot behind him, at the right of the tile he robs. */
+  /** The Robber: a hooded figure in a long cloak on a stone plinth, the face lost in the hood but for two glinting eyes, at the right of the tile he robs. */
   robber(h: Hex): string {
     const base = this.p(h.x + 0.48, h.y + 0.3);
     const x = base.x;
     const y = base.y;
-    const s = 1.1;
+    const s = 1.05;
     const P = (dx: number, dy: number) => `${f(x + dx * s)},${f(y + dy * s)}`;
+    const X = (dx: number) => f(x + dx * s);
+    const Y = (dy: number) => f(y + dy * s);
+    const R = (r: number) => f(r * s);
     return `<g class="bandit" aria-label="The Robber">
-      <ellipse cx="${f(x + 0.03)}" cy="${f(y + 0.02)}" rx="0.27" ry="0.075" class="piece-shadow" />
-      <path d="M${P(-0.08, -0.43)} C${P(-0.3, -0.46)} ${P(-0.37, -0.2)} ${P(-0.25, -0.1)} C${P(-0.17, -0.05)} ${P(-0.07, -0.09)} ${P(-0.06, -0.2)} Z" class="bandit-sack" />
-      <path d="M${P(-0.11, -0.43)} L${P(-0.16, -0.5)} M${P(-0.11, -0.43)} L${P(-0.05, -0.49)}" class="bandit-tie" />
-      <circle cx="${f(x - 0.27 * s)}" cy="${f(y - 0.21 * s)}" r="${f(0.04 * s)}" class="bandit-coin" />
-      <path d="M${P(-0.16, -0.03)} C${P(-0.17, -0.22)} ${P(-0.13, -0.4)} ${P(-0.06, -0.47)} L${P(0.06, -0.47)} C${P(0.13, -0.4)} ${P(0.17, -0.22)} ${P(0.16, -0.03)} Q${P(0, 0.01)} ${P(-0.16, -0.03)} Z" class="bandit-cloak" />
-      <path d="M${P(-0.04, -0.05)} C${P(-0.06, -0.2)} ${P(-0.04, -0.34)} ${P(-0.02, -0.44)} M${P(0.06, -0.05)} C${P(0.07, -0.2)} ${P(0.05, -0.32)} ${P(0.03, -0.42)}" class="bandit-fold" />
-      <path d="M${P(-0.155, -0.21)} Q${P(0, -0.17)} ${P(0.155, -0.21)}" class="bandit-belt" />
-      <path d="M${P(-0.13, -0.45)} C${P(-0.16, -0.62)} ${P(-0.09, -0.77)} ${P(0.01, -0.8)} C${P(0.11, -0.76)} ${P(0.16, -0.62)} ${P(0.13, -0.45)} Q${P(0, -0.41)} ${P(-0.13, -0.45)} Z" class="bandit-hood" />
-      <ellipse cx="${f(x)}" cy="${f(y - 0.6 * s)}" rx="${f(0.08 * s)}" ry="${f(0.09 * s)}" class="bandit-face" />
-      <path d="M${P(-0.085, -0.648)} Q${P(0, -0.672)} ${P(0.085, -0.648)} L${P(0.085, -0.6)} Q${P(0, -0.622)} ${P(-0.085, -0.6)} Z" class="bandit-mask" />
-      <circle cx="${f(x - 0.034 * s)}" cy="${f(y - 0.629 * s)}" r="${f(0.016 * s)}" class="bandit-eye" />
-      <circle cx="${f(x + 0.034 * s)}" cy="${f(y - 0.629 * s)}" r="${f(0.016 * s)}" class="bandit-eye" />
-      <path d="M${P(-0.08, -0.585)} L${P(0.08, -0.585)} L${P(0, -0.5)} Z" class="bandit-scarf" />
+      <ellipse cx="${f(x + 0.03)}" cy="${f(y + 0.035)}" rx="0.26" ry="0.08" class="piece-shadow" />
+      <path d="M${P(-0.2, -0.02)} V${Y(0.025)} A${R(0.2)} ${R(0.07)} 0 0 0 ${P(0.2, 0.025)} V${Y(-0.02)} Z" class="bandit-plinth-side" />
+      <ellipse cx="${X(0)}" cy="${Y(-0.02)}" rx="${R(0.2)}" ry="${R(0.07)}" class="bandit-plinth" />
+      <path d="M${P(-0.17, -0.035)} C${P(-0.165, -0.2)} ${P(-0.135, -0.37)} ${P(-0.085, -0.47)} L${P(0.085, -0.47)} C${P(0.135, -0.37)} ${P(0.165, -0.2)} ${P(0.17, -0.035)} Q${P(0, 0.005)} ${P(-0.17, -0.035)} Z" class="bandit-cloak" />
+      <path d="M${P(0.012, -0.44)} C${P(0.03, -0.3)} ${P(0, -0.16)} ${P(0.02, -0.03)}" class="bandit-fold" />
+      <path d="M${P(-0.1, -0.42)} C${P(-0.13, -0.3)} ${P(-0.145, -0.17)} ${P(-0.148, -0.05)}" class="bandit-rim" />
+      <path d="M${P(-0.12, -0.445)} C${P(-0.165, -0.57)} ${P(-0.115, -0.715)} ${P(0, -0.765)} C${P(0.115, -0.715)} ${P(0.165, -0.57)} ${P(0.12, -0.445)} Q${P(0, -0.405)} ${P(-0.12, -0.445)} Z" class="bandit-hood" />
+      <path d="M${P(-0.11, -0.47)} C${P(-0.15, -0.57)} ${P(-0.11, -0.69)} ${P(-0.02, -0.74)}" class="bandit-rim" />
+      <path d="M${P(-0.064, -0.6)} C${P(-0.064, -0.668)} ${P(0.064, -0.668)} ${P(0.064, -0.6)} C${P(0.064, -0.545)} ${P(0.022, -0.513)} ${P(0, -0.506)} C${P(-0.022, -0.513)} ${P(-0.064, -0.545)} ${P(-0.064, -0.6)} Z" class="bandit-face" />
+      <circle cx="${X(0)}" cy="${Y(-0.592)}" r="${R(0.06)}" class="bandit-glow" />
+      <ellipse cx="${X(-0.026)}" cy="${Y(-0.592)}" rx="${R(0.015)}" ry="${R(0.0095)}" class="bandit-eye" />
+      <ellipse cx="${X(0.026)}" cy="${Y(-0.592)}" rx="${R(0.015)}" ry="${R(0.0095)}" class="bandit-eye" />
     </g>`;
   }
 
@@ -493,6 +495,10 @@ export function boardBox(game: Game, look: BoardLook): { x: number; y: number; w
 }
 
 const DEFS = `<defs>
+  <linearGradient id="g-bandit-cloak" x1="0" y1="0" x2="1" y2="0.25"><stop offset="0" stop-color="#5d6479" /><stop offset="0.45" stop-color="#2e3240" /><stop offset="1" stop-color="#111217" /></linearGradient>
+  <radialGradient id="g-bandit-hood" cx="32%" cy="28%" r="80%"><stop offset="0" stop-color="#6a7289" /><stop offset="0.55" stop-color="#2b2f3c" /><stop offset="1" stop-color="#101116" /></radialGradient>
+  <radialGradient id="g-bandit-glow"><stop offset="0" stop-color="#ffc24a" stop-opacity="0.55" /><stop offset="1" stop-color="#ffc24a" stop-opacity="0" /></radialGradient>
+  <linearGradient id="g-bandit-plinth" x1="0" x2="1"><stop offset="0" stop-color="#9a9eaa" /><stop offset="1" stop-color="#4a4e58" /></linearGradient>
   <radialGradient id="g-top" cx="38%" cy="22%" r="85%">
     <stop offset="0" stop-color="#ffffff" stop-opacity="0.34" /><stop offset="0.5" stop-color="#ffffff" stop-opacity="0" /><stop offset="1" stop-color="#000000" stop-opacity="0.22" />
   </radialGradient>
