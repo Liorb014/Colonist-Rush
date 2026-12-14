@@ -134,7 +134,7 @@ An optional, longer mode with more to build and a threat from the sea. It plays 
 - **Victory:** if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). On a tie nobody gets the point: each top defender picks 1 resource of their choice instead.
 - **Defeat:** the weakest defenders who own cities lose one: it falls back to a settlement, even when they have no settlement pieces left (the next piece a new city frees pays that back). A city without a wall goes first; a wall falls with its city.
 - **Knights:** recruit them on corners your roads reach, promote them up to rank 3 (rank 3 needs Watch Hall level 3) and ready them with wheat. Each player may have only so many knights of each rank at a time: 2 of rank 1, 2 of rank 2 and 2 of rank 3 unless the host sets other numbers under Pieces per player. A full rank stops recruiting (rank 1) or promoting into it; a Turncoat's knight joins at the highest rank you have room for, or not at all. After an attack every knight must be readied again. On the board a ready knight stands in full color, spear raised with a gold pennant, on a gold ring; one that is not ready is greyed out with silver rank dots.
-- **Chase:** on your turn a ready knight next to the Robber can drive it to another tile, robbing as usual.
+- **Chase:** on your turn a ready knight next to the Robber can drive it to another tile, robbing as usual. In Rush mode it can at any moment, before your roll or on another player's turn.
 - **Walls:** each wall around one of your cities raises your own discard limit by 2 (up to 3 walls, so at most +6); other players' limits don't change. Walls don't hold off the raiders.
 
 | Build | Cost | Gives |

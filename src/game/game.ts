@@ -136,6 +136,7 @@ const RUSH_ACTIONS = new Set<Action['type']>([
   'buildPalisade',
   'raiseHall',
   'playHallCard',
+  'chaseStorm',
 ]);
 
 /**
@@ -337,6 +338,8 @@ export class Game {
   raider: 'storm' | 'maelstrom' = 'storm';
   /** A guard is chasing the Storm: it must move to another land tile. */
   chasing = false;
+  /** Rush mode: the player whose knight chases the Robber on someone else's turn; they move it and rob in that player's place. */
+  stormBy: number | null = null;
   phase: Phase = 'setup';
   current: number;
   turn = 0;
@@ -488,7 +491,7 @@ export class Game {
 
   private emit(): void {
     // Rush mode: the players who could be robbed may spend their last cards first. With nobody left to rob, the turn moves on.
-    if (this.phase === 'steal' && this.stealTargets().length === 0) this.phase = this.hasRolled ? 'main' : 'roll';
+    if (this.phase === 'steal' && this.stealTargets().length === 0) this.robberDone();
     for (const fn of this.listeners) fn();
   }
 
@@ -556,6 +559,7 @@ export class Game {
       maelstrom: this.maelstrom,
       raider: this.raider,
       chasing: this.chasing,
+      stormBy: this.stormBy,
       phase: this.phase,
       current: this.current,
       turn: this.turn,
@@ -617,6 +621,7 @@ export class Game {
     this.maelstrom = s.maelstrom;
     this.raider = s.raider;
     this.chasing = s.chasing ?? false;
+    this.stormBy = s.stormBy ?? null;
     this.phase = s.phase;
     this.current = s.current;
     this.turn = s.turn;
@@ -688,7 +693,9 @@ export class Game {
     // Choices a roll can hand to anyone (cards to discard or give up, resources to pick) are made whoever's turn it is.
     const anyTime = a.type === 'discard' || a.type === 'respondTrade' || a.type === 'takeGold' || a.type === 'dropHallCard';
     const rush = this.rules.rushMode && RUSH_ACTIONS.has(a.type);
-    if (!anyTime && !rush) check(pid === this.current, 'Wait for your turn');
+    // The Robber is moved, and the robbing done, by whoever sent it off: in Rush mode a knight may chase it on someone else's turn.
+    if (a.type === 'moveStorm' || a.type === 'steal') check(pid === this.mover, 'Wait for your turn');
+    else if (!anyTime && !rush) check(pid === this.current, 'Wait for your turn');
     const { vertices, edges, hexes } = this.board;
     const n = this.players.length;
     const corner = (v: unknown) => indexArg(v, vertices.length, 'corner');
@@ -740,7 +747,7 @@ export class Game {
       case 'activateGuard':
         return this.activateGuard(corner(a.vertex), pid);
       case 'chaseStorm':
-        return this.chaseStorm(corner(a.vertex));
+        return this.chaseStorm(corner(a.vertex), pid);
       case 'buildPalisade':
         return this.buildPalisade(corner(a.vertex), pid);
       case 'raiseHall':
@@ -1014,7 +1021,10 @@ export class Game {
 
   /** Active guards of the current player standing next to the Storm. */
   validChaseSpots(pid: number): number[] {
-    if (pid !== this.current || this.phase !== 'main') return [];
+    // On your own turn after the roll; in Rush mode at any moment of anyone's turn (before or after its roll).
+    const turn = pid === this.current && this.phase === 'main';
+    const rush = this.rules.rushMode && (this.phase === 'roll' || this.phase === 'main') && this.mayBuild(pid);
+    if (!this.rules.raiders || (!turn && !rush)) return [];
     const near = new Set(this.board.hexes[this.storm].vertices);
     return this.guards.flatMap((g, v) => (g && g.owner === pid && g.active && near.has(v) ? [v] : []));
   }
@@ -1254,7 +1264,7 @@ export class Game {
 
   /** Under the Nice Robber rule, players with few points are left alone. */
   private sheltered(pid: number): boolean {
-    return this.rules.gentleStorm && pid !== this.current && this.publicVp(pid) <= GENTLE_STORM_VP;
+    return this.rules.gentleStorm && pid !== this.mover && this.publicVp(pid) <= GENTLE_STORM_VP;
   }
 
   /** Land tiles the Storm may move to. */
@@ -1289,7 +1299,7 @@ export class Game {
         if (b) owners.add(b.owner);
       }
     }
-    return [...owners].filter((o) => o !== this.current && handSize(this.players[o]) > 0 && !this.sheltered(o));
+    return [...owners].filter((o) => o !== this.mover && handSize(this.players[o]) > 0 && !this.sheltered(o));
   }
 
   playableCards(pid: number): CardType[] {
@@ -1308,12 +1318,17 @@ export class Game {
     });
   }
 
+  /** Who moves the Robber and robs now: the current player, or in Rush mode a player whose knight chases it on someone else's turn. */
+  get mover(): number {
+    return this.stormBy ?? this.current;
+  }
+
   /** Players who must act before the game can move on: anyone still choosing (resources the turn paid them, a hall card to give up) comes first. */
   waitingOn(): number[] {
     if (this.phase === 'over') return [];
     const choosing = this.players.filter((p) => p.goldOwed > 0 || p.hallDrop > 0).map((p) => p.id);
     if (this.phase === 'discard') return [...new Set([...this.pendingDiscard.flatMap((n, i) => (n > 0 ? [i] : [])), ...choosing])];
-    return [...new Set([...choosing, this.current])];
+    return [...new Set([...choosing, this.mover])];
   }
 
   /** Land tiles joined to `hex`, which together make one island. */
@@ -1780,25 +1795,25 @@ export class Game {
       check(this.maelstromSpots().includes(hex), this.board.seafaring ? 'Pick another sea tile for the Sea Robber' : 'There is no Sea Robber on this map');
       this.maelstrom = hex;
       this.raider = 'maelstrom';
-      this.addLog('storm', 'maelstrom', { name: this.currentPlayer.name }, this.current);
+      this.addLog('storm', 'maelstrom', { name: this.players[this.mover].name }, this.mover);
     } else {
       check(this.stormSpots().includes(hex), this.rules.gentleStorm ? 'Pick another land tile: the Robber spares players with 2 VP or less' : 'The Robber must move to a new land tile');
       this.storm = hex;
       this.raider = 'storm';
-      this.addLog('storm', 'stormTo', { name: this.currentPlayer.name, num: h.number === null ? 0 : tokenLabel(h.number), dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.current);
+      this.addLog('storm', 'stormTo', { name: this.players[this.mover].name, num: h.number === null ? 0 : tokenLabel(h.number), dunes: h.terrain === 'wasteland' ? 1 : 0 }, this.mover);
     }
     this.chasing = false;
     const targets = this.stealTargets();
     if (this.sweep) {
       this.sweep = false;
       for (const t of targets) this.stealFrom(t);
-      this.phase = this.hasRolled ? 'main' : 'roll';
+      this.robberDone();
     } else if (targets.length === 1) {
       this.doSteal(targets[0]);
     } else if (targets.length > 1) {
       this.phase = 'steal';
     } else {
-      this.phase = this.hasRolled ? 'main' : 'roll';
+      this.robberDone();
     }
     this.emit();
   }
@@ -1812,13 +1827,19 @@ export class Game {
 
   private doSteal(target: number): void {
     this.stealFrom(target);
+    this.robberDone();
+  }
+
+  /** The Robber has moved (and robbed): the turn goes on where it was, before or after its roll. */
+  private robberDone(): void {
+    this.stormBy = null;
     this.phase = this.hasRolled ? 'main' : 'roll';
   }
 
-  /** The current player takes 1 random card (a resource or a good) from `target`. */
+  /** Whoever moved the Robber takes 1 random card (a resource or a good) from `target`. */
   private stealFrom(target: number): void {
     const victim = this.players[target];
-    const thief = this.currentPlayer;
+    const thief = this.players[this.mover];
     const got = this.takeRandom(victim, thief);
     if (!got) return;
     this.stats[thief.id].stolen++;
@@ -2026,13 +2047,14 @@ export class Game {
   }
 
   /** An active guard next to the Storm drives it off: the player moves it (and robs as usual); the guard stands down. */
-  chaseStorm(v: number): void {
+  chaseStorm(v: number, pid = this.current): void {
     check(this.rules.raiders, 'Knights are not in this game');
-    check(this.validChaseSpots(this.current).includes(v), 'Pick one of your ready knights next to the Robber');
+    check(this.validChaseSpots(pid).includes(v), 'Pick one of your ready knights next to the Robber');
     this.guards[v]!.active = false;
     this.chasing = true;
+    this.stormBy = pid === this.current ? null : pid;
     this.phase = 'storm';
-    this.addLog('storm', 'chase', { name: this.currentPlayer.name }, this.current);
+    this.addLog('storm', 'chase', { name: this.players[pid].name }, pid);
     this.emit();
   }
 

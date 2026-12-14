@@ -774,7 +774,7 @@ export function botNeedsToAct(game: Game): boolean {
   if (game.phase === 'over') return false;
   if (pendingTradeResponder(game) !== null || goldBot(game) || dropBot(game)) return true;
   if (game.phase === 'discard') return game.players.some((p) => p.isBot && game.pendingDiscard[p.id] > 0);
-  return (game.currentPlayer.isBot && !awaitsPick(game)) || rushBuilder(game) !== null;
+  return (game.currentPlayer.isBot && !awaitsPick(game) && game.stormBy === null) || rushBuilder(game) !== null;
 }
 
 /**
@@ -820,7 +820,8 @@ export function botStep(game: Game): boolean {
   const pid = game.current;
   const p = game.players[pid];
   if (!p.isBot) return false;
-  if (awaitsPick(game)) return false;
+  // Rush mode: someone else's knight is chasing the Robber, and they move it.
+  if (awaitsPick(game) || game.stormBy !== null) return false;
 
   const budget = actionBudget.get(game);
   if (!budget || budget.turn !== game.turn) actionBudget.set(game, { turn: game.turn, count: 0 });

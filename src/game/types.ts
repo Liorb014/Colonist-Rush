@@ -912,6 +912,8 @@ export interface Snapshot {
   raider: 'storm' | 'maelstrom';
   /** A guard is chasing the Storm: it must go to another land tile. */
   chasing: boolean;
+  /** Rush mode: who chases the Robber on someone else's turn (moving it and robbing in their place). */
+  stormBy?: number | null;
   phase: Phase;
   current: number;
   turn: number;

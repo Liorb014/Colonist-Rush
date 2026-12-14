@@ -414,6 +414,29 @@ describe('Knights & Raiders', () => {
     expect(['main', 'steal']).toContain(game.phase);
   });
 
+  it('lets a knight chase the Storm on someone else’s turn in Rush mode', () => {
+    const game = raidGame(8);
+    const v = game.board.hexes[game.storm].vertices.find((c) => !game.buildings[c])!;
+    game.guards[v] = { owner: 1, rank: 1, active: true };
+    expect(game.validChaseSpots(1)).toEqual([]);
+    game.rules.rushMode = true;
+    expect(game.current).toBe(0);
+    expect(game.validChaseSpots(1)).toContain(v);
+    game.apply(1, { type: 'chaseStorm', vertex: v });
+    expect(game.phase).toBe('storm');
+    expect(game.stormBy).toBe(1);
+    expect(game.waitingOn()).toContain(1);
+    // The knight's owner moves the Robber, not the player whose turn it is.
+    const to = game.stormSpots()[0];
+    expect(() => game.apply(0, { type: 'moveStorm', hex: to })).toThrow('Wait for your turn');
+    game.apply(1, { type: 'moveStorm', hex: to });
+    expect(game.storm).toBe(to);
+    if ((game.phase as string) === 'steal') game.apply(1, { type: 'steal', target: game.stealTargets()[0] });
+    expect(game.phase).toBe('main');
+    expect(game.stormBy).toBe(null);
+    expect(game.current).toBe(0);
+  });
+
   it('cuts roads that would run through an opponent’s knight', () => {
     const game = raidGame(5);
     // A corner one of player 1's roads ends at, with no building.

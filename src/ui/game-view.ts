@@ -491,6 +491,11 @@ export class GameView {
     return this.g.current === this.meId;
   }
 
+  /** The turn waits on my move: my turn, or (Rush mode) the Robber my knight chases on someone else's turn. */
+  private get myMove(): boolean {
+    return this.g.mover === this.meId;
+  }
+
   /** Can I build, buy or trade with the bank now (my turn after the roll, or any time in Rush mode)? */
   private get canBuild(): boolean {
     return this.g.mayBuild(this.meId);
@@ -622,7 +627,7 @@ export class GameView {
 
     for (const s of sounds) sound.play(s);
 
-    if (!this.canBuild || (this.mode === 'chase' && !this.myTurn)) this.mode = null;
+    if (!this.canBuild || (this.mode === 'chase' && g.validChaseSpots(this.meId).length === 0)) this.mode = null;
     if (isCardMode(this.mode) && (!g.mayPlayHallCard(this.meId, this.mode) || !this.me.hallCards.includes(this.mode))) this.mode = null;
     if (this.mode !== 'turncoat' && this.mode !== 'tinkerer') this.cardSel = null;
     const pick = this.hallPick;
@@ -988,7 +993,7 @@ export class GameView {
         this.cardSel = null;
         this.act({ type: 'playHallCard', card: 'tinkerer', params: { hexes: [first, h] } });
       }
-    } else if (this.myTurn && this.g.phase === 'storm') this.act({ type: 'moveStorm', hex: h });
+    } else if (this.myMove && this.g.phase === 'storm') this.act({ type: 'moveStorm', hex: h });
   }
 
   private doAction(action: string, arg: string): void {
@@ -1327,7 +1332,7 @@ export class GameView {
   private highlight(): Highlight {
     const g = this.g;
     const me = this.meId;
-    if (!this.myTurn || this.rushPick) return this.buildHighlight();
+    if (!this.myMove || this.rushPick) return this.buildHighlight();
     switch (g.phase) {
       case 'setup':
         if (g.setupStage !== 'outpost') return this.trailKind() === 'ship' ? { kind: 'ships', ids: g.validShipSpots(me) } : { kind: 'roads', ids: g.validRoadSpots(me) };
@@ -1372,7 +1377,8 @@ export class GameView {
 
   private prompt(): string {
     const g = this.g;
-    const name = g.currentPlayer.name;
+    // Whose move it is: the current player, or a knight's owner chasing the Robber on their turn.
+    const name = g.players[g.mover].name;
     if (g.phase === 'over') return t('{name} wins the island!', { name: g.players[g.winner!].name });
     if (g.phase === 'discard') {
       const need = g.pendingDiscard[this.meId];
@@ -1381,7 +1387,7 @@ export class GameView {
       const waiting = g.players.filter((p) => g.pendingDiscard[p.id] > 0).map((p) => p.name);
       return t('Waiting for {names} to discard…', { names: waiting.join(', ') });
     }
-    if (!this.myTurn) {
+    if (!this.myMove) {
       if (this.mode) return `${art('rush')} ${this.modePrompt()}`;
       const doing: Record<string, string> = {
         setup: '{name} is choosing a spot…',
@@ -2019,7 +2025,7 @@ export class GameView {
     if (g.phase === 'discard' && g.pendingDiscard[this.meId] > 0) return this.modalDiscard();
     if (this.me.goldOwed > 0) return this.modalGold();
     if (this.me.hallDrop > 0) return this.modalHallDrop();
-    if (g.phase === 'steal' && this.myTurn) return this.modalSteal();
+    if (g.phase === 'steal' && this.myMove) return this.modalSteal();
     if (g.phase === 'informer' && this.myTurn) return this.modalInformer();
     switch (this.modal) {
       case 'trade':
