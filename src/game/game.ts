@@ -678,7 +678,8 @@ export class Game {
   apply(pid: number, a: Action): void {
     indexArg(pid, this.players.length, 'player');
     check(a && typeof a === 'object' && typeof a.type === 'string', 'Bad action');
-    const anyTime = a.type === 'discard' || a.type === 'respondTrade' || a.type === 'takeGold';
+    // Choices a roll can hand to anyone (cards to discard or give up, resources to pick) are made whoever's turn it is.
+    const anyTime = a.type === 'discard' || a.type === 'respondTrade' || a.type === 'takeGold' || a.type === 'dropHallCard';
     const rush = this.rules.rushMode && RUSH_ACTIONS.has(a.type);
     if (!anyTime && !rush) check(pid === this.current, 'Wait for your turn');
     const { vertices, edges, hexes } = this.board;

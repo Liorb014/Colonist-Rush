@@ -964,6 +964,22 @@ describe('a full hand of hall cards', () => {
     game.endTurn();
   });
 
+  it('lets a player give a card up on someone else’s turn', () => {
+    const game = raidGame();
+    const b = game.players[1];
+    expect(game.current).toBe(0);
+    b.halls.lore = 3;
+    b.hallCards = ['caravan', 'rally', 'drill', 'muster'];
+    game.hallDecks.lore = ['assay', 'scholar'];
+    drawHallCards(game, 'lore', 3);
+    expect(b.hallDrop).toBe(1);
+    game.apply(1, { type: 'dropHallCard', card: 'drill' });
+    expect(b.hallDrop).toBe(0);
+    expect(b.hallCards).toEqual(['caravan', 'rally', 'muster', 'scholar']);
+    // One card was owed, so a second one stays.
+    expect(() => game.apply(1, { type: 'dropHallCard', card: 'rally' })).toThrow('Your hand of hall cards is not full');
+  });
+
   it('has a bot give a card up at once, and a person out of time give up the new one', () => {
     const game = raidGame();
     const [a, b] = game.players;
