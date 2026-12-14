@@ -274,6 +274,8 @@ export class GameView {
   /** The hall card whose choice window is open, and the dice chosen for an Omen. */
   private hallPick: HallCard | null = null;
   private omenDice: [number, number] = [0, 0];
+  /** Busy Wharf: the resource I give each player, by seat. */
+  private wharfGives: Array<Resource | null> = [];
   /** Trailblazer on a sea map: lay ships instead of roads. */
   private trailShips = false;
   private timerTick: number | null = null;
@@ -1020,6 +1022,7 @@ export class GameView {
           this.mode = null;
           this.hallPick = card;
           this.omenDice = [0, 0];
+          this.wharfGives = [];
           this.modal = 'hallPick';
           break;
         }
@@ -1050,6 +1053,16 @@ export class GameView {
             break;
         }
         if (this.act({ type: 'playHallCard', card, params })) this.modal = null;
+        break;
+      }
+      case 'wharf-give': {
+        const [who, r] = arg.split(':');
+        this.wharfGives[+who] = this.wharfGives[+who] === r ? null : (r as Resource);
+        break;
+      }
+      case 'wharf-confirm': {
+        const gives = g.players.map((p) => (p.id === this.meId ? null : (this.wharfGives[p.id] ?? null)));
+        if (gives.some((r) => r) && this.act({ type: 'playHallCard', card: 'wharf', params: { gives } })) this.modal = null;
         break;
       }
       case 'omen-die': {
@@ -2004,10 +2017,33 @@ export class GameView {
         body = `${row(0, '', a)}${row(1, 'red', b)}${total}`;
         break;
       }
+      case 'swaps': {
+        // Busy Wharf: one of my resources for each player who may hold goods.
+        const gives = this.wharfGives;
+        const hand = this.me.hand;
+        const rows = g.players
+          .filter((o) => o.id !== this.meId && handSize(o) > 0)
+          .map((o) => {
+            const chips = RESOURCES.map((r) => {
+              const sel = gives[o.id] === r;
+              const left = hand[r] - gives.filter((x, i) => x === r && i !== o.id).length;
+              return `<button class="chip ${sel ? 'sel' : ''}" data-action="wharf-give" data-arg="${o.id}:${r}" aria-pressed="${sel}" ${sel || left > 0 ? '' : 'disabled'}>${art(r)}<small>${resName(r)}</small></button>`;
+            }).join('');
+            return `<div class="wharf-row"><span class="wharf-who"><span class="wharf-dot" style="background:${o.color}"></span>${esc(o.name)}</span><div class="chips res-row">${chips}</div></div>`;
+          })
+          .join('');
+        body = `<p class="wharf-note">${t('Pick a resource to give each player. A player with no goods swaps nothing.')}</p>${rows}`;
+        break;
+      }
       default:
         body = '';
     }
-    const confirm = info.pick === 'dice' ? `<button class="primary" data-action="omen-confirm" ${this.omenDice[0] && this.omenDice[1] ? '' : 'disabled'}>${t('Roll these')}</button>` : '';
+    const confirm =
+      info.pick === 'dice'
+        ? `<button class="primary" data-action="omen-confirm" ${this.omenDice[0] && this.omenDice[1] ? '' : 'disabled'}>${t('Roll these')}</button>`
+        : info.pick === 'swaps'
+          ? `<button class="primary" data-action="wharf-confirm" ${this.wharfGives.some((r) => r) ? '' : 'disabled'}>${t('Swap')}</button>`
+          : '';
     return this.wrapModal('hallPick', `
       <h2>${art(card)} ${hallCardName(card)}</h2><p>${hallCardText(card)}</p>
       ${body}

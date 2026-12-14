@@ -1,5 +1,5 @@
 import { paysOn, tokenPips } from './board';
-import { Game, WARDEN_MIN, handSize, isGood, resCount } from './game';
+import { Game, WARDEN_MIN, goodsCount, handSize, isGood, resCount } from './game';
 import {
   COSTS,
   GOODS,
@@ -400,6 +400,17 @@ function hallCardPlay(game: Game, pid: number, card: HallCard, force: boolean): 
     case 'levy': {
       const r = argmax([...RESOURCES], (x) => others.reduce((s, o) => s + Math.min(2, o.hand[x]), 0) * (p.hand[x] < (goal[x] ?? 0) ? 2 : 1));
       return { params: { res: r! } };
+    }
+    case 'wharf': {
+      // A resource for each opponent holding goods: the ones it has most to spare of.
+      const hand = { ...p.hand };
+      const gives = game.players.map((o) => {
+        if (o.id === pid || goodsCount(o.goods) === 0) return null;
+        const r = argmax(RESOURCES.filter((x) => hand[x] > 0), (x) => hand[x] - (goal[x] ?? 0));
+        if (r !== null) hand[r]--;
+        return r;
+      });
+      return { params: { gives } };
     }
     case 'bazaar': {
       const g = argmax([...GOODS], (x) => others.filter((o) => o.goods[x] > 0).length * 2 + goodNeed(game, pid, x) * 0.1);

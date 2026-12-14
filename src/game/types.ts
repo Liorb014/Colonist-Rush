@@ -575,7 +575,7 @@ export type HallTarget =
   | 'twoHexes';
 
 /** What a hall card asks you to choose in a window before it is played. */
-export type HallPick = 'player' | 'resource' | 'good' | 'trade' | 'hall' | 'dice';
+export type HallPick = 'player' | 'resource' | 'good' | 'trade' | 'hall' | 'dice' | 'swaps';
 
 /** The choices that come with a hall card. */
 export interface HallParams {
@@ -589,6 +589,8 @@ export interface HallParams {
   trade?: TradeCard;
   hall?: Hall;
   dice?: [number, number];
+  /** Busy Wharf: the resource given to each player, by seat (null: none). */
+  gives?: Array<Resource | null>;
 }
 
 export interface HallCardInfo {
@@ -619,8 +621,9 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
     hall: 'harbor',
     label: 'Busy Wharf',
     icon: '📦',
-    text: 'Every opponent holding goods swaps with you: you give them 1 resource (the one you hold most of), they give you 1 good (the one they hold most of).',
+    text: 'Every opponent holding goods swaps with you: you choose 1 of your resources to give each of them, and they give you 1 good (the one they hold most of).',
     count: 2,
+    pick: 'swaps',
   },
   broker: { hall: 'harbor', label: 'Broker', icon: '🤝', text: 'Pick an opponent with more points than you: take 2 of their cards (resources or goods) at random.', count: 2, pick: 'player' },
   convoy: { hall: 'harbor', label: 'Convoy', icon: '⛵', text: 'Name a resource or a good: for the rest of your turn the bank takes it 2:1.', count: 2, pick: 'trade' },

@@ -607,12 +607,24 @@ describe('the rest of the hall cards', () => {
     me.hand = { ...emptyRes(), clay: 2 };
     a.goods.steel = 2;
     b.goods.charts = 1;
-    play(game, 'wharf');
+    // Busy Wharf: the player chooses what each opponent gets; nothing of theirs goes without a choice.
+    expect(() => play(game, 'wharf', undefined, { gives: [null, null, null] })).toThrow('Choose a resource to give');
+    expect(() => play(game, 'wharf', undefined, { gives: [null, 'iron', null] })).toThrow('You do not have those cards');
+    play(game, 'wharf', undefined, { gives: [null, 'clay', 'clay'] });
     expect(me.goods).toEqual({ cloth: 0, steel: 1, charts: 1 });
     expect([a.hand.clay, b.hand.clay, me.hand.clay]).toEqual([1, 1, 0]);
     const line = game.log.at(-1)!;
     expect(line.k).toBe('wharf');
     expect(line.secret).toEqual({ to: [0, 2], p: { res: 'clay', good: 'charts' } });
+    // Only the opponent picked gets a resource; one with no goods swaps nothing.
+    me.hand = { ...emptyRes(), timber: 1, fiber: 1 };
+    a.goods = { cloth: 1, steel: 0, charts: 0 };
+    b.goods = { cloth: 0, steel: 0, charts: 0 };
+    play(game, 'wharf', undefined, { gives: [null, 'fiber', 'timber'] });
+    expect(me.hand).toEqual({ ...emptyRes(), timber: 1 });
+    expect(a.hand.fiber).toBe(1);
+    expect(b.hand.timber).toBe(0);
+    expect(me.goods.cloth).toBe(1);
   });
 
   it('Broker and Informer take from the player picked', () => {

@@ -266,6 +266,11 @@ function hallParamsArg(p: unknown, size: { vertices: number; edges: number; hexe
     out.trade = o.trade as TradeCard;
   }
   if (o.hall !== undefined) out.hall = hallArg(o.hall);
+  if (o.gives !== undefined) {
+    const gv = o.gives as unknown[];
+    check(Array.isArray(gv) && gv.length === size.players, 'Bad swaps');
+    out.gives = gv.map((r) => (r === null ? null : resArg(r)));
+  }
   if (o.dice !== undefined) {
     const d = o.dice as unknown[];
     check(Array.isArray(d) && d.length === 2 && d.every((x) => isInt(x) && x >= 1 && x <= 6), 'Bad dice');
@@ -2052,11 +2057,12 @@ export class Game {
         break;
       }
       case 'wharf': {
+        // The player chose which resource goes to each opponent; each gives back the good they hold most of (none: no swap).
         this.addLog('card', 'hallPlay', { name: p.name, card }, pid);
         for (const o of others) {
-          const r = mostOf(RESOURCES, p.hand);
+          const r = params.gives?.[o.id] ?? null;
           const g = mostOf(GOODS, o.goods);
-          if (!r || !g) continue;
+          if (!r || !g || p.hand[r] <= 0) continue;
           p.hand[r]--;
           o.hand[r]++;
           o.goods[g]--;
@@ -2382,6 +2388,13 @@ export class Game {
       case 'dice':
         check(params.dice !== undefined, 'Choose the dice');
         break;
+      case 'swaps': {
+        const gives = params.gives ?? [];
+        check(gives.length === this.players.length && !gives[pid] && gives.some((r) => r), 'Choose a resource to give');
+        const hand = this.players[pid].hand;
+        check(RESOURCES.every((r) => gives.filter((x) => x === r).length <= hand[r]), 'You do not have those cards');
+        break;
+      }
     }
     if (card === 'turncoat') {
       const free = this.turncoatSpots(pid, vertex!);

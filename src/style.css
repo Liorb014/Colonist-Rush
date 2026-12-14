@@ -3316,6 +3316,35 @@ svg.board {
   font-size: 0.7rem;
   color: var(--muted);
 }
+.wharf-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.wharf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+}
+.wharf-row .chips {
+  flex-wrap: nowrap;
+  justify-content: center;
+}
+.wharf-who {
+  font-weight: 700;
+}
+.wharf-dot {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  margin-inline-end: 6px;
+}
+.wharf-row .chip.sel {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+  filter: brightness(1.25);
+}
 .picks {
   font-size: 1.6rem;
   text-align: center;
