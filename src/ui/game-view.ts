@@ -2513,7 +2513,12 @@ export class GameView {
     const canOffer = g.tradeOpen() && g.mayOffer(this.meId) && !other && (g.rules.rushMode || this.myTurn);
     let note = '';
     if (other) note = t('{name}’s offer is on the table. Answer it first.', { name: other.name });
-    else if (!canOffer) note = g.rules.rushMode ? t('Deals can be made once the dice are rolled.') : t('Deals with other players happen on your own turn, after the roll.');
+    else if (!canOffer)
+      note = !g.rules.rushMode
+        ? t('Deals with other players happen on your own turn, after the roll.')
+        : g.phase === 'discard'
+          ? t('Deals wait until everyone has discarded.')
+          : t('Deals can be made once the dice are rolled.');
 
     // Guards & Raiders: goods can be part of a deal too, on a row after the five resources.
     const kinds: TradeCard[] = g.rules.raiders ? [...TRADE_CARDS] : [...RESOURCES];

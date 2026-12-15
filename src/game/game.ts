@@ -889,9 +889,13 @@ export class Game {
     return this.rules.rushMode && (this.rules.dice !== 'physics' || p.isBot);
   }
 
-  /** Can deals between players happen now? On the current player's turn after the roll, or any time in Rush mode. */
+  /**
+   * Can deals between players happen now? On the current player's turn after the roll, or in Rush mode
+   * at any moment (the Robber's move included) except while cards are being discarded.
+   */
   tradeOpen(): boolean {
-    return this.phase === 'main' || (this.rules.rushMode && (this.phase === 'roll' || this.phase === 'trailblazer'));
+    if (this.phase === 'main') return true;
+    return this.rules.rushMode && this.phase !== 'setup' && this.phase !== 'over' && this.phase !== 'discard';
   }
 
   /** May this player propose a deal to the others right now? */

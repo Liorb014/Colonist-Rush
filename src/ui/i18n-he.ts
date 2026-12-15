@@ -136,6 +136,7 @@ export const HE: Record<string, string> = {
   "Custom": "מותאמת אישית",
   "Custom map": "מפה אישית",
   "Deals can be made once the dice are rolled.": "אפשר לעשות עסקאות אחרי שהקוביות הוטלו.",
+  "Deals wait until everyone has discarded.": "עסקאות מחכות עד שכולם משליכים קלפים.",
   "Deals with other players happen on your own turn, after the roll.": "עסקאות עם שחקנים אחרים נעשות בתור שלכם, אחרי ההטלה.",
   "Decline": "דחייה",
   "Defeat:": "תבוסה:",
