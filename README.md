@@ -61,7 +61,7 @@ For games to outlive an update, the old and the new server must share the key th
 
 **How many are playing:** whenever the number changes (looked at every 10 seconds), the server writes a line like `[stats] rooms=2 players=5` to its log (Render's **Logs**): the people connected right now and the rooms they are in. Bots don't count, and the line never names a room or a player.
 
-The same numbers are at `/api/stats` on the site (`{"rooms":2,"players":5,"lastPlayerAt":…,"startedAt":…}`), for the owner alone: they answer only a request with `Authorization: Bearer <key>`, where the key is the `STATS_KEY` set on the server (without it, the address answers 404). OilToFly's activity page (`/live/` there) shows them. They are counts only, never a room code or a name. Opening it wakes a sleeping free service, like any visit.
+The same numbers are at `/api/stats` on the site (`{"rooms":2,"players":5,"bots":1,"visitors":3,"memoryMb":120,"memoryLimitMb":512,"lastPlayerAt":…,"startedAt":…}`: bots in those rooms; visitors with the game open but not in an online room, counted from a random id each tab sends to `/api/here` every 30 seconds while on screen; the server's memory now and its limit), for the owner alone: they answer only a request with `Authorization: Bearer <key>`, where the key is the `STATS_KEY` set on the server (without it, the address answers 404). OilToFly's activity page (`/live/` there) shows them. They are counts only, never a room code or a name. Opening it wakes a sleeping free service, like any visit.
 
 ## Game options
 

@@ -496,6 +496,26 @@ interface ServerEvent {
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 
+const readText = (file: string): string | null => {
+  try {
+    return readFileSync(file, 'utf8').trim();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The memory the server uses now and its limit, in MB: the container's own numbers where the host runs
+ * one (what Render's Metrics shows), else this process's, with no limit known.
+ */
+export function memoryNow(): { memoryMb: number; memoryLimitMb: number | null } {
+  const bytes = (v: string | null) => (v && /^\d+$/.test(v) && Number(v) < 2 ** 50 ? Number(v) : null);
+  const used = bytes(readText('/sys/fs/cgroup/memory.current') ?? readText('/sys/fs/cgroup/memory/memory.usage_in_bytes'));
+  const limit = bytes(readText('/sys/fs/cgroup/memory.max') ?? readText('/sys/fs/cgroup/memory/memory.limit_in_bytes'));
+  const mb = (b: number) => Math.round(b / 1048576);
+  return { memoryMb: mb(used ?? process.memoryUsage().rss), memoryLimitMb: limit === null ? null : mb(limit) };
+}
+
 /** Headers that let the owner's activity page, served from another address, ask with its key. */
 const STATS_CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -523,6 +543,10 @@ interface ServerReport {
 }
 
 const EVENTS_KEPT = 60;
+/** A tab that said "I'm here" this recently still has the game open (it says so every 30 seconds while on screen). */
+const HERE_MS = 75_000;
+/** At most this many open tabs are remembered, so the list can't be grown without end. */
+const HERE_MAX = 20_000;
 
 /** Reads a request body of at most `limit` bytes; `done` gets null when it is longer. */
 function readBody(req: IncomingMessage, limit: number, done: (body: string | null) => void): void {
@@ -566,6 +590,8 @@ export class GameServer {
   private readonly statsTimer: Timer | null;
   /** The numbers in the last `[stats]` line, so a line is written only when they change. */
   private lastStats = 'rooms=0 players=0';
+  /** Tabs with the game open (a random id each, see src/net/here.ts) and when each last said so. */
+  private readonly here = new Map<string, number>();
   /** When someone was last seen connected (looked at with each `[stats]` check and each `/api/stats`); null since the start. */
   private lastPlayerAt: number | null = null;
   private http: Server | null = null;
@@ -648,16 +674,29 @@ export class GameServer {
     if (this.events.length > EVENTS_KEPT) this.events.shift();
   }
 
-  /** People connected right now (bots don't count), and the rooms with at least one of them in it. */
-  stats(): { rooms: number; players: number } {
+  /**
+   * People connected right now, the rooms with at least one of them in it, the bots playing in those rooms,
+   * and visitors: open tabs of the game beyond those players (on the start screen, or playing offline).
+   */
+  stats(): { rooms: number; players: number; bots: number; visitors: number } {
     let rooms = 0;
     let players = 0;
+    let bots = 0;
     for (const room of this.rooms.values()) {
       const here = room.seats.filter((s) => s.kind === 'human' && s.socket).length;
-      if (here) rooms++;
+      if (!here) continue;
+      rooms++;
       players += here;
+      bots += room.seats.filter((s) => s.kind === 'bot').length;
     }
-    return { rooms, players };
+    return { rooms, players, bots, visitors: Math.max(0, this.openTabs() - players) };
+  }
+
+  /** Tabs that said they have the game open in the last HERE_MS; forgets older ones. */
+  private openTabs(): number {
+    const since = Date.now() - HERE_MS;
+    for (const [id, at] of this.here) if (at < since) this.here.delete(id);
+    return this.here.size;
   }
 
   /**
@@ -680,7 +719,7 @@ export class GameServer {
    * (`/api/instance`, with `?events` the diary too), a room handed over by the
    * server this one replaced (`/api/handoff`) and that server's last words
    * (`/api/report`), plus how many are playing now for the owner's activity
-   * page (`/api/stats`, only with the key in STATS_KEY). Returns false for any other request.
+   * page (`/api/stats`, only with the key in STATS_KEY) and the open tabs it counts (`/api/here`). Returns false for any other request.
    */
   handleHttp(req: IncomingMessage, res: ServerResponse): boolean {
     let url: URL;
@@ -710,9 +749,21 @@ export class GameServer {
       }
       const now = this.stats();
       if (now.players) this.lastPlayerAt = Date.now();
-      const body = { game: 'Colonist Rush', ...now, lastPlayerAt: iso(this.lastPlayerAt), startedAt: iso(this.startedAt) };
+      const body = { game: 'Colonist Rush', ...now, ...memoryNow(), lastPlayerAt: iso(this.lastPlayerAt), startedAt: iso(this.startedAt) };
       res.writeHead(200, { ...STATS_CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
+      return true;
+    }
+    if (url.pathname === '/api/here' && req.method === 'POST') {
+      // A tab saying it has the game open: a random id only. Counted in /api/stats as a visitor.
+      readBody(req, 64, (body) => {
+        if (res.headersSent) return;
+        if (body === null) return void res.writeHead(413, { Connection: 'close' }).end();
+        if (!/^[\w-]{8,64}$/.test(body)) return void res.writeHead(400).end();
+        if (this.here.size >= HERE_MAX && !this.here.has(body)) this.openTabs();
+        if (this.here.size < HERE_MAX || this.here.has(body)) this.here.set(body, Date.now());
+        res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+      });
       return true;
     }
     if (url.pathname === '/api/instance' && req.method === 'GET') {
