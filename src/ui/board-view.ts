@@ -216,11 +216,13 @@ class Painter {
   }
 
   /** The peddler's cart, at the left of its tile on a disc in its owner's colour. */
-  peddler(h: Hex, color: string): string {
+  peddler(h: Hex, color: string, res?: Resource): string {
     const m = this.p(h.x - 0.46, h.y + 0.3);
+    // On gold, the resource its owner picked to trade 2:1, small beside the cart.
+    const pick = res ? `<use href="#art-${res}" x="${f(m.x + 0.12)}" y="${f(m.y - 0.62)}" width="0.3" height="0.3" class="peddler-res" />` : '';
     return `<g class="peddler" aria-label="The peddler">
       <ellipse cx="${f(m.x)}" cy="${f(m.y)}" rx="0.25" ry="${f(0.25 * Math.max(0.6, this.look.tilt))}" fill="${color}" class="peddler-disc" />
-      <use href="#art-peddler" x="${f(m.x - 0.27)}" y="${f(m.y - 0.44)}" width="0.54" height="0.54" />
+      <use href="#art-peddler" x="${f(m.x - 0.27)}" y="${f(m.y - 0.44)}" width="0.54" height="0.54" />${pick}
     </g>`;
   }
 
@@ -586,7 +588,7 @@ export function renderBoard(game: Game, hl: Highlight, look: BoardLook = LOOK_3D
   }
   if (game.peddler) {
     const ph = hexes[game.peddler.hex];
-    things.push({ y: ph.y + 0.3, svg: pt.peddler(ph, game.players[game.peddler.owner].color) });
+    things.push({ y: ph.y + 0.3, svg: pt.peddler(ph, game.players[game.peddler.owner].color, game.peddler.res) });
   }
   things.sort((a, b) => a.y - b.y);
   out.push(`<g class="pieces">${things.map((t) => t.svg).join('')}</g>`);

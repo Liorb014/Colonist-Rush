@@ -278,6 +278,8 @@ export class GameView {
   private cardSel: number | null = null;
   /** The hall card whose choice window is open, and the dice chosen for an Omen. */
   private hallPick: HallCard | null = null;
+  /** A Peddler card's gold tile, waiting for the resource it will trade 2:1. */
+  private peddlerHex: number | null = null;
   private omenDice: [number, number] = [0, 0];
   /** Busy Wharf: the resource I give each player, by seat. */
   private wharfGives: Array<Resource | null> = [];
@@ -992,10 +994,21 @@ export class GameView {
     return this.trailShips ? 'ship' : 'road';
   }
 
+  /** What the peddler's owner trades 2:1, for its badge: " · Grain 2:1" (nothing on a desert). */
+  private peddlerDeal(): string {
+    const r = this.g.peddlerRes();
+    return r ? ` · ${art(r)} ${resName(r)} 2:1` : '';
+  }
+
   private clickHex(h: number): void {
     if (this.mode === 'peddler') {
       this.mode = null;
-      this.act({ type: 'playHallCard', card: 'peddler', params: { hexes: [h] } });
+      // Gold is no resource: the player picks the one the peddler trades 2:1 there.
+      if (this.g.board.hexes[h].terrain === 'gold') {
+        this.peddlerHex = h;
+        this.hallPick = 'peddler';
+        this.modal = 'hallPick';
+      } else this.act({ type: 'playHallCard', card: 'peddler', params: { hexes: [h] } });
     } else if (this.mode === 'tinkerer') {
       // Two tiles: the first stays marked until the second is picked (a second click on it takes it back).
       const first = this.cardSel;
@@ -1093,6 +1106,11 @@ export class GameView {
         const card = this.hallPick;
         if (!card) break;
         const params: HallParams = {};
+        if (card === 'peddler') {
+          if (this.peddlerHex === null) break;
+          params.hexes = [this.peddlerHex];
+          params.res = arg as Resource;
+        }
         switch (HALL_CARD_INFO[card].pick) {
           case 'player':
             params.player = +arg;
@@ -1768,7 +1786,7 @@ export class GameView {
         const active = g.current === p.id && g.phase !== 'over';
         const waiting = g.waitingOn().includes(p.id) && g.phase !== 'setup';
         const crowns = g.rules.raiders ? art('crown').repeat(g.crownsOf(p.id)) : '';
-        const badges = `${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}${g.peddler?.owner === p.id ? art('peddler') : ''}`;
+        const badges = `${g.wardenHolder === p.id ? art('scout') : ''}${p.defender ? art('guard') : ''}${crowns}${p.honors ? art('honor') : ''}${g.peddler?.owner === p.id ? art('peddler') : ''}${g.peddler?.owner === p.id && g.peddler.res ? art(g.peddler.res) : ''}`;
         // Guards & Raiders has hall cards where other games have development cards.
         const cards = g.rules.raiders ? `${art('hallcard')}${hallCardTotal(p)}` : `${art('card')}${cardTotal(p)}`;
         // The road counter, as in the side panel's player boxes; gold for the holder of the Longest Road.
@@ -1992,7 +2010,7 @@ export class GameView {
           p.defender ? `<span class="badge">${art('guard')} ${t('Defender')}${p.defender > 1 ? ` ×${p.defender}` : ''}</span>` : '',
           ...HALLS.filter((h) => g.crowns[h] === p.id).map((h) => `<span class="badge crown" title="${t('Holds the crown of this hall: +2 VP')}">${art('crown')} ${hallName(h)}</span>`),
           p.honors ? `<span class="badge" title="${t('Victory point hall cards, shown at once')}">${art('honor')} ${t('Honors')}${p.honors > 1 ? ` ×${p.honors}` : ''}</span>` : '',
-          g.peddler?.owner === p.id ? `<span class="badge" title="${hallCardText('peddler')}">${art('peddler')} ${hallCardName('peddler')}</span>` : '',
+          g.peddler?.owner === p.id ? `<span class="badge" title="${hallCardText('peddler')}">${art('peddler')} ${hallCardName('peddler')}${this.peddlerDeal()}</span>` : '',
         ].join('');
         const halls = g.rules.raiders
           ? `<div class="stats halls-stats">
@@ -2139,7 +2157,12 @@ export class GameView {
     const chip = (x: string, label: string, ok = true, title = '') =>
       `<button class="chip" data-action="hall-pick" data-arg="${x}" ${ok ? '' : 'disabled'}${title ? ` title="${title}"` : ''}>${art(x as TradeCard)}<small>${label}</small></button>`;
     let body: string;
-    switch (info.pick) {
+    switch (card === 'peddler' ? 'peddlerGold' : info.pick) {
+      case 'peddlerGold':
+        // The peddler on a gold tile: one resource to trade 2:1.
+        body = `<p class="wharf-note">${t('The peddler is on gold: pick the one resource you will trade 2:1.')}</p>
+          <div class="chips res-row">${RESOURCES.map((r) => chip(r, resName(r))).join('')}</div>`;
+        break;
       case 'player': {
         const who = g.hallVictims(this.meId, card);
         body = `<div class="choices">${who

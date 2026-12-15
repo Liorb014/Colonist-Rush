@@ -624,7 +624,7 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
     hall: 'harbor',
     label: 'Peddler',
     icon: '🛒',
-    text: 'Put the peddler on a land tile beside your buildings: you trade its resource 2:1 while it stays, and it is worth 1 VP while you hold it.',
+    text: 'Put the peddler on a land tile beside your buildings: you trade its resource 2:1 while it stays (on a gold tile, one resource you pick), and it is worth 1 VP while you hold it.',
     count: 6,
     target: 'hex',
   },
@@ -698,6 +698,8 @@ export const HALL_CARD_INFO: Record<HallCard, HallCardInfo> = {
 export interface Peddler {
   hex: number;
   owner: number;
+  /** On a gold tile: the one resource its owner chose to trade 2:1 (gold is not a resource itself). */
+  res?: Resource;
 }
 
 /** Why a player is owed resources of their choice: gold, the Lore Hall, a hall card, or a tie for the strongest defense. */

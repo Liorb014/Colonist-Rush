@@ -592,7 +592,7 @@ export const HE: Record<string, string> = {
   "Build a wall around one of your cities for free.": "בנו חומה סביב אחת הערים שלכם בחינם.",
   "Observatory": "מצפה כוכבים",
   "Peddler": "רוכל",
-  "Put the peddler on a land tile beside your buildings: you trade its resource 2:1 while it stays, and it is worth 1 VP while you hold it.": "הציבו את הרוכל על משבצת יבשה ליד המבנים שלכם: כל עוד הוא שם, אתם סוחרים במשאב שלה 2:1, והוא שווה נקודת ניצחון כל עוד הוא אצלכם.",
+  "Put the peddler on a land tile beside your buildings: you trade its resource 2:1 while it stays (on a gold tile, one resource you pick), and it is worth 1 VP while you hold it.": "הציבו את הרוכל על משבצת יבשה ליד המבנים שלכם: כל עוד הוא שם, אתם סוחרים במשאב שלה 2:1 (על משבצת זהב, במשאב אחד שתבחרו), והוא שווה נקודת ניצחון כל עוד הוא אצלכם.",
   "Name a resource: every opponent gives you 2 of it, if they have them.": "בחרו משאב: כל יריב נותן לכם 2 ממנו, אם יש לו.",
   "Busy Wharf": "רציף שוקק",
   "Every opponent holding goods swaps with you: you choose 1 of your resources to give each of them, and they give you 1 good (the one they hold most of).": "כל יריב שמחזיק סחורות מחליף אתכם: אתם בוחרים משאב אחד שלכם לתת לכל אחד מהם, והוא נותן לכם סחורה אחת (זו שיש לו הכי הרבה ממנה).",
@@ -739,6 +739,7 @@ export const HE: Record<string, string> = {
   "drive that knight off": "לגרש את האביר הזה",
   "remove that road": "להסיר את הדרך הזו",
   "set up the peddler there": "להציב שם את הרוכל",
+  "The peddler is on gold: pick the one resource you will trade 2:1.": "הרוכל על זהב: בחרו משאב אחד שבו תסחרו 2:1.",
   "pick a number to swap": "לבחור מספר להחלפה",
   "place the knight that joins you": "להציב את האביר שמצטרף אליכם",
   "pick the number to swap it with": "לבחור את המספר שיתחלף איתו",
@@ -850,7 +851,7 @@ export const LOG_HE: Record<string, (p: LogParams) => string> = {
       : `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): החפיסה נגמרה, אז אף אחד לא מקבל קלף.`,
   eventHallNone: (p) => `אירוע ${hallIcon(p)} ${heHall(p)} (קובייה אדומה ${num(p, 'red')}): לאף אחד עוד אין רמה ${num(p, 'n')} ומעלה בהיכל הזה, אז אף אחד לא מקבל קלף.`,
   peddler: (p) =>
-    `${name(p)}: ${hallCard(p)} — הרוכל פותח דוכן ב${heTerrain(p.terrain as Terrain)}${p.from ? ` ועוזב את ${name(p, 'from')}` : ''} (+1 נק׳).`,
+    `${name(p)}: ${hallCard(p)} — הרוכל פותח דוכן ב${heTerrain(p.terrain as Terrain)}${p.res ? ` וסוחר ב${heRes(p.res as Resource)} 2:1` : ''}${p.from ? ` ועוזב את ${name(p, 'from')}` : ''} (+1 נק׳).`,
   levy: (p) => `${name(p)}: ${hallCard(p)} על ${heRes(p.res as Resource)} — נאספו ${num(p, 'n')}.`,
   wharf: (p) =>
     p.res

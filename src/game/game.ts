@@ -1093,7 +1093,7 @@ export class Game {
   tradeRatio(pid: number, card: TradeCard): number {
     const hall = this.rules.raiders && this.players[pid].halls.harbor >= HALL.ability;
     // A Convoy card, and the peddler on a tile of this resource, make it 2:1.
-    const deal = (this.convoy?.pid === pid && this.convoy.card === card) || (this.peddler?.owner === pid && this.board.hexes[this.peddler.hex].terrain === card);
+    const deal = (this.convoy?.pid === pid && this.convoy.card === card) || (this.peddler?.owner === pid && this.peddlerRes() === card);
     if (deal) return 2;
     if (isGood(card)) return hall ? 2 : 4;
     return Math.min(this.harborRatio(pid, card), hall ? 3 : 4);
@@ -1152,6 +1152,14 @@ export class Game {
       this.guards[v]?.owner !== owner &&
       !vertices[v].edges.some((x) => x !== e && (this.roads[x] === owner || this.ships[x] === owner));
     return this.roads.flatMap((owner, e) => (owner !== null && (open(e, edges[e].a, owner) || open(e, edges[e].b, owner)) ? [e] : []));
+  }
+
+  /** The resource the peddler's owner trades 2:1: its tile's, or on a gold tile the one they chose (none on a desert). */
+  peddlerRes(): Resource | null {
+    if (!this.peddler) return null;
+    const t = this.board.hexes[this.peddler.hex].terrain;
+    if (isResource(t)) return t;
+    return t === 'gold' ? (this.peddler.res ?? null) : null;
   }
 
   /** Land tiles beside this player's buildings where a Peddler card can put the peddler. */
@@ -2219,9 +2227,11 @@ export class Game {
       case 'peddler': {
         const hex = params.hexes![0];
         const before = this.peddler && this.peddler.owner !== pid ? this.players[this.peddler.owner] : null;
-        this.peddler = { hex, owner: pid };
         const terrain = this.board.hexes[hex].terrain ?? 'wasteland';
-        this.addLog('card', 'peddler', { name: p.name, card, terrain, ...(before ? { from: before.name, fid: before.id } : {}) }, pid);
+        // On gold the player names the one resource it trades 2:1.
+        const res = terrain === 'gold' ? params.res : undefined;
+        this.peddler = res ? { hex, owner: pid, res } : { hex, owner: pid };
+        this.addLog('card', 'peddler', { name: p.name, card, terrain, ...(res ? { res } : {}), ...(before ? { from: before.name, fid: before.id } : {}) }, pid);
         break;
       }
       case 'levy': {
@@ -2546,6 +2556,10 @@ export class Game {
         break;
       case 'hex':
         check(params.hexes?.length === 1 && spots.includes(params.hexes[0]), 'Pick one of the glowing tiles');
+        // The peddler on gold trades one resource of the player's choice.
+        if (card === 'peddler' && this.board.hexes[params.hexes[0]].terrain === 'gold') {
+          check(params.res !== undefined && (RESOURCES as readonly string[]).includes(params.res), 'Choose a resource');
+        }
         break;
       case 'twoHexes': {
         const h = params.hexes;
