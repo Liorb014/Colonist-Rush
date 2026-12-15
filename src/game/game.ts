@@ -143,10 +143,11 @@ const RUSH_ACTIONS = new Set<Action['type']>([
 ]);
 
 /**
- * Hall cards played only on their holder's own turn, even in Rush mode: they hand the game a step of
- * its own (Plunder's Robber, free roads, a rival's cards to choose from, discards) or set the dice.
+ * Hall cards that hand the game a step of its own (the Robber, free roads, a rival's cards to choose from,
+ * discards) or set the dice. In Rush mode anyone may play them on anyone's turn, before or after its roll,
+ * once any step under way is over; the one who played them takes that step (see stepBy).
  */
-const TURN_HALL_CARDS: ReadonlySet<HallCard> = new Set<HallCard>(['stormcaller', 'envoy', 'unrest', 'informer', 'scholar', 'omen']);
+const STEP_HALL_CARDS: ReadonlySet<HallCard> = new Set<HallCard>(['stormcaller', 'envoy', 'unrest', 'informer', 'scholar', 'omen']);
 
 /** Development cards a Rush-mode player may play outside their own turn. */
 const OFF_TURN_CARDS = new Set<CardType>(['windfall', 'embargo']);
@@ -364,6 +365,8 @@ export class Game {
   chasing = false;
   /** Rush mode: the player whose knight chases the Robber on someone else's turn; they move it and rob in that player's place. */
   stormBy: number | null = null;
+  /** Rush mode: the player who played a hall card on someone else's turn and now takes the step it handed the game (free roads, the Informer's pick). */
+  stepBy: number | null = null;
   phase: Phase = 'setup';
   current: number;
   turn = 0;
@@ -555,7 +558,7 @@ export class Game {
               cards: [],
               freshCards: [],
               // An Informer card shows the player looked at's hall cards to the current player alone.
-              hallCards: this.phase === 'informer' && p.id === this.informerFrom && viewer === this.current ? p.hallCards : [],
+              hallCards: this.phase === 'informer' && p.id === this.informerFrom && viewer === this.mover ? p.hallCards : [],
               handCount: resCount(p.hand) + goodsCount(p.goods),
               cardCount: p.cards.length + p.freshCards.length,
               hallCardCount: p.hallCards.length,
@@ -585,6 +588,7 @@ export class Game {
       raider: this.raider,
       chasing: this.chasing,
       stormBy: this.stormBy,
+      stepBy: this.stepBy,
       phase: this.phase,
       current: this.current,
       turn: this.turn,
@@ -648,6 +652,7 @@ export class Game {
     this.raider = s.raider;
     this.chasing = s.chasing ?? false;
     this.stormBy = s.stormBy ?? null;
+    this.stepBy = s.stepBy ?? null;
     this.phase = s.phase;
     this.current = s.current;
     this.turn = s.turn;
@@ -720,7 +725,8 @@ export class Game {
     const anyTime = a.type === 'discard' || a.type === 'respondTrade' || a.type === 'takeGold' || a.type === 'dropHallCard';
     const rush = this.rules.rushMode && RUSH_ACTIONS.has(a.type);
     // The Robber is moved, and the robbing done, by whoever sent it off: in Rush mode a knight may chase it on someone else's turn.
-    if (a.type === 'moveStorm' || a.type === 'steal') check(pid === this.mover, 'Wait for your turn');
+    // So are the free roads and the Informer's pick of a hall card played on someone else's turn.
+    if (a.type === 'moveStorm' || a.type === 'steal' || a.type === 'takeInformerCard' || a.type === 'endFreeRoads') check(pid === this.mover, 'Wait for your turn');
     else if (!anyTime && !rush) check(pid === this.current, 'Wait for your turn');
     const { vertices, edges, hexes } = this.board;
     const n = this.players.length;
@@ -789,6 +795,8 @@ export class Game {
         return this.takeInformerCard(hallCardArg(a.card));
       case 'dropHallCard':
         return this.dropHallCard(pid, hallCardArg(a.card));
+      case 'endFreeRoads':
+        return this.endFreeRoads();
       case 'endTurn':
         return this.endTurn();
       default:
@@ -1105,21 +1113,30 @@ export class Game {
     return this.rules.raiders && level < HALL.max && p.goods[HALL_INFO[hall].good] >= level + 1 - discount;
   }
 
-  /** May this player play hall cards now? On their own turn after the roll; in Rush mode at any moment (some cards only on their turn). */
+  /** May this player play hall cards now? On their own turn after the roll; in Rush mode at any moment. */
   mayPlayHallCards(pid: number): boolean {
     return this.rules.raiders && ((pid === this.current && this.phase === 'main') || (this.rules.rushMode && this.mayBuild(pid)));
   }
 
   /**
    * May this player play this hall card now? On their own turn after the roll (an Alchemist before it).
-   * Rush mode: any moment, except the cards of TURN_HALL_CARDS, which wait for their own turn (before or after the roll).
+   * Rush mode: at any moment of anyone's turn, before or after its roll. The cards of STEP_HALL_CARDS wait
+   * until any step under way (the Robber, free roads, discards, an Informer's pick) is over, and the
+   * Omen, which sets the dice, is played before a roll.
    */
   mayPlayHallCard(pid: number, card: HallCard): boolean {
     if (!this.rules.raiders) return false;
     const mine = pid === this.current;
     if (mine && (this.phase === 'main' || (this.phase === 'roll' && HALL_CARD_INFO[card].beforeRoll))) return true;
     if (!this.rules.rushMode || !this.mayBuild(pid)) return false;
-    return TURN_HALL_CARDS.has(card) ? mine && this.phase === 'roll' : true;
+    if (HALL_CARD_INFO[card].beforeRoll) return this.phase === 'roll';
+    return STEP_HALL_CARDS.has(card) ? this.phase === 'roll' || this.phase === 'main' : true;
+  }
+
+  /** Why this player cannot play this hall card now. */
+  private hallCardWait(pid: number, card: HallCard): string {
+    if (!this.rules.rushMode || !this.mayBuild(pid)) return 'Hall cards are played on your turn, after the roll';
+    return HALL_CARD_INFO[card].beforeRoll ? 'This card is played before a roll' : 'Wait for the step under way to finish';
   }
 
   /** All the cards a player holds, resources and goods (on the server, where nothing is hidden). */
@@ -1174,10 +1191,10 @@ export class Game {
       .map((o) => o.id);
   }
 
-  /** Informer: the current player takes the hall card they chose from the player they looked through. */
+  /** Informer: whoever played it (see mover) takes the hall card they chose from the player they looked through. */
   takeInformerCard(card: HallCard): void {
     check(this.phase === 'informer' && this.informerFrom !== null, 'There is no Informer card in play');
-    const p = this.currentPlayer;
+    const p = this.players[this.mover];
     const o = this.players[this.informerFrom!];
     check(o.hallCards.includes(card), 'They do not have that card');
     o.hallCards.splice(o.hallCards.indexOf(card), 1);
@@ -1187,7 +1204,7 @@ export class Game {
     // Everyone sees that a card was taken; only the two players see which.
     this.addLog('card', 'informer', { name: p.name, card: 'informer', victim: o.name, vid: o.id }, p.id, { to: [p.id, o.id], p: { took: card } });
     this.informerFrom = null;
-    this.phase = this.hasRolled ? 'main' : 'roll';
+    this.stepDone();
     this.emit();
   }
 
@@ -1360,9 +1377,13 @@ export class Game {
     });
   }
 
-  /** Who moves the Robber and robs now: the current player, or in Rush mode a player whose knight chases it on someone else's turn. */
+  /**
+   * Who takes the step the game waits on now (moving the Robber and robbing, free roads, an Informer's pick):
+   * the current player, or in Rush mode a player whose knight chases the Robber, or who played the hall card
+   * that started the step, on someone else's turn.
+   */
   get mover(): number {
-    return this.stormBy ?? this.current;
+    return this.stormBy ?? this.stepBy ?? this.current;
   }
 
   /** Players who must act before the game can move on: anyone still choosing (resources the turn paid them, a hall card to give up) comes first. */
@@ -1885,7 +1906,21 @@ export class Game {
   /** The Robber has moved (and robbed): the turn goes on where it was, before or after its roll. */
   private robberDone(): void {
     this.stormBy = null;
+    this.stepDone();
+  }
+
+  /** A step a card handed the game is over: the turn goes on where it was, before or after its roll. */
+  private stepDone(): void {
+    this.stepBy = null;
     this.phase = this.hasRolled ? 'main' : 'roll';
+  }
+
+  /** Rush mode: stops placing the free roads of a hall card played on someone else's turn before they are all down (on your own turn, you end it instead). */
+  endFreeRoads(): void {
+    check(this.phase === 'trailblazer' && this.stepBy !== null, 'There are no free roads to place');
+    this.freeRoads = 0;
+    this.stepDone();
+    this.emit();
   }
 
   /** Whoever moved the Robber takes 1 random card (a resource or a good) from `target`. */
@@ -1944,9 +1979,9 @@ export class Game {
     }
   }
 
-  /** Trailblazer roads and ships are the current player's, and free. */
+  /** Free roads and ships are the current player's, or (Rush mode) those of whoever played the card that gave them. */
   private freeBuild(pid: number): boolean {
-    return this.phase === 'trailblazer' && pid === this.current;
+    return this.phase === 'trailblazer' && pid === this.mover;
   }
 
   buildRoad(e: number, pid = this.current): void {
@@ -1984,7 +2019,7 @@ export class Game {
       this.freeRoads--;
       if (this.freeRoads <= 0 || (this.validRoadSpots(p.id).length === 0 && this.validShipSpots(p.id).length === 0)) {
         this.freeRoads = 0;
-        this.phase = this.hasRolled ? 'main' : 'roll';
+        this.stepDone();
       }
     }
     this.updateLongestRoad();
@@ -2164,7 +2199,7 @@ export class Game {
    */
   playHallCard(card: HallCard, vertex?: number, params: HallParams = {}, pid = this.current): void {
     const p = this.players[pid];
-    check(this.mayPlayHallCard(pid, card), 'Hall cards are played on your turn, after the roll');
+    check(this.mayPlayHallCard(pid, card), this.hallCardWait(pid, card));
     check(p.hallCards.includes(card), 'You do not have that card');
     const useful = this.hallCardUseful(pid, card);
     // Check the card's choices before spending it.
@@ -2282,6 +2317,7 @@ export class Game {
       case 'stormcaller': {
         this.addLog('card', 'hallPlay', { name: p.name, card }, pid);
         this.sweep = true;
+        this.stormBy = pid === this.current ? null : pid;
         this.phase = 'storm';
         break;
       }
@@ -2311,6 +2347,7 @@ export class Game {
         if (owner.id === pid && (this.validRoadSpots(pid).length > 0 || this.validShipSpots(pid).length > 0)) {
           this.freeRoads = 1;
           this.freeRoadsBy = 'envoy';
+          this.stepBy = pid === this.current ? null : pid;
           this.phase = 'trailblazer';
         }
         break;
@@ -2347,6 +2384,7 @@ export class Game {
         const o = this.players[params.player!];
         this.addLog('card', 'informerLook', { name: p.name, card, victim: o.name, vid: o.id }, pid);
         this.informerFrom = o.id;
+        this.stepBy = pid === this.current ? null : pid;
         this.phase = 'informer';
         break;
       }
@@ -2485,6 +2523,7 @@ export class Game {
         this.addLog('card', 'hallPlay', { name: p.name, card }, pid);
         this.freeRoads = Math.min(2, p.roadsLeft + p.shipsLeft);
         this.freeRoadsBy = 'scholar';
+        this.stepBy = pid === this.current ? null : pid;
         this.phase = 'trailblazer';
         break;
       }
@@ -2738,6 +2777,8 @@ export class Game {
 
   endTurn(): void {
     check(this.phase === 'main' || this.phase === 'trailblazer', 'Finish your current step first');
+    // Rush mode: free roads from a card someone else played this turn are theirs to finish.
+    check(this.mover === this.current, 'Wait for the free roads to be placed');
     // Everyone picks what the turn paid them before it ends (when a turn timer runs out, autoPick picks for them).
     check(this.players.every((p) => p.goldOwed <= 0), 'Wait for everyone to pick their resources');
     check(this.players.every((p) => p.hallDrop <= 0), 'Wait for everyone to give up their extra hall cards');
@@ -2748,6 +2789,7 @@ export class Game {
     }
     this.freeRoads = 0;
     this.freeRoadsBy = null;
+    this.stepBy = null;
     if (this.convoy?.pid === this.current) this.convoy = null;
     // The current player's offer ends with their turn; in Rush mode others' offers stay open.
     if (this.tradeOffer && (!this.rules.rushMode || this.tradeOffer.from === this.current)) this.tradeOffer = null;

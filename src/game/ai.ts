@@ -778,7 +778,9 @@ export function botNeedsToAct(game: Game): boolean {
   if (game.phase === 'over') return false;
   if (pendingTradeResponder(game) !== null || goldBot(game) || dropBot(game)) return true;
   if (game.phase === 'discard') return game.players.some((p) => p.isBot && game.pendingDiscard[p.id] > 0);
-  return (game.currentPlayer.isBot && !awaitsPick(game) && game.stormBy === null) || rushBuilder(game) !== null;
+  // Rush mode: a step someone took on another's turn (a knight chasing the Robber, a hall card's free roads or pick) is theirs to finish.
+  const turnBot = game.mover === game.current ? game.currentPlayer.isBot && !awaitsPick(game) : game.players[game.mover].isBot;
+  return turnBot || rushBuilder(game) !== null;
 }
 
 /**
@@ -821,11 +823,17 @@ export function botStep(game: Game): boolean {
     return true;
   }
 
+  // Rush mode: a step someone took on another's turn is theirs to finish (a bot's when a player was taken over).
+  if (game.mover !== game.current) {
+    if (!game.players[game.mover].isBot) return false;
+    offTurnStep(game, game.mover);
+    return true;
+  }
+
   const pid = game.current;
   const p = game.players[pid];
   if (!p.isBot) return false;
-  // Rush mode: someone else's knight is chasing the Robber, and they move it.
-  if (awaitsPick(game) || game.stormBy !== null) return false;
+  if (awaitsPick(game)) return false;
 
   const budget = actionBudget.get(game);
   if (!budget || budget.turn !== game.turn) actionBudget.set(game, { turn: game.turn, count: 0 });
@@ -863,6 +871,27 @@ export function botStep(game: Game): boolean {
       return true;
     default:
       return false;
+  }
+}
+
+/** Rush mode: a bot finishes a step it took on someone else's turn (the Robber, free roads, an Informer's pick). */
+function offTurnStep(game: Game, pid: number): void {
+  switch (game.phase) {
+    case 'storm':
+      game.moveStorm(chooseStormHex(game, pid));
+      return;
+    case 'steal':
+      game.steal(chooseVictim(game));
+      return;
+    case 'informer':
+      game.takeInformerCard(chooseInformerCard(game, pid));
+      return;
+    case 'trailblazer': {
+      const next = bestExpansion(game, pid);
+      if (next) buildEdge(game, next, pid);
+      else game.endFreeRoads();
+      return;
+    }
   }
 }
 
@@ -920,6 +949,11 @@ export function forceMove(game: Game, pid: number): void {
         game.takeInformerCard(chooseInformerCard(game, pid));
         break;
       default:
+        // Rush mode: free roads from a hall card played on someone else's turn are given up; the turn is not theirs to end.
+        if (game.phase === 'trailblazer' && game.mover !== game.current) {
+          game.endFreeRoads();
+          break;
+        }
         if (game.tradeOffer?.from === pid) game.cancelTrade(pid);
         // The turn is up: whatever is still unpicked is picked for its owner.
         for (const o of game.players) if (o.goldOwed > 0) game.autoPick(o.id);

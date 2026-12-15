@@ -499,7 +499,7 @@ export class GameView {
     return this.g.current === this.meId;
   }
 
-  /** The turn waits on my move: my turn, or (Rush mode) the Robber my knight chases on someone else's turn. */
+  /** The turn waits on my move: my turn, or (Rush mode) a step of mine on someone else's turn: the Robber my knight chases, or the free roads or Informer's pick of a hall card I played. */
   private get myMove(): boolean {
     return this.g.mover === this.meId;
   }
@@ -881,7 +881,7 @@ export class GameView {
     } else if ((e.key === ' ' || e.key === 'r') && this.myTurn && g.phase === 'roll' && !this.byHand && !this.modal) {
       e.preventDefault();
       this.act({ type: 'roll' });
-    } else if (e.key === 'e' && this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal && !this.othersPicking().length) {
+    } else if (e.key === 'e' && this.myTurn && this.myMove && (g.phase === 'main' || g.phase === 'trailblazer') && !this.modal && !this.othersPicking().length) {
       this.act({ type: 'endTurn' });
     } else if (e.key === '+' || e.key === '=') this.camera.zoomBy(1.25);
     else if (e.key === '-' || e.key === '_') this.camera.zoomBy(0.8);
@@ -965,7 +965,7 @@ export class GameView {
   private clickEdge(e: number): void {
     const g = this.g;
     if (this.myTurn && g.phase === 'setup' && g.setupStage === 'road') this.act({ type: this.trailKind() === 'ship' ? 'placeSetupShip' : 'placeSetupRoad', edge: e });
-    else if (this.myTurn && g.phase === 'trailblazer') this.act({ type: this.trailKind() === 'ship' ? 'buildShip' : 'buildRoad', edge: e });
+    else if (this.myMove && g.phase === 'trailblazer') this.act({ type: this.trailKind() === 'ship' ? 'buildShip' : 'buildRoad', edge: e });
     else if (this.mode === 'road' || this.mode === 'ship') {
       const type = this.mode === 'ship' ? 'buildShip' : 'buildRoad';
       this.mode = null;
@@ -1033,6 +1033,9 @@ export class GameView {
       case 'end':
         this.mode = null;
         this.act({ type: 'endTurn' });
+        break;
+      case 'end-free-roads':
+        this.act({ type: 'endFreeRoads' });
         break;
       case 'mode': {
         const m = arg as Exclude<Mode, null>;
@@ -1374,10 +1377,11 @@ export class GameView {
     return `${card}${tHtml('Click a glowing spot to {what}.', { what: t(what) })} ${t('<kbd>Esc</kbd> cancels.')}`;
   }
 
-  /** When a hall card can be played: on my turn after the roll (an Alchemist before it; in Rush mode either). */
+  /** When a hall card can be played: on my turn after the roll (an Alchemist before it); in Rush mode at any moment, once the step under way is over (an Omen before a roll). */
   private hallWhen(card: HallCard): string {
-    if (HALL_CARD_INFO[card].beforeRoll) return t('(play on your turn, before the roll)');
-    return this.g.rules.rushMode ? t('(play on your turn)') : t('(play on your turn, after the roll)');
+    const rush = this.g.rules.rushMode;
+    if (HALL_CARD_INFO[card].beforeRoll) return rush ? t('(play before a roll)') : t('(play on your turn, before the roll)');
+    return rush ? t('(play once the step under way is over)') : t('(play on your turn, after the roll)');
   }
 
   /** Rush mode: a build picked on my own turn before the roll (or while the Robber moves) shows its spots. */
@@ -1415,7 +1419,7 @@ export class GameView {
         trailblazer: '{name} is placing free roads…',
       };
       const rush = this.canBuild ? ` <small class="rush-note">${art('rush')} ${t('Rush: build, buy, trade and play cards any time.')}</small>` : '';
-      return `<span class="dot" style="background:${g.currentPlayer.color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
+      return `<span class="dot" style="background:${g.players[g.mover].color}"></span>${t(doing[g.phase] ?? '{name}', { name })}${rush}`;
     }
     const picking = this.othersPicking();
     if (picking.length && g.phase === 'main') return t('Waiting for {names} to finish choosing: you can end your turn once they have.', { names: picking.join(', ') });
@@ -1887,7 +1891,7 @@ export class GameView {
       })
       .join('');
 
-    // Hall cards: played on my own turn after the roll (an Alchemist before it; in Rush mode most of them at any moment); the ones played on the board light it up first.
+    // Hall cards: played on my own turn after the roll (an Alchemist before it; in Rush mode at any moment); the ones played on the board light it up first.
     const hallCounts = new Map<HallCard, number>();
     for (const c of me.hallCards) hallCounts.set(c, (hallCounts.get(c) ?? 0) + 1);
     const hallCards = [...hallCounts.entries()]
@@ -1926,7 +1930,9 @@ export class GameView {
     const noCards = g.rules.raiders ? t('No hall cards yet') : t('No development cards yet');
     let turnBtn: string;
     if (this.myTurn && g.phase === 'roll' && !this.byHand) turnBtn = `<button class="primary big roll-btn" data-action="roll">${art('dice')} ${t('Roll')}</button>`;
-    else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && (g.phase === 'main' || g.phase === 'trailblazer') && !this.othersPicking().length ? '' : 'disabled'}>${t('End turn')}</button>`;
+    // Rush mode: free roads from a hall card I played on someone else's turn end with a button of their own.
+    else if (!this.myTurn && this.myMove && g.phase === 'trailblazer') turnBtn = `<button class="primary big" data-action="end-free-roads" title="${t('Stop placing free roads')}">${t('Done')}</button>`;
+    else turnBtn = `<button class="primary big" data-action="end" ${this.myTurn && this.myMove && (g.phase === 'main' || g.phase === 'trailblazer') && !this.othersPicking().length ? '' : 'disabled'}>${t('End turn')}</button>`;
     const offerOpen = g.tradeOffer && g.tradeOffer.from === this.meId;
     const tradeOk = main || (g.tradeOpen() && g.mayOffer(this.meId));
 
@@ -2107,7 +2113,7 @@ export class GameView {
     if (this.me.goldOwed > 0) return this.modalGold();
     if (this.me.hallDrop > 0) return this.modalHallDrop();
     if (g.phase === 'steal' && this.myMove) return this.modalSteal();
-    if (g.phase === 'informer' && this.myTurn) return this.modalInformer();
+    if (g.phase === 'informer' && this.myMove) return this.modalInformer();
     switch (this.modal) {
       case 'trade':
         return this.modalTrade();

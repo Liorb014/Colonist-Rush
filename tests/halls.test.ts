@@ -1034,9 +1034,8 @@ describe('a card played before the roll, in Rush mode', () => {
     expect(b.goods).toEqual({ cloth: before.cloth + 1, steel: before.steel + 1, charts: before.charts + 1 });
     expect(b.hallCards).toEqual(['scholar']);
     expect(game.current).toBe(0);
-    // A card that hands the game a step of its own (here free roads) waits for its holder's turn.
-    expect(game.mayPlayHallCard(1, 'scholar')).toBe(false);
-    expect(() => game.apply(1, { type: 'playHallCard', card: 'scholar' })).toThrow(GameError);
+    // A card that hands the game a step of its own (here free roads) can be played too.
+    expect(game.mayPlayHallCard(1, 'scholar')).toBe(true);
   });
 
   it('holds back the dice that would roll by themselves, so it can be played first', () => {
@@ -1054,5 +1053,172 @@ describe('a card played before the roll, in Rush mode', () => {
     game.endTurn();
     expect(game.current).toBe(2);
     expect(game.hasRolled).toBe(true);
+  });
+});
+
+describe('every hall card on other players’ turns, in Rush mode', () => {
+  /** A Rush game on player 0's turn, before (`rolled` false) or after the roll. */
+  function rushGame(rolled: boolean): Game {
+    const game = raidGame();
+    game.rules.rushMode = true;
+    game.phase = rolled ? 'main' : 'roll';
+    game.hasRolled = rolled;
+    return game;
+  }
+  const give = (game: Game, pid: number, card: HallCard) => game.players[pid].hallCards.push(card);
+
+  it('lets any card be played during another player’s roll, and all but the Omen after it', () => {
+    for (const rolled of [false, true]) {
+      const game = rushGame(rolled);
+      for (const card of HALL_CARDS) expect([card, game.mayPlayHallCard(1, card)]).toEqual([card, rolled ? !HALL_CARD_INFO[card].beforeRoll : true]);
+    }
+    // Without Rush mode, nothing changes: only on your own turn.
+    const plain = raidGame();
+    plain.phase = 'roll';
+    plain.hasRolled = false;
+    for (const card of HALL_CARDS) expect(plain.mayPlayHallCard(1, card)).toBe(false);
+  });
+
+  it('Surveyors: the player who played it places the free roads, then the roll goes on', () => {
+    const game = rushGame(false);
+    give(game, 1, 'scholar');
+    const left = game.players[1].roadsLeft;
+    const hand = { ...game.players[1].hand };
+    game.apply(1, { type: 'playHallCard', card: 'scholar' });
+    expect(game.phase).toBe('trailblazer');
+    expect(game.mover).toBe(1);
+    expect(game.waitingOn()).toEqual([1]);
+    // Only they take the free roads; the turn's player cannot end it meanwhile.
+    expect(game.snapshot(0).stepBy).toBe(1);
+    expect(() => game.apply(0, { type: 'endTurn' })).toThrow('Wait for the free roads to be placed');
+    expect(() => game.apply(0, { type: 'endFreeRoads' })).toThrow('Wait for your turn');
+    while ((game.phase as string) === 'trailblazer') game.apply(1, { type: 'buildRoad', edge: game.validRoadSpots(1)[0] });
+    expect(game.players[1].roadsLeft).toBe(left - 2);
+    expect(game.players[1].hand).toEqual(hand);
+    expect(game.phase).toBe('roll');
+    expect(game.mover).toBe(0);
+    expect(game.current).toBe(0);
+    game.apply(0, { type: 'roll' });
+    expect(game.hasRolled).toBe(true);
+  });
+
+  it('free roads can be stopped early, by hand, by the clock or by a bot, without ending the turn', () => {
+    const game = rushGame(true);
+    give(game, 1, 'scholar');
+    game.apply(1, { type: 'playHallCard', card: 'scholar' });
+    game.apply(1, { type: 'endFreeRoads' });
+    expect(game.phase).toBe('main');
+    expect(game.current).toBe(0);
+
+    const timed = rushGame(true);
+    give(timed, 2, 'scholar');
+    timed.apply(2, { type: 'playHallCard', card: 'scholar' });
+    timeOut(timed, timed.waitingOn());
+    expect(timed.phase).toBe('main');
+    expect(timed.current).toBe(0);
+    expect(timed.turn).toBe(game.turn);
+
+    // A player taken over by a bot: the bot finishes their roads, and the turn's player waits for it.
+    const away = rushGame(true);
+    away.players[0].isBot = true;
+    give(away, 1, 'scholar');
+    away.apply(1, { type: 'playHallCard', card: 'scholar' });
+    away.players[1].isBot = true;
+    expect(botNeedsToAct(away)).toBe(true);
+    for (let i = 0; i < 5 && away.phase === 'trailblazer'; i++) botStep(away);
+    expect(away.phase).toBe('main');
+    expect(away.current).toBe(0);
+  });
+
+  it('Envoy taking back your own road: you rebuild it on their turn', () => {
+    const game = rushGame(true);
+    const mine = game.openRoads().find((e) => game.roads[e] === 1)!;
+    give(game, 1, 'envoy');
+    game.apply(1, { type: 'playHallCard', card: 'envoy', params: { edge: mine } });
+    expect(game.phase).toBe('trailblazer');
+    expect(game.mover).toBe(1);
+    game.apply(1, { type: 'buildRoad', edge: game.validRoadSpots(1)[0] });
+    expect(game.phase).toBe('main');
+    expect(game.current).toBe(0);
+  });
+
+  it('Stormcaller: the player who played it moves the Robber and robs, then the roll goes on', () => {
+    const game = rushGame(false);
+    game.raids = 1; // the Robber spares everyone until the first raid
+    for (const p of game.players) {
+      p.hand = emptyRes();
+      p.goods = emptyGoods();
+    }
+    const owners = (h: number) => new Set(game.board.hexes[h].vertices.flatMap((v) => (game.buildings[v] ? [game.buildings[v]!.owner] : [])));
+    const hex = game.stormSpots().find((h) => owners(h).has(0) && !owners(h).has(1))!;
+    game.players[0].hand.grain = 2;
+    give(game, 1, 'stormcaller');
+    game.apply(1, { type: 'playHallCard', card: 'stormcaller' });
+    expect(game.phase).toBe('storm');
+    expect(game.mover).toBe(1);
+    expect(() => game.apply(0, { type: 'moveStorm', hex })).toThrow('Wait for your turn');
+    game.apply(1, { type: 'moveStorm', hex });
+    expect(game.players[0].hand.grain).toBe(1);
+    expect(game.players[1].hand.grain).toBe(1);
+    expect(game.phase).toBe('roll');
+    expect(game.mover).toBe(0);
+  });
+
+  it('Informer: the player who played it looks and takes the card', () => {
+    const game = rushGame(true);
+    game.players[2].hallCards = ['levy', 'rally'];
+    give(game, 1, 'informer');
+    game.apply(1, { type: 'playHallCard', card: 'informer', params: { player: 2 } });
+    expect(game.phase).toBe('informer');
+    expect(game.snapshot(1).players[2].hallCards).toEqual(['levy', 'rally']);
+    expect(game.snapshot(0).players[2].hallCards).toEqual([]);
+    expect(() => game.apply(0, { type: 'takeInformerCard', card: 'levy' })).toThrow('Wait for your turn');
+    game.apply(1, { type: 'takeInformerCard', card: 'rally' });
+    expect(game.players[1].hallCards).toEqual(['rally']);
+    expect(game.players[2].hallCards).toEqual(['levy']);
+    expect(game.phase).toBe('main');
+    expect(game.mover).toBe(0);
+  });
+
+  it('Unrest: the others discard, then the roll goes on', () => {
+    const game = rushGame(false);
+    for (const p of game.players) {
+      p.hand = emptyRes();
+      p.goods = emptyGoods();
+      p.hand.grain = 4;
+    }
+    give(game, 1, 'unrest');
+    game.apply(1, { type: 'playHallCard', card: 'unrest' });
+    const hit = game.pendingDiscard.flatMap((n, i) => (n > 0 ? [i] : []));
+    expect(hit).not.toContain(1);
+    expect(hit.length).toBeGreaterThan(0);
+    for (const i of hit) game.apply(i, { type: 'discard', resources: { grain: game.pendingDiscard[i] } });
+    expect(game.phase).toBe('roll');
+  });
+
+  it('Omen: sets the dice of another player’s roll', () => {
+    const game = rushGame(false);
+    give(game, 1, 'omen');
+    game.apply(1, { type: 'playHallCard', card: 'omen', params: { dice: [4, 5] } });
+    expect(game.dice).toEqual([4, 5]);
+    expect(game.hasRolled).toBe(true);
+    expect(game.current).toBe(0);
+    give(game, 2, 'omen');
+    expect(() => game.apply(2, { type: 'playHallCard', card: 'omen', params: { dice: [1, 1] } })).toThrow('This card is played before a roll');
+  });
+
+  it('a card with a step of its own waits while another step is under way, and the step survives a save', () => {
+    const game = rushGame(true);
+    give(game, 1, 'scholar');
+    give(game, 2, 'scholar');
+    give(game, 2, 'caravan');
+    game.apply(1, { type: 'playHallCard', card: 'scholar' });
+    expect(game.mayPlayHallCard(2, 'scholar')).toBe(false);
+    expect(() => game.apply(2, { type: 'playHallCard', card: 'scholar' })).toThrow('Wait for the step under way to finish');
+    // Cards without a step of their own still go at once.
+    expect(game.mayPlayHallCard(2, 'caravan')).toBe(true);
+    const back = Game.restore(game.save());
+    expect(back.stepBy).toBe(1);
+    expect(back.mover).toBe(1);
   });
 });

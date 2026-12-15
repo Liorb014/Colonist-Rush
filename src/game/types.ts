@@ -868,6 +868,7 @@ export type Action =
   | { type: 'buildPalisade'; vertex: number }
   | { type: 'raiseHall'; hall: Hall }
   | { type: 'playHallCard'; card: HallCard; vertex?: number; params?: HallParams }
+  | { type: 'endFreeRoads' }
   | { type: 'endTurn' };
 
 export type TradeResponse = 'accept' | 'decline' | null;
@@ -928,6 +929,8 @@ export interface Snapshot {
   chasing: boolean;
   /** Rush mode: who chases the Robber on someone else's turn (moving it and robbing in their place). */
   stormBy?: number | null;
+  /** Rush mode: who places the free roads or takes the Informer's pick of a hall card they played on someone else's turn. */
+  stepBy?: number | null;
   phase: Phase;
   current: number;
   turn: number;
