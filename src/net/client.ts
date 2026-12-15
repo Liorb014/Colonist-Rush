@@ -11,6 +11,11 @@ const QUIET_MS = 2000;
 /** ...and give it this long to answer before taking the connection for dead and opening a new one. */
 const ANSWER_MS = 4000;
 
+/** A connection still opening after this long is given up on and opened again. */
+const CONNECT_MS = 8000;
+/** A connection still closing after this long is dropped, and a new one opened. */
+const CLOSING_MS = 1500;
+
 /** A WebSocket to the game server that reconnects by itself and puts you back in your seat. */
 export class NetClient {
   status: NetStatus = 'connecting';
@@ -29,6 +34,10 @@ export class NetClient {
   /** The server on this connection answers pings (it says so on connecting). Older servers don't, so they are never pinged. */
   private answers = false;
   private readonly heartbeat: number;
+  /** When a move went out that the server has not answered yet (with a state or an error). */
+  private moveSentAt: number | null = null;
+  /** When the current connection was opened, or was first seen no longer open. */
+  private since = { ws: null as WebSocket | null, state: -1, at: 0 };
 
   constructor(private readonly url = defaultServerUrl()) {
     this.connect();
@@ -40,7 +49,18 @@ export class NetClient {
 
   private checkAlive(): void {
     const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN || !this.answers) return;
+    if (!ws) return;
+    // A connection that is closing (or never finished opening) can sit there for minutes on a dead
+    // network before the browser gives up on it, and every move sent meanwhile only waits in the
+    // outbox: clicks seem to do nothing until the page is reloaded. Open a new one instead.
+    if (ws.readyState !== WebSocket.OPEN) {
+      const limit = ws.readyState === WebSocket.CONNECTING ? CONNECT_MS : CLOSING_MS;
+      if (Date.now() - this.stateSince(ws) >= limit) this.drop(ws);
+      return;
+    }
+    // A move always gets an answer (the new state, or why not). None for a while: the connection is dead one way.
+    if (this.moveSentAt !== null && Date.now() - this.moveSentAt >= ANSWER_MS) return this.drop(ws);
+    if (!this.answers) return;
     const quiet = Date.now() - this.lastHeard;
     if (this.asked && quiet >= QUIET_MS + ANSWER_MS) return this.drop(ws);
     if (!this.asked && quiet >= QUIET_MS) {
@@ -49,8 +69,15 @@ export class NetClient {
     }
   }
 
+  /** Since when `ws` has been in the state it is in now. */
+  private stateSince(ws: WebSocket): number {
+    if (this.since.ws !== ws || this.since.state !== ws.readyState) this.since = { ws, state: ws.readyState, at: Date.now() };
+    return this.since.at;
+  }
+
   /** Gives up on a connection that stopped answering, and opens a new one at once. */
   private drop(ws: WebSocket): void {
+    this.moveSentAt = null;
     ws.onopen = ws.onmessage = ws.onclose = null;
     ws.close();
     if (this.ws !== ws || this.stopped) return;
@@ -68,6 +95,7 @@ export class NetClient {
       this.lastHeard = Date.now();
       this.asked = false;
       this.answers = false;
+      this.moveSentAt = null;
       this.setStatus('open');
       if (again) {
         const msg = this.rejoin?.();
@@ -84,6 +112,7 @@ export class NetClient {
       } catch {
         return;
       }
+      if (msg.t === 'state' || msg.t === 'error') this.moveSentAt = null;
       if (msg.t === 'pong') {
         this.answers = true;
         return;
@@ -100,8 +129,10 @@ export class NetClient {
   }
 
   send(msg: ClientMsg): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else if (!this.stopped) this.outbox.push(msg);
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+      if (msg.t === 'action') this.moveSentAt ??= Date.now();
+    } else if (!this.stopped) this.outbox.push(msg);
   }
 
   on(fn: (m: ServerMsg) => void): () => void {

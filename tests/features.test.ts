@@ -585,3 +585,18 @@ describe('setup on a sea map', () => {
     expect(() => game.apply(game.current, { type: 'placeSetupShip', edge: 0 })).toThrow('There are no ships on this map');
   });
 });
+
+describe('Rush mode deals', () => {
+  it('stay open while the Robber moves, but not during discards', () => {
+    const game = pastSetup({ seed: 3, rushMode: true });
+    game.phase = 'storm';
+    expect(game.tradeOpen()).toBe(true);
+    game.phase = 'steal';
+    expect(game.tradeOpen()).toBe(true);
+    game.phase = 'discard';
+    expect(game.tradeOpen()).toBe(false);
+    const plain = pastSetup({ seed: 3 });
+    plain.phase = 'storm';
+    expect(plain.tradeOpen()).toBe(false);
+  });
+});

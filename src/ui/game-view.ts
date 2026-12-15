@@ -281,6 +281,8 @@ export class GameView {
   /** A Peddler card's gold tile, waiting for the resource it will trade 2:1. */
   private peddlerHex: number | null = null;
   private omenDice: [number, number] = [0, 0];
+  /** Was the Robber mine to move at the last update? (A build picked once it is stays picked.) */
+  private wasMyStorm = false;
   /** Busy Wharf: the resource I give each player, by seat. */
   private wharfGives: Array<Resource | null> = [];
   /** Trailblazer on a sea map: lay ships instead of roads. */
@@ -638,6 +640,11 @@ export class GameView {
     for (const s of sounds) sound.play(s);
 
     if (!this.canBuild || (this.mode === 'chase' && g.validChaseSpots(this.meId).length === 0)) this.mode = null;
+    // Rush mode: a build picked before the roll (a knight being readied, say) would hide the Robber's tiles
+    // and keep the prompt on the build. When the Robber becomes mine to move, that step comes first.
+    const myStorm = g.phase === 'storm' && this.myMove;
+    if (myStorm && !this.wasMyStorm) this.mode = null;
+    this.wasMyStorm = myStorm;
     if (isCardMode(this.mode) && (!g.mayPlayHallCard(this.meId, this.mode) || !this.me.hallCards.includes(this.mode))) this.mode = null;
     if (this.mode !== 'turncoat' && this.mode !== 'tinkerer') this.cardSel = null;
     const pick = this.hallPick;
@@ -2529,7 +2536,12 @@ export class GameView {
     const canOffer = g.tradeOpen() && g.mayOffer(this.meId) && !other && (g.rules.rushMode || this.myTurn);
     let note = '';
     if (other) note = t('{name}’s offer is on the table. Answer it first.', { name: other.name });
-    else if (!canOffer) note = g.rules.rushMode ? t('Deals can be made once the dice are rolled.') : t('Deals with other players happen on your own turn, after the roll.');
+    else if (!canOffer)
+      note = !g.rules.rushMode
+        ? t('Deals with other players happen on your own turn, after the roll.')
+        : g.phase === 'discard'
+          ? t('Deals wait until everyone has discarded.')
+          : t('Deals can be made once the dice are rolled.');
 
     // Guards & Raiders: goods can be part of a deal too, on a row after the five resources.
     const kinds: TradeCard[] = g.rules.raiders ? [...TRADE_CARDS] : [...RESOURCES];
@@ -2698,7 +2710,7 @@ export class GameView {
           ? `<h3>${art('guard')} ${t('Knights & Raiders')}</h3><ul class="rules-list">
           ${li(t('The fleet:'), t('an event die rolls with the dice, one of which is red. Half its faces move the raider fleet one step, the other half show a hall. When the fleet reaches the island ({n} steps), the raiders attack.', { n: RAID.track }))}
           ${li(t('Strength and defense:'), t('the raiders are as strong as the number of cities on the board. The defense is the total rank of all ready knights.'))}
-          ${li(t('A quiet start:'), t('until the raiders first attack, the Robber spares everyone: it can only be moved to a tile with no other player’s buildings beside it, and nobody can be robbed. A 7 still makes players discard.'))}
+          ${li(t('A quiet start:'), t('until the raiders first attack, a rolled 7 is rolled again (no Robber, no discards), and the Robber spares everyone: when a knight or a card moves it, it can only go to a tile with no other player’s buildings beside it, and nobody can be robbed.'))}
           ${li(t('Victory:'), t('if the defense holds, the strongest defender becomes Defender of the Isle (+1 VP). A tie: nobody gets the point; each top defender picks 1 resource of their choice instead.'))}
           ${li(t('Defeat:'), t('the weakest defenders who own cities lose one: it falls back to a settlement. A city without a wall goes first; a wall falls with its city.'))}
           ${li(t('Knights:'), t('recruit them on corners your roads reach, promote them (rank 3 needs Watch Hall level 3) and ready them with wheat. After an attack every knight must be readied again.'))}
