@@ -10,6 +10,7 @@ import { GameView } from './ui/game-view';
 import { esc } from './ui/html';
 import { applyLang, errHtml, setLang, t } from './ui/i18n';
 import { openMapEditor } from './ui/map-editor';
+import { startHere } from './net/here';
 import { JOINED_KEY, runOnline } from './ui/online';
 import { onPrefs, playerName, prefs, savePrefs, type Lang } from './ui/prefs';
 import { readRuleChange, rulesFormHtml, syncSliderLabel } from './ui/rules-form';
@@ -26,6 +27,7 @@ let cleanup: (() => void) | null = null;
 applyLang();
 ensureArt();
 initPanels();
+startHere();
 
 function clearScreen(): void {
   cleanup?.();

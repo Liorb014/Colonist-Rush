@@ -259,11 +259,11 @@ describe('online rooms', () => {
       const ben = await Client.open(at);
       ben.send({ t: 'join', code, name: 'Ben', color: '#1e88e5', token: 'token-stats-ben' });
       await ben.waitFor('room', (m) => m.room.seats.length === 3);
-      expect(own.stats()).toEqual({ rooms: 1, players: 2 }); // the bot doesn't count
+      expect(own.stats()).toEqual({ rooms: 1, players: 2, bots: 1, visitors: 0 }); // the bot isn't a player
       expect(own.logStats()).toBe(true);
       expect(own.logStats()).toBe(false);
       await ben.close();
-      await vi.waitFor(() => expect(own.stats()).toEqual({ rooms: 1, players: 1 }));
+      await vi.waitFor(() => expect(own.stats()).toMatchObject({ rooms: 1, players: 1, visitors: 0 }));
       expect(own.logStats()).toBe(true);
       expect(lines.filter((l) => l.startsWith('[stats]'))).toEqual(['[stats] rooms=1 players=2', '[stats] rooms=1 players=1']);
       expect(lines.join('\n')).not.toContain(code);
@@ -677,20 +677,35 @@ describe('server restarts', () => {
       expect(first.status).toBe(200);
       expect(first.headers.get('access-control-allow-origin')).toBe('*');
       expect(first.headers.get('cache-control')).toBe('no-store');
-      expect(await first.json()).toEqual({
+      const empty = await first.json();
+      expect(empty.memoryMb).toBeGreaterThan(0);
+      expect(empty).toEqual({
         game: 'Colonist Rush',
         rooms: 0,
         players: 0,
+        bots: 0,
+        visitors: 0,
+        memoryMb: empty.memoryMb,
+        memoryLimitMb: empty.memoryLimitMb,
         lastPlayerAt: null,
         startedAt: new Date(a.gs.startedAt).toISOString(),
       });
+      // Two tabs with the game open on the start screen: visitors, not players.
+      const here = (body: string) =>
+        fetch(`${a.base}/api/here`, { method: 'POST', body }).then((r) => r.status, () => 413);
+      expect(await here('tab-one-11111111')).toBe(204);
+      expect(await here('tab-two-22222222')).toBe(204);
+      expect(await here('tab-two-22222222')).toBe(204); // the same tab again counts once
+      expect(await here('no')).toBe(400);
+      expect(await here('x'.repeat(200))).toBe(413);
+      expect(await (await get()).json()).toMatchObject({ players: 0, rooms: 0, bots: 0, visitors: 2 });
       const ann = await Client.open(a.at);
       ann.send({ t: 'create', name: 'Ann-stats', color: '#e53935', token: 'token-api-stats-ann' });
       const { room } = await ann.waitFor('room');
       const res = await get({ Authorization: 'bearer test-owner-key' });
       const text = await res.text();
       const now = JSON.parse(text) as { rooms: number; players: number; lastPlayerAt: string };
-      expect(now).toMatchObject({ rooms: 1, players: 1 });
+      expect(now).toMatchObject({ rooms: 1, players: 1, bots: 0, visitors: 1 }); // one of the two tabs went into the room
       expect(Date.now() - Date.parse(now.lastPlayerAt)).toBeLessThan(5000);
       expect(text).not.toContain(room.code);
       expect(text).not.toContain('Ann-stats');
