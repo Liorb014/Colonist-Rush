@@ -1,4 +1,4 @@
-import { TWO_TWELVE, type Board, type Edge, type HarborType, type Hex, type HexKind, type Harbor, type MapId, type MapSize, type NumberToken, type SeaCell, type Terrain, type Vertex } from './types';
+import { TWO_TWELVE, type Board, type Edge, type HarborType, type Hex, type HexKind, type Harbor, type MapId, type MapSize, type NumberToken, type SeaCell, type Terrain, type ThemeId, type Vertex } from './types';
 import { type Rng, shuffle } from './rng';
 
 const SQRT3 = Math.sqrt(3);
@@ -76,6 +76,8 @@ export interface FixedHarbor {
 
 export interface BoardSpec {
   map: MapId;
+  /** Map of the Week: which theme grew it. */
+  theme?: ThemeId;
   size: MapSize;
   seafaring: boolean;
   cells: CellSpec[];
@@ -186,7 +188,7 @@ export function growBlob(start: readonly [number, number], count: number, allowe
  * Puts a number on every producing tile (fog included), keeping 6s and 8s
  * apart, off gold, and avoiding equal numbers side by side.
  */
-function placeNumbers(cells: CellSpec[], rng: Rng, twoTwelve: boolean): (NumberToken | null)[] {
+export function placeNumbers(cells: CellSpec[], rng: Rng, twoTwelve: boolean): (NumberToken | null)[] {
   const terrainOf = (c: CellSpec) => (c.kind === 'fog' ? c.hidden ?? null : c.terrain);
   const producing = cells.flatMap((c, i) => (terrainOf(c) && terrainOf(c) !== 'wasteland' ? [i] : []));
   const fixed = new Map<number, NumberToken>(producing.flatMap((i) => (cells[i].number ? [[i, cells[i].number!] as const] : [])));
@@ -330,7 +332,7 @@ export function assembleBoard(spec: BoardSpec, rng: Rng, deal: DealOptions = {})
     ? fixedHarbors(hexes, vertices, edges, spec.fixedHarbors)
     : placeHarbors(hexes, vertices, edges, spec.harbors, rng);
   const id = Math.random().toString(36).slice(2, 10);
-  return { board: { id, map: spec.map, size: spec.size, seafaring: spec.seafaring, hexes, vertices, edges, harbors, sea }, fog };
+  return { board: { id, map: spec.map, ...(spec.theme ? { theme: spec.theme } : {}), size: spec.size, seafaring: spec.seafaring, hexes, vertices, edges, harbors, sea }, fog };
 }
 
 /** Spreads harbors evenly around the visible coastline (never next to fog, which would give away what is under it). */

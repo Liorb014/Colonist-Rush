@@ -1,5 +1,6 @@
 import { describeRes, logTextEn } from '../game/log-text';
 import { MAP_INFO, SIZE_INFO } from '../game/maps';
+import { THEME_INFO, weeklyTheme } from '../game/themes';
 import {
   CARD_INFO,
   GOODS,
@@ -22,6 +23,7 @@ import {
   type Resource,
   type ResourceMap,
   type Terrain,
+  type ThemeId,
 } from '../game/types';
 import { art, type ArtId } from './art';
 import { esc } from './html';
@@ -80,7 +82,12 @@ export const hallAbility = (h: Hall) => t(HALL_INFO[h].ability);
 export const hallCardName = (c: HallCard) => t(HALL_CARD_INFO[c].label);
 export const hallCardText = (c: HallCard) => t(HALL_CARD_INFO[c].text);
 export const mapName = (m: MapId) => t(MAP_INFO[m].name);
-export const mapBlurb = (m: MapId) => t(MAP_INFO[m].blurb);
+export const mapBlurb = (m: MapId) => (m === 'weekly' ? weeklyBlurb() : t(MAP_INFO[m].blurb));
+export const themeName = (id: ThemeId) => t(THEME_INFO[id].name);
+/** A Map of the Week theme with its icon. */
+export const themeTitle = (id: ThemeId) => `${THEME_INFO[id].icon} ${themeName(id)}`;
+/** This week's theme and what makes it special, as HTML. */
+export const weeklyBlurb = (theme: ThemeId = weeklyTheme()) => `<b>${themeTitle(theme)}</b>: ${t(THEME_INFO[theme].blurb)} ${t('A new theme every Monday.')}`;
 export const sizeName = (s: MapSize) => t(SIZE_INFO[s].name);
 export const sizeNote = (s: MapSize) => t(SIZE_INFO[s].note);
 export const bundle = (m: Partial<ResourceMap>) => withArt(describeRes(m, t('nothing')));

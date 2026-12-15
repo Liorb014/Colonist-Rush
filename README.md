@@ -65,7 +65,7 @@ Set them on the start screen for games against bots, or in the lobby as host.
 
 | Option | Choices |
 | --- | --- |
-| Map | **Classic**: one big hexagon-shaped island with harbors all around. **Heartland**: one big island in a new shape every game. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. **Custom**: a map you draw yourself in the map editor. |
+| Map | **Classic**: one big hexagon-shaped island with harbors all around. **Heartland**: one big island in a new shape every game. **Outer Isles**: a home island ringed by small islands. **Cloudbank**: half the map is under cloud until someone sails in. **Shattered Isles**: no mainland, start on any of several islands. **Map of the Week**: a themed map that changes every Monday at 00:00 UTC (see below). **Custom**: a map you draw yourself in the map editor. |
 | Map size | Standard (2–4 players), Large and Huge (up to 6). With 5–6 players the map is at least Large. Custom maps are as big as you draw them. |
 | ⚡ Rush mode | Off by default. The dice roll by themselves at the start of every turn (with 3D rolling only the bots' do; players still throw their own), except for a player holding the Alchemist, who gets to play it first. Everyone may build and buy (roads, ships, settlements, cities, development cards, and with Knights & Raiders knights, promotions, readying, walls and halls) and trade with the bank or their harbors at any moment: on anyone's turn, before or after the roll, while the dice fly or the Robber moves. Only a discard you owe comes first. Development cards can be played the moment you buy them. Hall cards can be played at any moment too, except Plunder, Envoy, Unrest, Informer, Surveyors and the Alchemist, which wait for your own turn (before or after the roll), and deals with other players happen once the dice are rolled. Two Resources and Monopoly can be played even on other players' turns. The first to reach the target wins on the spot. |
 | 🛡️ Knights & Raiders | Off by default. Everyone starts with a city; cities make goods that raise three halls, which bring hall cards (in place of development cards) and crowns; knights defend against a raider fleet, and walls let you hold more cards. Switching it on moves a 10 VP goal to 13. See the rules below. |
@@ -80,6 +80,21 @@ Set them on the start screen for games against bots, or in the lobby as host.
 | Lucky doubles | Doubles make every producing tile pay out twice. |
 | 2 & 12 together | The 2 and the 12 share one tile, which pays out on either roll; no tile has a 2 or a 12 alone. The tile this frees up gets a random number from 3 to 11. |
 | Time per turn | Off, or any number of seconds from 10 to 600 (type it, or pick a preset), in games against bots and online. When time runs out the game makes the plainest moves for you and ends your turn. Discards get their own shorter clock. Bots are never timed. |
+
+### Map of the Week
+
+Every Monday at 00:00 UTC the Map of the Week moves on to the next of eight themes, then starts over. Within a theme the layout, tiles and numbers are new every game; the theme sets the shape, the mix of tiles and the harbors. A game keeps the theme it started with, even if the week ends while it is being played or saved.
+
+| Theme | What it is |
+|---|---|
+| 🌲 Enchanted Forest | Rings of forest land, mostly timber, with clouds in the middle that hide iron, clay, grain and gold. Every harbor trades timber 2:1. |
+| 🌋 Fire Mountain | A volcano island: a wasteland crater ringed by iron, clay and gold. Harbors favor iron and clay. |
+| 🌍 Around the World | The continents: start in the Americas, Europe, Asia and Africa, and sail to Australia and Greenland for gold. |
+| ⚔️ Twin Kingdoms | Two islands that mirror each other tile for tile and number for number, with a small gold isle between them. |
+| 💗 Sweetheart Island | A heart-shaped island rich in fiber and grain, with gold at its heart. |
+| 🌙 Moonlit Bay | A crescent island around a bay of small islands under cloud, some with gold. |
+| 🥾 The Boot | Italy: the boot, with Sicily and Sardinia to sail to. Rich in grain and fiber. |
+| ⭐ Starfall | A six-pointed star of an island with clouds of stardust hiding gold in the middle. Every harbor trades 3:1. |
 
 ### Map editor
 
@@ -109,13 +124,13 @@ Maps are kept in your browser; as host, your map goes to everyone in the room. T
 - **Trading:** 4:1 with the bank, 3:1 or 2:1 at harbors you've settled, or offer deals to other players.
 - **Bonuses:** Longest Road (5+ in a chain) and Warden (3+ Knights played) are worth 2 VP each.
 
-On every map except Heartland:
+On every map except Heartland and the land-only themes of the Map of the Week:
 
 - **Ships** sail on open water from your coastal buildings or your other ships. Roads and ships count together for Longest Road, but a chain switches between them only at your own building.
 - **Landfall:** your first settlement on each island you didn't start on is worth +1 VP.
 - **⛵ The Sea Robber:** on a 7 the roller may send the Sea Robber, a red-sailed ship, to a sea tile instead of moving the Robber. No ship can sail its waters, and the roller robs a player with a ship beside it.
 - **Gold:** the outer islands of Outer Isles and the small islands of Shattered Isles hold Gold Veins.
-- **Cloud** (Cloudbank and custom maps): build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick). Some clouds hide gold. What's under the cloud stays on the server until then, so nobody can peek.
+- **Cloud** (Cloudbank, custom maps, and the Enchanted Forest, Moonlit Bay and Starfall weeks): build a road or ship next to a cloud tile to uncover it. Land you uncover gives you 1 of its resource (gold lets you pick). Some clouds hide gold. What's under the cloud stays on the server until then, so nobody can peek.
 
 | Build | Cost | Gives |
 | --- | --- | --- |
@@ -182,7 +197,8 @@ Keyboard: `Space` or `R` roll (not in Rush mode, where the dice roll by themselv
 src/
   game/        rules engine, no DOM: runs in tests and in the browser
     board.ts   board builder: tiles, number tokens, harbors, corners and edges
-    maps.ts    the five built-in maps in three sizes, and custom maps
+    maps.ts    the built-in maps in three sizes, and custom maps
+    themes.ts  the Map of the Week: its eight themes and which one is on this week
     clock.ts   turn timer, shared by local and online games
     game.ts    game state and every rule (setup, rolls, robbers, building, ships, cloud, cards, trades, bonuses, Knights & Raiders, stats, win)
     log-text.ts  game log lines in English

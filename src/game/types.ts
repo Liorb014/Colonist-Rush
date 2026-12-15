@@ -87,6 +87,8 @@ export interface Board {
   /** Tells one island from another, so a reconnecting client knows whether its copy is current. */
   id: string;
   map: MapId;
+  /** Map of the Week: the theme this board was grown from. */
+  theme?: ThemeId;
   size: MapSize;
   /** Ships, open sea and landfall bonuses are in play. */
   seafaring: boolean;
@@ -107,8 +109,12 @@ export interface FogReveal {
 
 // ------------------------------------------------------------------ rules
 
-export const MAP_IDS = ['classic', 'heartland', 'outer-isles', 'cloudbank', 'shattered', 'custom'] as const;
+export const MAP_IDS = ['classic', 'heartland', 'outer-isles', 'cloudbank', 'shattered', 'weekly', 'custom'] as const;
 export type MapId = (typeof MAP_IDS)[number];
+
+/** The themes the Map of the Week takes turns with, one a week, in this order. */
+export const THEME_IDS = ['forest', 'volcano', 'world', 'twins', 'heart', 'crescent', 'boot', 'star'] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
 
 export const MAP_SIZES = ['standard', 'large', 'huge'] as const;
 export type MapSize = (typeof MAP_SIZES)[number];

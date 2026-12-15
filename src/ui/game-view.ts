@@ -1,4 +1,5 @@
 import { GENTLE_STORM_VP, GameError, cardTotal, dealCount, goodsCount, handSize, hallCardTotal, isGood, resCount } from '../game/game';
+import { THEME_INFO } from '../game/themes';
 import {
   CARD_INFO,
   CARD_TYPES,
@@ -41,7 +42,7 @@ import { BoardCamera } from './camera';
 import type { DiceStage } from './dice3d-view';
 import { fitFleet } from './fleet';
 import { buzz, esc, isPhone, morphHtml, setHtml, showToast } from './html';
-import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, markNames, mapName, resName, sizeName, t, tHtml, tn } from './i18n';
+import { applyLang, bundle, cardName, cardText, errHtml, goodName, hallAbility, hallCardName, hallCardText, hallName, logHtml, logParams, markNames, mapName, resName, sizeName, t, tHtml, themeTitle, tn } from './i18n';
 import { onPrefs, prefs } from './prefs';
 import { panelStyle } from './panels';
 import type { Session } from './session';
@@ -1422,7 +1423,8 @@ export class GameView {
     switch (g.phase) {
       case 'setup': {
         const second = g.setupIndex >= g.players.length;
-        const home = g.board.map !== 'heartland' && g.board.map !== 'classic';
+        // Themed maps speak of home islands only when there is land to settle later.
+        const home = g.board.map === 'weekly' ? g.board.hexes.some((h) => h.kind === 'land' && !h.home) : g.board.map !== 'heartland' && g.board.map !== 'classic';
         if (g.setupStage === 'road') {
           const city = second && g.isCitySetup();
           // Sea maps: a building on the coast may take a ship instead.
@@ -1574,6 +1576,7 @@ export class GameView {
       const name = g.rules.customMap?.name ?? this.session.online?.room().options.customMap?.name ?? t('Custom map');
       return `${art('pencil')} ${esc(name)}`;
     }
+    if (g.board.map === 'weekly' && g.board.theme) return `${mapName('weekly')}: ${themeTitle(g.board.theme)} · ${sizeName(g.board.size)}`;
     return `${mapName(g.board.map)} · ${sizeName(g.board.size)}`;
   }
 
@@ -2598,7 +2601,7 @@ export class GameView {
     const r = g.rules;
     const cards = (Object.keys(CARD_INFO) as CardType[]).map((c) => `<li>${art(c)} <b>${cardName(c)}</b>: ${cardText(c)}</li>`).join('');
     const sea = g.board.seafaring;
-    const fog = g.board.hexes.some((h) => h.kind === 'fog') || g.board.map === 'cloudbank';
+    const fog = g.board.hexes.some((h) => h.kind === 'fog') || g.board.map === 'cloudbank' || (g.board.theme !== undefined && THEME_INFO[g.board.theme].fog);
     const gold = fog || g.board.hexes.some((h) => h.terrain === 'gold');
     const timer = (this.session.online?.room().options.turnTimer ?? this.session.turnTimer ?? 0) > 0;
     const chips = [
