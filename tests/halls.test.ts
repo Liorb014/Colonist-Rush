@@ -624,6 +624,45 @@ describe('the rest of the hall cards', () => {
     expect(game.log.at(-1)!.text).toMatch(/leaving P1/);
   });
 
+  it('Peddler on gold: the player picks one resource to trade 2:1', () => {
+    const game = raidGame();
+    const hex = game.hallCardSpots(0, 'peddler')[0];
+    game.board.hexes[hex].terrain = 'gold';
+    const before = Object.fromEntries(RESOURCES.map((r) => [r, game.tradeRatio(0, r)]));
+    // Gold needs a resource named, and only one.
+    expect(() => play(game, 'peddler', undefined, { hexes: [hex] })).toThrow('Choose a resource');
+    game.apply(0, { type: 'playHallCard', card: 'peddler', params: { hexes: [hex], res: 'iron' } });
+    expect(game.peddler).toEqual({ hex, owner: 0, res: 'iron' });
+    expect(game.peddlerRes()).toBe('iron');
+    expect(game.tradeRatio(0, 'iron')).toBe(2);
+    for (const r of RESOURCES) if (r !== 'iron') expect(game.tradeRatio(0, r)).toBe(before[r]);
+    expect(game.vpBreakdown(0).peddler).toBe(1);
+    expect(game.log.at(-1)!.p).toMatchObject({ terrain: 'gold', res: 'iron' });
+    expect(game.log.at(-1)!.text).toContain('trades Iron 2:1');
+    // The choice survives a restore.
+    const copy = Game.restore(game.save());
+    expect(copy.peddler).toEqual({ hex, owner: 0, res: 'iron' });
+    expect(copy.tradeRatio(0, 'iron')).toBe(2);
+    // On a resource tile a named resource is ignored: the tile's own resource is the deal.
+    const other = game.hallCardSpots(0, 'peddler').find((h) => isResource(game.board.hexes[h].terrain))!;
+    const r = game.board.hexes[other].terrain as Resource;
+    play(game, 'peddler', undefined, { hexes: [other], res: r === 'iron' ? 'clay' : 'iron' });
+    expect(game.peddler).toEqual({ hex: other, owner: 0 });
+    expect(game.peddlerRes()).toBe(r);
+  });
+
+  it('Peddler on gold: a bot names the resource it holds most of', () => {
+    const game = raidGame();
+    const me = game.players[0];
+    me.isBot = true;
+    clearHands(game);
+    me.hand.grain = 3;
+    for (const h of game.hallCardSpots(0, 'peddler')) game.board.hexes[h].terrain = 'gold';
+    me.hallCards = ['peddler'];
+    for (let i = 0; i < 20 && !game.peddler && game.current === 0; i++) if (!botStep(game)) break;
+    expect(game.peddler).toMatchObject({ owner: 0, res: 'grain' });
+  });
+
   it('Monopoly and Busy Wharf take from every opponent', () => {
     const game = raidGame();
     clearHands(game);

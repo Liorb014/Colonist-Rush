@@ -380,13 +380,17 @@ function hallCardPlay(game: Game, pid: number, card: HallCard, force: boolean): 
     }
     case 'peddler': {
       if (game.peddler?.owner === pid && !force) return null;
-      // A tile of the resource it holds most of (to trade 2:1), then a busy one.
+      // A tile of the resource it holds most of (to trade 2:1), then a busy one. On gold it names
+      // that resource itself, so gold counts as its biggest pile.
+      const most = argmax([...RESOURCES], (r) => p.hand[r] * 10 - game.harborRatio(pid, r))!;
       const h = argmax(spots, (x) => {
         const hex = game.board.hexes[x];
         const t = hex.terrain;
-        return (t && isResource(t) ? p.hand[t] * 2 : 0) + (hex.number !== null ? tokenPips(hex.number) * 0.3 : 0);
+        const r = t === 'gold' ? most : t && isResource(t) ? t : null;
+        return (r ? p.hand[r] * 2 : 0) + (hex.number !== null ? tokenPips(hex.number) * 0.3 : 0);
       });
-      return h === null ? null : { params: { hexes: [h] } };
+      if (h === null) return null;
+      return game.board.hexes[h].terrain === 'gold' ? { params: { hexes: [h], res: most } } : { params: { hexes: [h] } };
     }
     case 'tinkerer': {
       const swap = tinkerSwap(game, pid);

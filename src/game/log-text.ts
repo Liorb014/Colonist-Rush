@@ -143,7 +143,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
       : `${hall(p)} event (red die ${num(p, 'red')}): the deck is empty, so nobody draws.`,
   eventHallNone: (p) => `${hall(p)} event (red die ${num(p, 'red')}): nobody has this hall at level ${num(p, 'n')} or higher yet, so nobody draws.`,
   peddler: (p) =>
-    `${str(p, 'name')} plays ${hallCard(p)}: the peddler sets up on the ${TERRAIN_INFO[p.terrain as Terrain].label}${p.from ? `, leaving ${str(p, 'from')}` : ''} (+1 VP).`,
+    `${str(p, 'name')} plays ${hallCard(p)}: the peddler sets up on the ${TERRAIN_INFO[p.terrain as Terrain].label}${p.res ? ` and trades ${RESOURCE_INFO[p.res as Resource].label} 2:1` : ''}${p.from ? `, leaving ${str(p, 'from')}` : ''} (+1 VP).`,
   levy: (p) => `${str(p, 'name')} plays ${hallCard(p)} on ${RESOURCE_INFO[p.res as Resource].label} and collects ${num(p, 'n')}.`,
   // `res` and `good` are there only for the two players.
   wharf: (p) =>
