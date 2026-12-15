@@ -22,6 +22,7 @@ export const MAP_ART: Record<MapId, ArtId> = {
   heartland: 'island',
   'outer-isles': 'ship',
   cloudbank: 'fog',
+  weekly: 'spark',
   shattered: 'isles',
   custom: 'pencil',
 };

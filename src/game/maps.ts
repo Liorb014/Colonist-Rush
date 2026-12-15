@@ -1,6 +1,7 @@
 import { HEX_DIRS, assembleBoard, axialDist, cellKey, growBlob, harborTypes, terrainMix, type BoardSpec, type CellSpec, type DealOptions, type FixedHarbor, type MapBuild } from './board';
 import { shuffle, type Rng } from './rng';
-import { TERRAINS, type CustomMap, type CustomTile, type HarborType, type MapId, type MapSize, type Terrain } from './types';
+import { THEME_INFO, themeSpec, weeklyTheme } from './themes';
+import { TERRAINS, type CustomMap, type CustomTile, type HarborType, type MapId, type MapSize, type Terrain, type ThemeId } from './types';
 
 export const MAP_INFO: Record<MapId, { name: string; icon: string; blurb: string; seafaring: boolean }> = {
   classic: { name: 'Classic', icon: '⬢', blurb: 'A perfect hexagon island with harbors all around. The timeless layout.', seafaring: false },
@@ -23,6 +24,12 @@ export const MAP_INFO: Record<MapId, { name: string; icon: string; blurb: string
     blurb: 'No mainland. Start on any of several islands and link them by sea.',
     seafaring: true,
   },
+  weekly: {
+    name: 'Map of the Week',
+    icon: '📅',
+    blurb: 'A themed map that changes every Monday.',
+    seafaring: false,
+  },
   custom: {
     name: 'Custom',
     icon: '✏️',
@@ -42,15 +49,23 @@ export function effectiveSize(size: MapSize, players: number): MapSize {
   return players > 4 && size === 'standard' ? 'large' : size;
 }
 
-/** The cells of a generated map, before numbers and harbors (the map editor starts from these too). */
-export function mapSpec(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng): BoardSpec {
+/**
+ * The cells of a generated map, before numbers and harbors (the map editor
+ * starts from these too). The Map of the Week grows this week's theme unless
+ * `theme` says which.
+ */
+export function mapSpec(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng, theme: ThemeId = weeklyTheme(), deal: DealOptions = {}): BoardSpec {
+  if (map === 'weekly') return themeSpec(theme, size, rng, deal);
   const make = { classic, heartland, 'outer-isles': outerIsles, cloudbank, shattered }[map];
   return make(size, rng);
 }
 
-export function buildMap(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng, deal: DealOptions = {}): MapBuild {
-  return assembleBoard(mapSpec(map, size, rng), rng, deal);
+export function buildMap(map: Exclude<MapId, 'custom'>, size: MapSize, rng: Rng, deal: DealOptions = {}, theme: ThemeId = weeklyTheme()): MapBuild {
+  return assembleBoard(mapSpec(map, size, rng, theme, deal), rng, deal);
 }
+
+/** Whether ships sail on this map (for the Map of the Week, on this week's theme). */
+export const mapHasSea = (map: Exclude<MapId, 'custom'>, theme: ThemeId = weeklyTheme()) => (map === 'weekly' ? THEME_INFO[theme].seafaring : MAP_INFO[map].seafaring);
 
 const wastes = (n: number) => Array<Terrain>(n).fill('wasteland');
 

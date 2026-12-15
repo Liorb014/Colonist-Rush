@@ -1,5 +1,6 @@
 import { hexCorner, hexToPixel } from '../game/board';
 import { mapSpec } from '../game/maps';
+import { weeklyTheme } from '../game/themes';
 import { makeRng } from '../game/rng';
 import { TERRAIN_INFO, type CustomMap, type MapId, type MapSize, type Terrain } from '../game/types';
 
@@ -48,12 +49,13 @@ function draw(cells: Cell[]): string {
   return `<svg class="map-thumb" viewBox="${f(minX)} ${f(minY)} ${f(w)} ${f(h)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${hexes}</svg>`;
 }
 
-/** A small picture of a ready-made map (the same layout every time, so players can compare). */
+/** A small picture of a ready-made map (the same layout every time, so players can compare). The Map of the Week shows this week's theme. */
 export function presetPreview(map: Exclude<MapId, 'custom'>, size: MapSize): string {
-  const key = `${map}:${size}`;
+  const theme = weeklyTheme();
+  const key = map === 'weekly' ? `${map}:${theme}:${size}` : `${map}:${size}`;
   let svg = cache.get(key);
   if (!svg) {
-    const spec = mapSpec(map, size, makeRng(20261204));
+    const spec = mapSpec(map, size, makeRng(20261204), theme);
     svg = draw(
       spec.cells.map((c) => ({
         q: c.q,

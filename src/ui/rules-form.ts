@@ -1,6 +1,6 @@
 import { TIMER_PRESETS, TIMER_RANGE } from '../game/clock';
 import { bankSize, deckCounts } from '../game/game';
-import { MAP_INFO, customProblems, effectiveSize } from '../game/maps';
+import { customProblems, effectiveSize, mapHasSea } from '../game/maps';
 import {
   BANK_RANGE,
   CARD_TYPES,
@@ -96,7 +96,7 @@ const pieceMark = (k: keyof PieceLimits) => (isGuardKind(k) ? `${art('guard')}<s
 
 /** Whether the map has sea lanes, where ships sail. */
 const hasSea = (o: RoomOptions) =>
-  o.map === 'custom' ? !!o.customMap?.cells.some((c) => c.t === 'sea' || c.t === 'fog') : MAP_INFO[o.map].seafaring;
+  o.map === 'custom' ? !!o.customMap?.cells.some((c) => c.t === 'sea' || c.t === 'fog') : mapHasSea(o.map);
 
 /** The most points a player's buildings bring: every city at once, and every settlement besides. */
 const buildingVp = (p: PieceLimits) => 2 * p.strongholds + p.outposts;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { botStep, forceMove } from '../src/game/ai';
 import { Game, bankSize, resCount } from '../src/game/game';
 import { MAP_INFO, effectiveSize } from '../src/game/maps';
+import { THEME_INFO } from '../src/game/themes';
 import { DEFAULT_PIECES, MAP_IDS, MAP_SIZES, RESOURCES, cleanRules, type GameOptions, type MapId, type PlayerSetup } from '../src/game/types';
 import { cleanRoomOptions } from '../src/net/protocol';
 
@@ -180,13 +181,16 @@ describe('maps', () => {
       const { board } = game;
       expect(board.map).toBe(map);
       expect(board.size).toBe(effectiveSize(size, n));
-      expect(board.seafaring).toBe(map !== 'heartland' && map !== 'classic');
+      // The Map of the Week has whatever this week's theme has.
+      const theme = board.theme ? THEME_INFO[board.theme] : null;
+      expect(board.theme !== undefined).toBe(map === 'weekly');
+      expect(board.seafaring).toBe(theme ? theme.seafaring : map !== 'heartland' && map !== 'classic');
 
       const land = board.hexes.filter((h) => h.kind === 'land');
       expect(land.every((h) => h.terrain !== null)).toBe(true);
       expect(board.hexes.filter((h) => h.kind !== 'land').every((h) => h.terrain === null && h.number === null)).toBe(true);
       expect(land.filter((h) => h.terrain !== 'wasteland').every((h) => h.number !== null)).toBe(true);
-      expect(board.hexes.some((h) => h.kind === 'fog')).toBe(map === 'cloudbank');
+      expect(board.hexes.some((h) => h.kind === 'fog')).toBe(theme ? theme.fog : map === 'cloudbank');
       expect(game.board.hexes[game.storm].kind).toBe('land');
 
       for (const v of board.vertices) {
