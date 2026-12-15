@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -496,6 +496,25 @@ interface ServerEvent {
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 
+/** Headers that let the owner's activity page, served from another address, ask with its key. */
+const STATS_CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET',
+  'Access-Control-Allow-Headers': 'Authorization',
+  'Access-Control-Max-Age': '600',
+};
+
+/**
+ * The activity numbers are for the owner alone: `Authorization: Bearer <STATS_KEY>`.
+ * 'off' when STATS_KEY isn't set (the address then answers 404), 'wrong' for any other key.
+ */
+export function statsKeyCheck(authorization: string | undefined, key = process.env.STATS_KEY?.trim()): 'off' | 'wrong' | 'ok' {
+  if (!key) return 'off';
+  const given = /^bearer /i.test(authorization ?? '') ? authorization!.slice(7).trim() : '';
+  const digest = (s: string) => createHash('sha256').update(s).digest();
+  return timingSafeEqual(digest(given), digest(key)) ? 'ok' : 'wrong';
+}
+
 /** What a stopping server tells the one replacing it about its last moments (see `/api/instance?events`). */
 interface ServerReport {
   id: string;
@@ -661,7 +680,7 @@ export class GameServer {
    * (`/api/instance`, with `?events` the diary too), a room handed over by the
    * server this one replaced (`/api/handoff`) and that server's last words
    * (`/api/report`), plus how many are playing now for the owner's activity
-   * page (`/api/stats`). Returns false for any other request.
+   * page (`/api/stats`, only with the key in STATS_KEY). Returns false for any other request.
    */
   handleHttp(req: IncomingMessage, res: ServerResponse): boolean {
     let url: URL;
@@ -670,12 +689,29 @@ export class GameServer {
     } catch {
       return false;
     }
-    if (url.pathname === '/api/stats' && req.method === 'GET') {
-      // For the owner's activity page, served from another address: counts only, never a room code or a name.
+    if (url.pathname === '/api/stats' && (req.method === 'GET' || req.method === 'OPTIONS')) {
+      // For the owner's activity page, served from another address: counts only, never a room code or a name,
+      // and only with the owner's key.
+      const check = statsKeyCheck(req.headers.authorization);
+      if (check === 'off') {
+        res.writeHead(404, { ...STATS_CORS, 'Cache-Control': 'no-store' });
+        res.end();
+        return true;
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, STATS_CORS);
+        res.end();
+        return true;
+      }
+      if (check === 'wrong') {
+        res.writeHead(401, { ...STATS_CORS, 'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store', 'Content-Type': 'text/plain' });
+        res.end('Wrong key');
+        return true;
+      }
       const now = this.stats();
       if (now.players) this.lastPlayerAt = Date.now();
       const body = { game: 'Colonist Rush', ...now, lastPlayerAt: iso(this.lastPlayerAt), startedAt: iso(this.startedAt) };
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { ...STATS_CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
       return true;
     }
