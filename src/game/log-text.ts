@@ -63,6 +63,7 @@ export const LOG_EN: Record<string, (p: LogParams) => string> = {
   setupCity: (p) => `${str(p, 'name')} builds a city and collects ${bundle(p, 'res')}.`,
   outpost: (p) => `${str(p, 'name')} builds a settlement.`,
   settled: (p) => `The island is settled. ${str(p, 'name')} rolls first.`,
+  reroll7: (p) => `${str(p, 'name')} rolls 7, but the Robber waits for the raiders' first attack: the dice are rolled again.`,
   roll7: (p) => `${str(p, 'name')} rolls 7. The Robber strikes!`,
   roll: (p) => `${str(p, 'name')} rolls ${num(p, 'sum')}${p.doubles ? ' (doubles)' : ''}.`,
   lucky: (p) => `Lucky doubles! Every tile showing ${num(p, 'sum')} pays out twice.`,

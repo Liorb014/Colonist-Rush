@@ -878,6 +878,7 @@ describe('the rest of the hall cards', () => {
 describe('goods in hand', () => {
   it('count toward a 7, and can be discarded', () => {
     const game = raidGame();
+    game.raids = 1; // before the first raid a 7 is rolled again
     for (const p of game.players) {
       p.hand = emptyRes();
       p.goods = emptyGoods();
@@ -1220,5 +1221,45 @@ describe('every hall card on other players’ turns, in Rush mode', () => {
     const back = Game.restore(game.save());
     expect(back.stepBy).toBe(1);
     expect(back.mover).toBe(1);
+  });
+});
+
+describe('sevens before the first raid', () => {
+  it('are rolled again: no Robber, no discards', () => {
+    const game = raidGame();
+    expect(game.raids).toBe(0);
+    for (const p of game.players) p.hand.grain = 12;
+    game.phase = 'roll';
+    game.hasRolled = false;
+    const d = game.roll([3, 4]);
+    expect(d[0] + d[1]).not.toBe(7);
+    expect(game.pendingDiscard.every((n) => n === 0)).toBe(true);
+    expect(['main', 'over']).toContain(game.phase);
+    expect(game.log.some((l) => l.k === 'reroll7')).toBe(true);
+  });
+
+  it('never come up in many rolls, and the Alchemist cannot set one', () => {
+    const game = raidGame();
+    for (let i = 0; i < 300 && game.raids === 0; i++) {
+      game.phase = 'roll';
+      game.hasRolled = false;
+      const before = game.raids;
+      const d = game.roll();
+      if (before === 0) expect(d[0] + d[1]).not.toBe(7);
+    }
+    const g2 = raidGame();
+    g2.phase = 'roll';
+    g2.hasRolled = false;
+    g2.players[g2.current].hallCards.push('omen');
+    expect(() => g2.apply(g2.current, { type: 'playHallCard', card: 'omen', params: { dice: [3, 4] } })).toThrow('No 7 until the raiders first attack');
+  });
+
+  it('bring the Robber once the raiders have attacked', () => {
+    const game = raidGame();
+    game.raids = 1;
+    game.phase = 'roll';
+    game.hasRolled = false;
+    game.roll([3, 4]);
+    expect(['storm', 'discard']).toContain(game.phase);
   });
 });

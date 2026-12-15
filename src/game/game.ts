@@ -1311,6 +1311,11 @@ export class Game {
     return this.rules.raiders && this.raids === 0;
   }
 
+  /** Knights & Raiders: until the raiders first attack, nobody rolls a 7 (it is rolled again). */
+  get sevensRerolled(): boolean {
+    return this.rules.raiders && this.raids === 0;
+  }
+
   /** The Nice Robber's shelter for players with 2 VP or less. Never in Knights & Raiders, whose Robber has its own rule (robberSparesAll). */
   get niceRobber(): boolean {
     return this.rules.gentleStorm && !this.rules.raiders;
@@ -1517,8 +1522,28 @@ export class Game {
   roll(forced?: [number, number], shake?: number[] | null, hand?: HandThrow | null): [number, number] {
     check(this.phase === 'roll', 'You cannot roll now');
     const n = diceThrown(this.rules.raiders);
-    const thrown = !forced && this.rules.dice === 'physics' ? throwDice(this.rng, shake ?? null, hand ?? null, n) : null;
-    const d: [number, number] = forced ?? (thrown ? [thrown.dice[0], thrown.dice[1]] : this.rollDice());
+    const physics = this.rules.dice === 'physics';
+    let thrown = !forced && physics ? throwDice(this.rng, shake ?? null, hand ?? null, n) : null;
+    let d: [number, number] = forced ?? (thrown ? [thrown.dice[0], thrown.dice[1]] : this.rollDice());
+    // Knights & Raiders: until the raiders first attack, a 7 is rolled again (no Robber, no discards).
+    if (this.sevensRerolled && d[0] + d[1] === 7) {
+      this.addLog('roll', 'reroll7', { name: this.currentPlayer.name }, this.current);
+      for (let tries = 0; d[0] + d[1] === 7; tries++) {
+        // A few unlucky throws in a row: fall back to plain dice (never a 7), so the roll always ends.
+        if (tries >= 20) {
+          thrown = null;
+          const a = 1 + randInt(this.rng, 6);
+          const b = 1 + randInt(this.rng, 5);
+          d = [a, b >= 7 - a ? b + 1 : b];
+        } else if (physics) {
+          thrown = throwDice(this.rng, null, null, n);
+          d = [thrown.dice[0], thrown.dice[1]];
+        } else {
+          thrown = null;
+          d = this.rollDice();
+        }
+      }
+    }
     const sum = d[0] + d[1];
     this.dice = d;
     this.lastRoller = this.current;
@@ -2573,6 +2598,7 @@ export class Game {
         break;
       case 'dice':
         check(params.dice !== undefined, 'Choose the dice');
+        check(!this.sevensRerolled || params.dice[0] + params.dice[1] !== 7, 'No 7 until the raiders first attack');
         break;
       case 'swaps': {
         const gives = params.gives ?? [];
