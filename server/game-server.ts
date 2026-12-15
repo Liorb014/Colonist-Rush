@@ -37,6 +37,8 @@ export interface ServerOptions {
   timerUnitMs?: number;
   /** How often, at most, a changing room's players get a sealed copy of it (see `Room.keepSafe`). */
   keepSafeMs?: number;
+  /** How often to look whether the number of players or rooms changed (see `logStats`); 0 never looks. */
+  statsEveryMs?: number;
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -540,6 +542,9 @@ export class GameServer {
   readonly wss: WebSocketServer;
   private readonly cfg: Required<ServerOptions>;
   private readonly sweeper: Timer;
+  private readonly statsTimer: Timer | null;
+  /** The numbers in the last `[stats]` line, so a line is written only when they change. */
+  private lastStats = 'rooms=0 players=0';
   private http: Server | null = null;
   /** Set by `shutdown`: rooms have been handed over and nothing may change any more. */
   private closing = false;
@@ -562,12 +567,15 @@ export class GameServer {
       emptyRoomMs: opts.emptyRoomMs ?? 10 * 60_000,
       timerUnitMs: opts.timerUnitMs ?? 1000,
       keepSafeMs: opts.keepSafeMs ?? 20_000,
+      statsEveryMs: opts.statsEveryMs ?? 10_000,
     };
     // Room options can carry a hand-drawn map of up to 400 tiles, and a rejoin a whole sealed room.
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_SEALED + 64 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     this.sweeper = setInterval(() => this.sweep(), 30_000);
     this.sweeper.unref();
+    this.statsTimer = this.cfg.statsEveryMs > 0 ? setInterval(() => this.logStats(), this.cfg.statsEveryMs) : null;
+    this.statsTimer?.unref();
   }
 
   /** Handles WebSocket upgrades on `/ws`; other upgrades (such as Vite's hot reload) are left alone. */
@@ -598,6 +606,7 @@ export class GameServer {
 
   close(): void {
     clearInterval(this.sweeper);
+    if (this.statsTimer) clearInterval(this.statsTimer);
     if (this.watcher) clearInterval(this.watcher);
     for (const room of this.rooms.values()) room.stopTimers();
     this.rooms.clear();
@@ -614,6 +623,32 @@ export class GameServer {
     console.log(`[server] ${text}`);
     this.events.push({ at: Date.now(), text });
     if (this.events.length > EVENTS_KEPT) this.events.shift();
+  }
+
+  /** People connected right now (bots don't count), and the rooms with at least one of them in it. */
+  stats(): { rooms: number; players: number } {
+    let rooms = 0;
+    let players = 0;
+    for (const room of this.rooms.values()) {
+      const here = room.seats.filter((s) => s.kind === 'human' && s.socket).length;
+      if (here) rooms++;
+      players += here;
+    }
+    return { rooms, players };
+  }
+
+  /**
+   * Writes "[stats] rooms=N players=M" to the log when either number changed since the last line, so the host's
+   * log (Render's Logs) shows how many are playing without anyone asking the server. Never a room code or a name.
+   * Returns whether it wrote a line.
+   */
+  logStats(): boolean {
+    const { rooms, players } = this.stats();
+    const now = `rooms=${rooms} players=${players}`;
+    if (now === this.lastStats) return false;
+    this.lastStats = now;
+    console.log(`[stats] ${now}`);
+    return true;
   }
 
   /**
@@ -722,6 +757,7 @@ export class GameServer {
   private async handOver(base: string | undefined, why: string, waitMs: number): Promise<void> {
     this.closing = true;
     clearInterval(this.sweeper);
+    if (this.statsTimer) clearInterval(this.statsTimer);
     if (this.watcher) clearInterval(this.watcher);
     const connected = (room: Room) => room.seats.filter((s) => s.kind === 'human' && s.socket?.readyState === WebSocket.OPEN);
     const saved: Array<{ room: Room; sealed: string }> = [];
