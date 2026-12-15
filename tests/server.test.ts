@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { GameServer } from '../server/game-server';
 import { Game } from '../src/game/game';
@@ -238,6 +238,41 @@ describe('online rooms', () => {
     expect((await stranger.waitFor('error', (m) => /Join a room/.test(m.message))).message).toBeTruthy();
 
     await Promise.all([ann.close(), ben.close(), stranger.close()]);
+  });
+
+  it('writes a [stats] line with the players and rooms only when they change', async () => {
+    const own = new GameServer({ statsEveryMs: 0 });
+    const ownHttp = createServer();
+    own.attach(ownHttp);
+    await new Promise<void>((resolve) => ownHttp.listen(0, '127.0.0.1', resolve));
+    const at = `ws://127.0.0.1:${(ownHttp.address() as AddressInfo).port}/ws`;
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...args: unknown[]) => void lines.push(args.join(' '));
+    try {
+      expect(own.logStats()).toBe(false); // nobody yet: same as the start
+      const ann = await Client.open(at);
+      ann.send({ t: 'create', name: 'Ann', color: '#e53935', token: 'token-stats-ann' });
+      const code = (await ann.waitFor('room')).room.code;
+      ann.send({ t: 'addBot' });
+      await ann.waitFor('room', (m) => m.room.seats.length === 2);
+      const ben = await Client.open(at);
+      ben.send({ t: 'join', code, name: 'Ben', color: '#1e88e5', token: 'token-stats-ben' });
+      await ben.waitFor('room', (m) => m.room.seats.length === 3);
+      expect(own.stats()).toEqual({ rooms: 1, players: 2 }); // the bot doesn't count
+      expect(own.logStats()).toBe(true);
+      expect(own.logStats()).toBe(false);
+      await ben.close();
+      await vi.waitFor(() => expect(own.stats()).toEqual({ rooms: 1, players: 1 }));
+      expect(own.logStats()).toBe(true);
+      expect(lines.filter((l) => l.startsWith('[stats]'))).toEqual(['[stats] rooms=1 players=2', '[stats] rooms=1 players=1']);
+      expect(lines.join('\n')).not.toContain(code);
+      await ann.close();
+    } finally {
+      console.log = log;
+      own.close();
+      await new Promise((resolve) => ownHttp.close(resolve));
+    }
   });
 
   it('passes reactions to everyone in the room, only from the set list', async () => {

@@ -59,6 +59,8 @@ Any other host that runs Node works too: run `npm ci`, `npm run build` and `npm 
 
 For games to outlive an update, the old and the new server must share the key that locks a saved room. On Render, and when restarting on the same computer, that happens by itself. On another host, set `ROOM_SECRET` to a long random text that stays the same from one version to the next. If that host starts the new server before stopping the old one, also set `PUBLIC_URL` to the address players use: the old server then hands its rooms over as soon as the new one answers there. To see how rooms got through the last update, open `/api/instance?events` on the site: the new server's diary, and what the old one reported before it stopped.
 
+**How many are playing:** whenever the number changes (looked at every 10 seconds), the server writes a line like `[stats] rooms=2 players=5` to its log (Render's **Logs**): the people connected right now and the rooms they are in. Bots don't count, and the line never names a room or a player.
+
 ## Game options
 
 Set them on the start screen for games against bots, or in the lobby as host.
