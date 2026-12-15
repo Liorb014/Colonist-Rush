@@ -494,6 +494,8 @@ interface ServerEvent {
   text: string;
 }
 
+const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+
 /** What a stopping server tells the one replacing it about its last moments (see `/api/instance?events`). */
 interface ServerReport {
   id: string;
@@ -545,6 +547,8 @@ export class GameServer {
   private readonly statsTimer: Timer | null;
   /** The numbers in the last `[stats]` line, so a line is written only when they change. */
   private lastStats = 'rooms=0 players=0';
+  /** When someone was last seen connected (looked at with each `[stats]` check and each `/api/stats`); null since the start. */
+  private lastPlayerAt: number | null = null;
   private http: Server | null = null;
   /** Set by `shutdown`: rooms have been handed over and nothing may change any more. */
   private closing = false;
@@ -644,6 +648,7 @@ export class GameServer {
    */
   logStats(): boolean {
     const { rooms, players } = this.stats();
+    if (players) this.lastPlayerAt = Date.now();
     const now = `rooms=${rooms} players=${players}`;
     if (now === this.lastStats) return false;
     this.lastStats = now;
@@ -655,7 +660,8 @@ export class GameServer {
    * Answers the requests servers send each other: who answers at this address
    * (`/api/instance`, with `?events` the diary too), a room handed over by the
    * server this one replaced (`/api/handoff`) and that server's last words
-   * (`/api/report`). Returns false for any other request.
+   * (`/api/report`), plus how many are playing now for the owner's activity
+   * page (`/api/stats`). Returns false for any other request.
    */
   handleHttp(req: IncomingMessage, res: ServerResponse): boolean {
     let url: URL;
@@ -663,6 +669,15 @@ export class GameServer {
       url = new URL(req.url ?? '/', 'http://localhost');
     } catch {
       return false;
+    }
+    if (url.pathname === '/api/stats' && req.method === 'GET') {
+      // For the owner's activity page, served from another address: counts only, never a room code or a name.
+      const now = this.stats();
+      if (now.players) this.lastPlayerAt = Date.now();
+      const body = { game: 'Colonist Rush', ...now, lastPlayerAt: iso(this.lastPlayerAt), startedAt: iso(this.startedAt) };
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(body));
+      return true;
     }
     if (url.pathname === '/api/instance' && req.method === 'GET') {
       const me = { id: this.instanceId, startedAt: this.startedAt };

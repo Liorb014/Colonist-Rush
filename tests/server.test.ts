@@ -652,6 +652,36 @@ describe('server restarts', () => {
     }
   });
 
+  it('tells anyone how many are playing at /api/stats, with no names or room codes', async () => {
+    const a = await startServer();
+    try {
+      const first = await fetch(`${a.base}/api/stats`);
+      expect(first.headers.get('access-control-allow-origin')).toBe('*');
+      expect(first.headers.get('cache-control')).toBe('no-store');
+      expect(await first.json()).toEqual({
+        game: 'Colonist Rush',
+        rooms: 0,
+        players: 0,
+        lastPlayerAt: null,
+        startedAt: new Date(a.gs.startedAt).toISOString(),
+      });
+      const ann = await Client.open(a.at);
+      ann.send({ t: 'create', name: 'Ann-stats', color: '#e53935', token: 'token-api-stats-ann' });
+      const { room } = await ann.waitFor('room');
+      const res = await fetch(`${a.base}/api/stats`);
+      const text = await res.text();
+      const now = JSON.parse(text) as { rooms: number; players: number; lastPlayerAt: string };
+      expect(now).toMatchObject({ rooms: 1, players: 1 });
+      expect(Date.now() - Date.parse(now.lastPlayerAt)).toBeLessThan(5000);
+      expect(text).not.toContain(room.code);
+      expect(text).not.toContain('Ann-stats');
+      await ann.close();
+      expect((await fetch(`${a.base}/api/stats`, { method: 'POST' })).status).toBe(404);
+    } finally {
+      await a.stop();
+    }
+  });
+
   it('takes in only genuine, recent rooms it does not have, by HTTP too', async () => {
     const a = await startServer();
     const b = await startServer();
