@@ -652,10 +652,29 @@ describe('server restarts', () => {
     }
   });
 
-  it('tells anyone how many are playing at /api/stats, with no names or room codes', async () => {
+  it('tells only the owner how many are playing at /api/stats, with no names or room codes', async () => {
     const a = await startServer();
+    const saved = process.env.STATS_KEY;
+    const owner = { Authorization: 'Bearer test-owner-key' };
+    const get = (headers: Record<string, string> = owner) => fetch(`${a.base}/api/stats`, { headers });
     try {
-      const first = await fetch(`${a.base}/api/stats`);
+      delete process.env.STATS_KEY;
+      expect((await get()).status).toBe(404); // no key on the server: the numbers are off
+      process.env.STATS_KEY = 'test-owner-key';
+      const asked: Record<string, string>[] = [{}, { Authorization: 'Bearer wrong' }, { Authorization: 'test-owner-key' }];
+      for (const headers of asked) {
+        const r = await get(headers);
+        expect(r.status).toBe(401);
+        expect(r.headers.get('access-control-allow-origin')).toBe('*'); // so the page can tell a wrong key apart
+        expect(await r.text()).not.toContain('players');
+      }
+      const pre = await fetch(`${a.base}/api/stats`, { method: 'OPTIONS' });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('access-control-allow-headers')).toBe('Authorization');
+      expect(await pre.text()).toBe('');
+
+      const first = await get();
+      expect(first.status).toBe(200);
       expect(first.headers.get('access-control-allow-origin')).toBe('*');
       expect(first.headers.get('cache-control')).toBe('no-store');
       expect(await first.json()).toEqual({
@@ -668,7 +687,7 @@ describe('server restarts', () => {
       const ann = await Client.open(a.at);
       ann.send({ t: 'create', name: 'Ann-stats', color: '#e53935', token: 'token-api-stats-ann' });
       const { room } = await ann.waitFor('room');
-      const res = await fetch(`${a.base}/api/stats`);
+      const res = await get({ Authorization: 'bearer test-owner-key' });
       const text = await res.text();
       const now = JSON.parse(text) as { rooms: number; players: number; lastPlayerAt: string };
       expect(now).toMatchObject({ rooms: 1, players: 1 });
@@ -676,8 +695,10 @@ describe('server restarts', () => {
       expect(text).not.toContain(room.code);
       expect(text).not.toContain('Ann-stats');
       await ann.close();
-      expect((await fetch(`${a.base}/api/stats`, { method: 'POST' })).status).toBe(404);
+      expect((await fetch(`${a.base}/api/stats`, { method: 'POST', headers: owner })).status).toBe(404);
     } finally {
+      if (saved === undefined) delete process.env.STATS_KEY;
+      else process.env.STATS_KEY = saved;
       await a.stop();
     }
   });
