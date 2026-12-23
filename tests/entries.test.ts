@@ -209,10 +209,12 @@ describe('entries on the game server', () => {
     await vi.waitFor(() => expect(k.of('player')).toHaveLength(1), 4000);
     await a.gs.shutdown(b.base);
     expect(k.of('player')).toMatchObject([{ inside: true }]);
+    const { start } = k.of('player')[0];
     const again = await b.join({ t: 'join', code, ...me });
-    await new Promise((r) => setTimeout(r, 1200));
+    // The server looks once a second, so the length can be up to a second short of the time in the game.
+    await new Promise((r) => setTimeout(r, 2200));
     again.send({ t: 'leave' });
-    await vi.waitFor(() => expect(k.of('player')).toMatchObject([{ inside: false }]), 4000);
+    await vi.waitFor(() => expect(k.of('player')).toMatchObject([{ start, inside: false }]), 4000);
     expect(k.of('player')[0].long).toBeGreaterThan(1);
     expect(k.of('visitor')).toEqual([]);
     const all = k.bodies.join('\n');
