@@ -95,9 +95,10 @@ export interface ChatEntry {
 }
 
 export type ClientMsg =
-  | { t: 'create'; name: string; color: string; token: string; options?: RoomOptions }
+  /** `tab` (also when joining): the random id this tab says it is open with (see here.ts), so it isn't counted as a visitor too. */
+  | { t: 'create'; name: string; color: string; token: string; tab?: string; options?: RoomOptions }
   /** `sealed`: the room as the last server handed it over, in case this server doesn't have it (it was just restarted). */
-  | { t: 'join'; code: string; name: string; color: string; token: string; sealed?: string }
+  | { t: 'join'; code: string; name: string; color: string; token: string; tab?: string; sealed?: string }
   | { t: 'leave' }
   | { t: 'addBot'; level?: BotLevel }
   | { t: 'setBotLevel'; seat: number; level: BotLevel }

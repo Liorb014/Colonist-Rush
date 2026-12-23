@@ -1,6 +1,7 @@
 import { Game } from '../game/game';
 import { BOT_LEVELS, TERRAIN_INFO, isBotLevel, type Action, type Board, type BotLevel, type DiceThrow, type Snapshot } from '../game/types';
 import { NetClient } from '../net/client';
+import { tabId } from '../net/here';
 import { MAX_SEATS, cleanColor, tooClose, type ChatEntry, type RoomOptions, type RoomView } from '../net/protocol';
 import { art } from './art';
 import { sound } from './audio';
@@ -261,7 +262,7 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   net.rejoin = () => {
     const me = myself();
     const code = room?.code ?? (start.mode === 'join' ? (start.code ?? '') : null);
-    return code === null ? null : { t: 'join', code, name: me.name, color: me.color, token, sealed: copyOf(code) };
+    return code === null ? null : { t: 'join', code, name: me.name, color: me.color, token, tab: tabId(), sealed: copyOf(code) };
   };
 
   net.onStatus(() => {
@@ -387,8 +388,8 @@ export function runOnline(app: HTMLElement, start: OnlineStart, exit: (message?:
   }, SLOW_MS);
   net.send(
     start.mode === 'create'
-      ? { t: 'create', name: start.name, color: start.color, token, options: start.options }
-      : { t: 'join', code: start.code ?? '', name: start.name, color: start.color, token, sealed: copyOf(start.code ?? '') },
+      ? { t: 'create', name: start.name, color: start.color, token, tab: tabId(), options: start.options }
+      : { t: 'join', code: start.code ?? '', name: start.name, color: start.color, token, tab: tabId(), sealed: copyOf(start.code ?? '') },
   );
 }
 

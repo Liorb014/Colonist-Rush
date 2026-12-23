@@ -10,7 +10,12 @@ const EVERY_MS = 30_000;
 const makeId = (): string =>
   typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36);
 
-function tabId(): string {
+let mine: string | null = null;
+
+/** This tab's random id. Joining a room says it too, so that a player isn't also taken for a visitor. */
+export const tabId = (): string => (mine ??= makeTabId());
+
+function makeTabId(): string {
   const KEY = 'cr-here-id';
   try {
     const kept = sessionStorage.getItem(KEY);

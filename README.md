@@ -63,6 +63,8 @@ For games to outlive an update, the old and the new server must share the key th
 
 The same numbers are at `/api/stats` on the site (`{"rooms":2,"players":5,"bots":1,"visitors":3,"memoryMb":120,"memoryLimitMb":512,"lastPlayerAt":…,"startedAt":…}`: bots in those rooms; visitors with the game open but not in an online room, counted from a random id each tab sends to `/api/here` every 30 seconds while on screen; the server's memory now and its limit), for the owner alone: they answer only a request with `Authorization: Bearer <key>`, where the key is the `STATS_KEY` set on the server (without it, the address answers 404). OilToFly's activity page (`/live/` there) shows them. They are counts only, never a room code or a name. Opening it wakes a sleeping free service, like any visit.
 
+**Entry history:** the server also tells OilToFly, which keeps the list for that page, when each entry started and ended (`server/entries.ts`): players from the moment they are in a room until they leave, and visitors, who had the game open and never went into a room. Someone who drops out and is back within two minutes is still in the same entry, also through a server update. An entry has a random id and its times, never a name or a room code. It is on only where Render runs the server and `STATS_KEY` is set (or with `ENTRIES_URL`, for another address).
+
 ## Game options
 
 Set them on the start screen for games against bots, or in the lobby as host.
@@ -228,6 +230,7 @@ src/
     map-library.ts maps saved in this browser
   main.ts      welcome page and the offline start screen
 server/
+  entries.ts       when each player and visitor came in and for how long, sent to the owner's activity page
   game-server.ts   rooms: lobby, seats, bots, reconnects, turn timer; the server runs the rules, so nobody can cheat.
                    On an update it hands every room to the next server.
   seal.ts          locks a saved room, so only a server with the same key can open it

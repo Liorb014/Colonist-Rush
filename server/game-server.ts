@@ -24,6 +24,7 @@ import {
   type RoomView,
   type ServerMsg,
 } from '../src/net/protocol';
+import { EntryLog, type EntryLogOptions, type Here, type KeptEntry, type Present } from './entries';
 import { MAX_SEALED, keySource, seal, unseal } from './seal';
 
 export interface ServerOptions {
@@ -39,7 +40,10 @@ export interface ServerOptions {
   keepSafeMs?: number;
   /** How often to look whether the number of players or rooms changed (see `logStats`); 0 never looks. */
   statsEveryMs?: number;
+  /** The entry history (see `EntryLog`); tests send it to a server of their own. */
+  entries?: Partial<EntryLogOptions>;
 }
+type RoomConfig = Required<Omit<ServerOptions, 'entries'>>;
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -54,6 +58,10 @@ interface Seat {
   isLocal: boolean;
   /** A bot's level. */
   level?: BotLevel;
+  /** The player's tab, by the random id it also says it is open with (see src/net/here.ts). */
+  tab?: string | null;
+  /** The player's entry in the history: only a random id and times. It goes along to the next server. */
+  entry?: KeptEntry;
 }
 
 interface Conn {
@@ -74,7 +82,7 @@ interface RoomSave {
   code: string;
   /** When it was saved: an old save is refused, so a long-gone game can't come back. */
   at: number;
-  seats: Array<Pick<Seat, 'kind' | 'name' | 'color' | 'token' | 'level'>>;
+  seats: Array<Pick<Seat, 'kind' | 'name' | 'color' | 'token' | 'level' | 'entry'>>;
   host: number;
   options: RoomOptions;
   chat: ChatEntry[];
@@ -131,7 +139,7 @@ class Room {
 
   constructor(
     readonly code: string,
-    private readonly cfg: Required<ServerOptions>,
+    private readonly cfg: RoomConfig,
     private readonly lanHosts: () => string[],
   ) {
     this.clock = new TurnClock((late) => this.timeUp(late), cfg.timerUnitMs);
@@ -443,7 +451,7 @@ class Room {
       v: SAVE_VERSION,
       code: this.code,
       at: Date.now(),
-      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, color: s.color, token: s.token, ...(s.level ? { level: s.level } : {}) })),
+      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, color: s.color, token: s.token, ...(s.level ? { level: s.level } : {}), ...(s.entry ? { entry: s.entry } : {}) })),
       host: this.host ? this.seats.indexOf(this.host) : -1,
       options: this.options,
       chat: this.chat,
@@ -452,7 +460,7 @@ class Room {
   }
 
   /** Brings back a room that a server saved before stopping. Nobody is connected yet. */
-  static restore(save: RoomSave, cfg: Required<ServerOptions>, lanHosts: () => string[]): Room {
+  static restore(save: RoomSave, cfg: RoomConfig, lanHosts: () => string[]): Room {
     const room = new Room(save.code, cfg, lanHosts);
     room.seats = save.seats.map((s) => ({
       kind: s.kind === 'bot' ? 'bot' : 'human',
@@ -463,6 +471,7 @@ class Room {
       awayTimer: null,
       isLocal: false,
       ...(isBotLevel(s.level) ? { level: s.level } : {}),
+      ...(s.entry ? { entry: s.entry } : {}),
     }));
     room.host = room.seats[save.host] ?? null;
     room.options = cleanRoomOptions(save.options, room.options);
@@ -585,13 +594,14 @@ function parentProgram(): string | null {
 export class GameServer {
   readonly rooms = new Map<string, Room>();
   readonly wss: WebSocketServer;
-  private readonly cfg: Required<ServerOptions>;
+  private readonly cfg: RoomConfig;
   private readonly sweeper: Timer;
   private readonly statsTimer: Timer | null;
   /** The numbers in the last `[stats]` line, so a line is written only when they change. */
   private lastStats = 'rooms=0 players=0';
   /** Tabs with the game open (a random id each, see src/net/here.ts) and when each last said so. */
   private readonly here = new Map<string, number>();
+  private readonly entries: EntryLog;
   /** When someone was last seen connected (looked at with each `[stats]` check and each `/api/stats`); null since the start. */
   private lastPlayerAt: number | null = null;
   private http: Server | null = null;
@@ -625,6 +635,17 @@ export class GameServer {
     this.sweeper.unref();
     this.statsTimer = this.cfg.statsEveryMs > 0 ? setInterval(() => this.logStats(), this.cfg.statsEveryMs) : null;
     this.statsTimer?.unref();
+    this.entries = new EntryLog({ game: 'colonist', ...opts.entries });
+    this.entries.start(() => this.whoIsHere());
+  }
+
+  /** For the entry history: the players connected to a room, and the tabs that say they have the game open. */
+  private whoIsHere(): Here {
+    const players: Present[] = [];
+    for (const room of this.rooms.values())
+      for (const seat of room.seats) if (seat.kind === 'human' && seat.socket) players.push({ key: seat.token ?? seat, seat, tab: seat.tab });
+    this.openTabs();
+    return { players, tabs: this.here };
   }
 
   /** Handles WebSocket upgrades on `/ws`; other upgrades (such as Vite's hot reload) are left alone. */
@@ -657,6 +678,7 @@ export class GameServer {
     clearInterval(this.sweeper);
     if (this.statsTimer) clearInterval(this.statsTimer);
     if (this.watcher) clearInterval(this.watcher);
+    void this.entries.stop({ carriedOn: false });
     for (const room of this.rooms.values()) room.stopTimers();
     this.rooms.clear();
     for (const ws of this.wss.clients) ws.terminate();
@@ -882,7 +904,8 @@ export class GameServer {
       if (to.length) handed++;
     }
     if (handed) this.note(`gave ${handed} room(s) to their players and closed their connections`);
-    await this.closeConnections(waitMs);
+    // The history last: the players are already on their way to the next server.
+    await Promise.all([this.closeConnections(waitMs), this.entries.stop({ carriedOn: saved.length > 0 })]);
     if (base) await this.report(base);
   }
 
@@ -1053,6 +1076,7 @@ export class GameServer {
         room.options = cleanRoomOptions(msg.options, room.options);
         this.rooms.set(room.code, room);
         const seat = room.addHuman(cleanName(msg.name) || 'Player', msg.color, cleanToken(msg.token), ws, conn.local);
+        seat.tab = cleanToken(msg.tab);
         room.host = seat;
         Object.assign(conn, { room, seat });
         room.broadcastRoom();
@@ -1087,6 +1111,7 @@ export class GameServer {
           Object.assign(conn, { room, seat });
           room.broadcastRoom();
         }
+        conn.seat!.tab = cleanToken(msg.tab);
         room.sendChat(conn.seat!);
         return;
       }
