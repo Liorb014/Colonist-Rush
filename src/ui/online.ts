@@ -14,12 +14,6 @@ import { readRuleChange, rulesFormHtml, syncSliderLabel } from './rules-form';
 import type { OnlineHooks, Session } from './session';
 import { colorPickerHtml, openSettings } from './settings';
 
-/**
- * The small page that is always up and opens the game behind it (loading/). Invitations go there, so that a friend who
- * opens one while the server sleeps gets our loading page too. Any other address invites to itself.
- */
-const DOORS: Record<string, string> = { 'colonist-rush.onrender.com': 'https://play-colonist-rush.onrender.com/' };
-
 /** A pointy-top hexagon, a little smaller than its spacing so the tiles show a gap. */
 const LOADER_HEX = '0,-14.5 12.56,-7.25 12.56,7.25 0,14.5 -12.56,7.25 -12.56,-7.25';
 
@@ -515,7 +509,7 @@ class LobbyView {
   }
 
   private get link(): string {
-    return `${DOORS[location.host] ?? location.origin + location.pathname}?room=${this.room?.code ?? ''}`;
+    return `${location.origin}${location.pathname}?room=${this.room?.code ?? ''}`;
   }
 
   private onClick = (ev: MouseEvent): void => {
