@@ -1,5 +1,5 @@
 /**
- * The history of entries, for the owner's activity page (OilToFly's /live/): when each one started and how long it
+ * The history of entries, for the owner's activity page (game-leads.onrender.com): when each one started and how long it
  * lasted. OilToFly keeps the list for all the owner's games; this side watches who is in and sends it what changed.
  *
  * An entry never says who it was: it has a random id, its times, and which of two kinds it is.
@@ -69,7 +69,7 @@ interface Entry extends KeptEntry {
   sent: boolean;
 }
 
-const LIVE_URL = 'https://oiltofly.onrender.com/entries';
+const LIVE_URL = 'https://oiltofly-qgyt.onrender.com/entries';
 const OUTBOX_MAX = 5000;
 const BATCH = 100;
 

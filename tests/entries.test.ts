@@ -165,7 +165,7 @@ describe('the entry history', () => {
     for (const name of Object.keys(saved)) delete process.env[name];
     expect((new EntryLog({ game: 'colonist' }) as unknown as { url: string }).url).toBe('');
     process.env.RENDER = 'true';
-    expect((new EntryLog({ game: 'colonist' }) as unknown as { url: string }).url).toBe('https://oiltofly.onrender.com/entries');
+    expect((new EntryLog({ game: 'colonist' }) as unknown as { url: string }).url).toBe('https://oiltofly-qgyt.onrender.com/entries');
     const e = new EntryLog({ game: 'colonist', url });
     e.update([{ key: 1, seat: {} }], [], 0);
     await e.stop();
