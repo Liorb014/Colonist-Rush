@@ -570,6 +570,25 @@ describe('server restarts', () => {
     }
   });
 
+  it('asks nothing of the public address when it stops without rooms, or a free host would start it again at once', async () => {
+    const asked: string[] = [];
+    const next = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      res.end();
+    });
+    await new Promise<void>((resolve) => next.listen(0, resolve));
+    const base = `http://127.0.0.1:${(next.address() as AddressInfo).port}`;
+    const a = await startServer();
+    try {
+      await a.gs.shutdown(base, 'SIGTERM received');
+      await a.gs.report(base);
+      expect(asked).toEqual([]);
+    } finally {
+      await a.stop();
+      next.close();
+    }
+  });
+
   it('sends its rooms straight to a newer server once that one answers at the public address', async () => {
     const a = await startServer();
     await new Promise((resolve) => setTimeout(resolve, 5));

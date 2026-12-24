@@ -607,6 +607,8 @@ export class GameServer {
   private http: Server | null = null;
   /** Set by `shutdown`: rooms have been handed over and nothing may change any more. */
   private closing = false;
+  /** Rooms were handed over while stopping, so there is a next server that should hear about it (see `report`). */
+  private handedOver = false;
   private stopping: Promise<void> | null = null;
   /** Asks every few seconds whether a newer server answers at the public address (see `watchForReplacement`). */
   private watcher: Timer | null = null;
@@ -906,6 +908,7 @@ export class GameServer {
     if (handed) this.note(`gave ${handed} room(s) to their players and closed their connections`);
     // The history last: the players are already on their way to the next server.
     await Promise.all([this.closeConnections(waitMs), this.entries.stop({ carriedOn: saved.length > 0 })]);
+    if (saved.length) this.handedOver = true;
     if (base) await this.report(base);
   }
 
@@ -939,8 +942,13 @@ export class GameServer {
     return answer;
   }
 
-  /** Tells the server at `base` what this one did in its last moments (shown there by `/api/instance?events`). */
+  /**
+   * Tells the server at `base` what this one did in its last moments (shown there by `/api/instance?events`).
+   * Only when there were rooms to hand over: a free host also stops a server nobody uses, and then a request to its own
+   * public address would start it again at once, so that it never sleeps and uses up the hours all the games share.
+   */
   async report(base: string): Promise<void> {
+    if (!this.handedOver) return;
     const report: ServerReport = { id: this.instanceId, startedAt: this.startedAt, events: this.events };
     await this.post(`${base.replace(/\/+$/, '')}/api/report`, seal(report), 2);
   }
