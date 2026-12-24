@@ -98,6 +98,15 @@ function check(cond: unknown, msg: string): asserts cond {
 const cleanName = (v: unknown) =>
   typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 16) : '';
 
+/**
+ * Names for the log, as a JSON list, 50 at most. Quotes in a name are escaped, and so is everything invisible (line
+ * breaks, right-to-left marks), so no name can break the line or look like another part of it.
+ */
+export const logNames = (names: string[]) =>
+  JSON.stringify(names.slice(0, 50)).replace(/(?! )[\p{C}\p{Z}]/gu, (c) =>
+    [...Array(c.length).keys()].map((i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, '0')}`).join(''),
+  );
+
 const cleanToken = (v: unknown) => (typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : null);
 
 const VIRTUAL_ADAPTER = /vethernet|virtualbox|vmware|docker|wsl|hyper-v|loopback|bluetooth/i;
@@ -597,7 +606,7 @@ export class GameServer {
   private readonly cfg: RoomConfig;
   private readonly sweeper: Timer;
   private readonly statsTimer: Timer | null;
-  /** The numbers in the last `[stats]` line, so a line is written only when they change. */
+  /** The numbers and names in the last `[stats]` line, so a line is written only when they change. */
   private lastStats = 'rooms=0 players=0';
   /** Tabs with the game open (a random id each, see src/net/here.ts) and when each last said so. */
   private readonly here = new Map<string, number>();
@@ -724,14 +733,16 @@ export class GameServer {
   }
 
   /**
-   * Writes "[stats] rooms=N players=M" to the log when either number changed since the last line, so the host's
-   * log (Render's Logs) shows how many are playing without anyone asking the server. Never a room code or a name.
+   * Writes `[stats] rooms=N players=M names=["Ann","Ben"]` to the log when a number or a name changed since the last
+   * line, so the host's log (Render's Logs), which only the owner can read, shows who is playing without anyone asking
+   * the server. Never a room code, and the names are for the log alone: `/api/stats` has only the numbers.
    * Returns whether it wrote a line.
    */
   logStats(): boolean {
     const { rooms, players } = this.stats();
     if (players) this.lastPlayerAt = Date.now();
-    const now = `rooms=${rooms} players=${players}`;
+    const names = [...this.rooms.values()].flatMap((r) => r.seats.filter((s) => s.kind === 'human' && s.socket).map((s) => s.name)).sort();
+    const now = `rooms=${rooms} players=${players}${players ? ` names=${logNames(names)}` : ''}`;
     if (now === this.lastStats) return false;
     this.lastStats = now;
     console.log(`[stats] ${now}`);
