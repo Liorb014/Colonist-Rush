@@ -2,9 +2,8 @@
  * The history of entries, for the owner's activity page (game-leads.onrender.com): when each one started and how long it
  * lasted. OilToFly keeps the list for all the owner's games; this side watches who is in and sends it what changed.
  *
- * The history never says who it was: an entry has a random id, its times, and which of two kinds it is. A player's name
- * goes along only for the notification that OilToFly sends to the owner's phone when someone goes in: it passes the name
- * on and doesn't keep it.
+ * An entry has a random id, its times, which of two kinds it is and, for a player who gave one, their name. OilToFly shows
+ * the name to the owner alone: in the history, and in the notification on the owner's phone when someone goes in.
  *   player   someone in a room
  *   visitor  someone who has the game open and never went into a room (if they do, their visitor entry is dropped)
  * Someone who drops out and is back within two minutes is still in the same entry.
@@ -31,7 +30,7 @@ export interface Present {
   seat: { entry?: KeptEntry };
   /** The random id of their tab, if it said one, so that the tab isn't counted as a visitor. */
   tab?: string | null;
-  /** For the owner's notification; empty when they gave none. */
+  /** For the owner's history and notification; empty when they gave none. */
   name?: string;
 }
 
