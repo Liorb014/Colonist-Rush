@@ -98,6 +98,9 @@ function check(cond: unknown, msg: string): asserts cond {
 const cleanName = (v: unknown) =>
   typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 16) : '';
 
+/** The name someone typed; empty for the one a seat gets when they typed none ("Player", or "Player 2" next to it). */
+const givenName = (name: string) => (/^Player( \d+)?$/.test(name) ? '' : name);
+
 /**
  * Names for the log, as a JSON list, 50 at most. Quotes in a name are escaped, and so is everything invisible (line
  * breaks, right-to-left marks), so no name can break the line or look like another part of it.
@@ -654,7 +657,7 @@ export class GameServer {
   private whoIsHere(): Here {
     const players: Present[] = [];
     for (const room of this.rooms.values())
-      for (const seat of room.seats) if (seat.kind === 'human' && seat.socket) players.push({ key: seat.token ?? seat, seat, tab: seat.tab });
+      for (const seat of room.seats) if (seat.kind === 'human' && seat.socket) players.push({ key: seat.token ?? seat, seat, tab: seat.tab, name: givenName(seat.name) });
     this.openTabs();
     return { players, tabs: this.here };
   }
