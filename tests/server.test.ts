@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { GameServer } from '../server/game-server';
+import { GameServer, logNames } from '../server/game-server';
 import { Game } from '../src/game/game';
 import { RESOURCES, type Action, type Board, type Snapshot } from '../src/game/types';
 import { DEFAULT_ROOM_OPTIONS, MAX_SEATS, type ClientMsg, type RoomOptions, type RoomView, type ServerMsg } from '../src/net/protocol';
@@ -240,7 +240,7 @@ describe('online rooms', () => {
     await Promise.all([ann.close(), ben.close(), stranger.close()]);
   });
 
-  it('writes a [stats] line with the players and rooms only when they change', async () => {
+  it('writes a [stats] line with the players, their names and the rooms only when they change', async () => {
     const own = new GameServer({ statsEveryMs: 0 });
     const ownHttp = createServer();
     own.attach(ownHttp);
@@ -265,14 +265,37 @@ describe('online rooms', () => {
       await ben.close();
       await vi.waitFor(() => expect(own.stats()).toMatchObject({ rooms: 1, players: 1, visitors: 0 }));
       expect(own.logStats()).toBe(true);
-      expect(lines.filter((l) => l.startsWith('[stats]'))).toEqual(['[stats] rooms=1 players=2', '[stats] rooms=1 players=1']);
-      expect(lines.join('\n')).not.toContain(code);
+      // Someone else in place of Ann, who typed no name: the numbers are the same, the line isn't.
       await ann.close();
+      const nobody = await Client.open(at);
+      nobody.send({ t: 'create', name: '', color: '#e53935', token: 'token-stats-none' });
+      await nobody.waitFor('room');
+      await vi.waitFor(() => expect(own.stats()).toMatchObject({ rooms: 1, players: 1 }));
+      expect(own.logStats()).toBe(true);
+      await nobody.close();
+      await vi.waitFor(() => expect(own.stats()).toMatchObject({ rooms: 0, players: 0 }));
+      expect(own.logStats()).toBe(true);
+      expect(lines.filter((l) => l.startsWith('[stats]'))).toEqual([
+        '[stats] rooms=1 players=2 names=["Ann","Ben"]',
+        '[stats] rooms=1 players=1 names=["Ann"]',
+        '[stats] rooms=1 players=1 names=["Player"]',
+        '[stats] rooms=0 players=0',
+      ]);
+      expect(lines.join('\n')).not.toContain(code);
     } finally {
       console.log = log;
       own.close();
       await new Promise((resolve) => ownHttp.close(resolve));
     }
+  });
+
+  it('keeps every name inside its own quotes in the log, on one line', () => {
+    const names = ['a\n[stats] rooms=9 players=9', 'x","y', 'back\\slash', '\u202eright to left', 'a\u2028b', '\u001b[31m', '\ud83c half', 'דנה 🎲'];
+    const text = logNames(names);
+    expect(JSON.parse(text)).toEqual(names);
+    expect(text).not.toMatch(/(?! )[\p{C}\p{Z}]/u);
+    expect(text).toContain('"דנה 🎲"');
+    expect(JSON.parse(logNames(Array.from({ length: 60 }, (_, i) => `p${i}`)))).toHaveLength(50);
   });
 
   it('passes reactions to everyone in the room, only from the set list', async () => {
