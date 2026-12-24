@@ -134,6 +134,19 @@ describe('the entry history', () => {
     expect(k.rows.size).toBe(1);
   });
 
+  it('sends the name of a player along, for the owner, and none for visitors or for whoever typed none', async () => {
+    const { k, entries, sync } = await log();
+    const names = ['Ann', 'דנה "x"', 'half \ud83d', '', undefined];
+    entries.update(names.map((name, key) => ({ key, seat: {}, name })), [['tab-looks', 0]], 0);
+    await sync();
+    expect([...k.rows.values()].map((r) => [r.kind, r.name])).toEqual([
+      ['player', 'Ann'], ['player', 'דנה "x"'], ['player', 'half \ufffd'], ['player', undefined], ['player', undefined], ['visitor', undefined],
+    ]);
+    const seat = {};
+    entries.update([{ key: 'kept', seat, name: 'Ann' }], [], 1000);
+    expect(JSON.stringify(seat)).not.toContain('Ann'); // not saved with the room
+  });
+
   it('keeps what could not be sent and sends it later, and lets go of what is refused', async () => {
     const quiet = [vi.spyOn(console, 'log').mockImplementation(() => {}), vi.spyOn(console, 'error').mockImplementation(() => {})];
     cleanup.push(() => quiet.forEach((s) => s.mockRestore()));
@@ -194,7 +207,7 @@ describe('entries on the game server', () => {
     return { gs, base: `http://127.0.0.1:${port}`, join };
   }
 
-  it('writes one entry for a player whose game moves to the next server, with no name or room code', async () => {
+  it('writes one entry for a player whose game moves to the next server, with their name apart and no room code', async () => {
     const quiet = vi.spyOn(console, 'log').mockImplementation(() => {});
     cleanup.push(() => quiet.mockRestore());
     const { k, url } = await keeper();
@@ -218,6 +231,18 @@ describe('entries on the game server', () => {
     expect(k.of('player')[0].long).toBeGreaterThan(1);
     expect(k.of('visitor')).toEqual([]);
     const all = k.bodies.join('\n');
-    for (const secret of ['Ann-secret', code, 'token-entries-ann', 'tab-of-ann-1']) expect(all).not.toContain(secret);
+    for (const secret of [code, 'token-entries-ann', 'tab-of-ann-1']) expect(all).not.toContain(secret);
+    expect([...k.rows.values()].map((r) => r.name)).toEqual(['Ann-secret']); // for the owner's notification
   }, 15_000);
+
+  it('has no name for whoever typed none', async () => {
+    const quiet = vi.spyOn(console, 'log').mockImplementation(() => {});
+    cleanup.push(() => quiet.mockRestore());
+    const { k, url } = await keeper();
+    const { join } = await gameServer(url);
+    const code = (await join({ t: 'create', name: '', token: 'token-no-name-1' })).room().code as string;
+    await join({ t: 'join', code, name: ' ', token: 'token-no-name-2' });
+    await join({ t: 'join', code, name: 'Player One', token: 'token-with-name' });
+    await vi.waitFor(() => expect([...k.rows.values()].map((r) => r.name)).toEqual([undefined, undefined, 'Player One']), 4000);
+  });
 });

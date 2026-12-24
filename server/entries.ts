@@ -2,7 +2,9 @@
  * The history of entries, for the owner's activity page (game-leads.onrender.com): when each one started and how long it
  * lasted. OilToFly keeps the list for all the owner's games; this side watches who is in and sends it what changed.
  *
- * An entry never says who it was: it has a random id, its times, and which of two kinds it is.
+ * The history never says who it was: an entry has a random id, its times, and which of two kinds it is. A player's name
+ * goes along only for the notification that OilToFly sends to the owner's phone when someone goes in: it passes the name
+ * on and doesn't keep it.
  *   player   someone in a room
  *   visitor  someone who has the game open and never went into a room (if they do, their visitor entry is dropped)
  * Someone who drops out and is back within two minutes is still in the same entry.
@@ -29,6 +31,8 @@ export interface Present {
   seat: { entry?: KeptEntry };
   /** The random id of their tab, if it said one, so that the tab isn't counted as a visitor. */
   tab?: string | null;
+  /** For the owner's notification; empty when they gave none. */
+  name?: string;
 }
 
 /** Everyone who is here now: players, and open tabs with the moment each was last heard from. */
@@ -46,6 +50,7 @@ export interface EntryRow {
   end?: number;
   inside?: boolean;
   drop?: boolean;
+  name?: string;
 }
 
 export interface EntryLogOptions {
@@ -67,6 +72,7 @@ interface Entry extends KeptEntry {
   notedAt: number;
   /** OilToFly may have heard of it. */
   sent: boolean;
+  name?: string;
 }
 
 const LIVE_URL = 'https://oiltofly-qgyt.onrender.com/entries';
@@ -123,10 +129,11 @@ export class EntryLog {
   /** Compares who is here now with a moment ago. */
   update(players: Iterable<Present>, tabs: Iterable<readonly [string, number]>, now = Date.now()): void {
     const here = new Set<unknown>();
-    for (const { key, seat, tab } of players) {
+    for (const { key, seat, tab, name } of players) {
       here.add(key);
       const e = this.entryOf(key, seat.entry, now);
       e.seen = now;
+      e.name = name;
       if (!e.inside || now - e.notedAt >= this.beatMs) {
         e.inside = true;
         this.note(e, now);
@@ -211,7 +218,9 @@ export class EntryLog {
 
   private note(e: Entry, now: number): void {
     e.notedAt = now;
-    this.outbox.set(e.id, { row: { id: e.id, game: this.game, kind: e.kind, start: e.start, end: e.seen, inside: e.inside }, entry: e });
+    const row: EntryRow = { id: e.id, game: this.game, kind: e.kind, start: e.start, end: e.seen, inside: e.inside };
+    if (e.name) row.name = Buffer.from(e.name).toString(); // half an emoji (a name cut in its middle) would spoil the JSON
+    this.outbox.set(e.id, { row, entry: e });
     if (this.outbox.size > OUTBOX_MAX) this.outbox.delete(this.outbox.keys().next().value!);
   }
 
