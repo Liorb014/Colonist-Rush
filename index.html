@@ -6,6 +6,10 @@
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Colonist Rush</title>
+    <script>
+      // Keeps the loading page in the browser, to show while a sleeping server wakes up (loading/).
+      if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    </script>
   </head>
   <body>
     <div id="app"></div>

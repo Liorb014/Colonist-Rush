@@ -13,3 +13,14 @@ services:
     healthCheckPath: /
     # Deploy only versions of main that passed CI.
     autoDeployTrigger: checksPass
+  # The loading page in front of the game (loading/): free, always up, and rebuilt only when it changes.
+  - type: web
+    name: play-colonist-rush
+    runtime: static
+    branch: main
+    rootDir: loading/site
+    staticPublishPath: .
+    buildCommand: echo "nothing to build"
+    buildFilter:
+      paths:
+        - loading/site/**

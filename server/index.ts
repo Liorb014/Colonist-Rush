@@ -4,6 +4,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { attachGameServer } from './game-server';
+import { serveLoading } from './loading';
 
 const PORT = Number(process.env.PORT) || 8787;
 const ROOT = resolve(import.meta.dirname, '..', 'dist');
@@ -24,6 +25,7 @@ if (!existsSync(join(ROOT, 'index.html'))) {
 }
 
 const server = createServer((req, res) => {
+  if (serveLoading(req, res)) return;
   // The game server's own requests: one server handing its rooms to the next.
   if (rooms.handleHttp(req, res)) return;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
