@@ -4,6 +4,8 @@ A hex-island settlement and trading game for the browser. Every match grows a ne
 
 The board is drawn in 3D (tilted tiles with cliffs, standing pieces, the Robber, a cloaked figure whose eyes glint under his hood, and the Sea Robber's red-sailed ship) and you can zoom and drag it around. There are sound effects, music and a turn alert, and the whole game is in English and Hebrew.
 
+More of my projects are in [my portfolio](https://liorb014.github.io/).
+
 ## Play
 
 ```powershell
